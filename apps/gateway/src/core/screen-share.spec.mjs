@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { fakeScreenHost } from '../../test/support/screen-host.mjs';
 import { createScreenShare } from './screen-share.mjs';
 
@@ -7,10 +8,15 @@ const HOUR = 3_600_000;
 
 async function shared(t, options = {}) {
   let time = 1_000_000;
+  let uptime = 0;
   const host = fakeScreenHost(options);
-  const share = createScreenShare(host, () => time);
+  const share = createScreenShare(
+    host,
+    () => time,
+    () => uptime
+  );
   t.after(() => share.close());
-  return { host, share, advance: ms => (time += ms), now: () => time };
+  return { host, share, advance: ms => (time += ms), pass: ms => (uptime += ms), now: () => time };
 }
 
 test('默认关闭；必须选 1、4、8 小时之一和至少一个列出的应用才能开启', async t => {
@@ -31,10 +37,17 @@ test('默认关闭；必须选 1、4、8 小时之一和至少一个列出的应
   assert.deepEqual(share.state(), { enabled: true, mode: 'view', expiresAt: now() + 4 * HOUR });
 });
 
-test('终端、系统设置、密码管理软件和 Mica 自己不列出，也不能绕过列表开启', async t => {
+test('名单上的终端、密码管理软件，以及系统设置和 Mica 自己不列出，也不能绕过列表开启', async t => {
   const denied = [
     'com.apple.Terminal',
     'com.googlecode.iterm2',
+    'dev.commandline.waveterm',
+    'com.termius-dmg.mac',
+    'com.termius.mac',
+    'com.cmuxterm.app',
+    'com.vandyke.SecureCRT',
+    'com.outercorner.Secrets',
+    'com.keepersecurity.passwordmanager',
     'com.apple.systempreferences',
     'com.apple.Passwords',
     'com.apple.keychainaccess',
@@ -96,6 +109,19 @@ test('到期与手动关闭都终止授权并通知；睡眠醒来按墙上时�
   assert.equal(seen.length, 4);
 });
 
+test('电脑的时钟被往回拨时，不会多给时间，剩余时间也照实减少', async t => {
+  const { share, advance, pass, now } = await shared(t);
+  await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+  const { signal } = await share.find(11);
+  advance(-3 * HOUR);
+  pass(HOUR / 2);
+  assert.deepEqual(share.state(), { enabled: true, mode: 'view', expiresAt: now() + HOUR / 2 });
+  advance(HOUR / 2);
+  pass(HOUR / 2);
+  assert.deepEqual(share.state(), { enabled: false, reason: 'expired' });
+  assert.equal(signal.reason, 'expired');
+});
+
 test('没有人询问时也会在 1 秒内到期', async t => {
   const { share, advance } = await shared(t);
   await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
@@ -123,6 +149,50 @@ test('重新开启会作废上一次授权；开启后被撤掉屏幕录制授�
   assert.deepEqual(share.state(), { enabled: false, reason: 'permission' });
 });
 
+test('正在取列表时本人关闭了，不返回窗口标题', async t => {
+  const { share, host } = await shared(t);
+  await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+  const listing = Promise.withResolvers();
+  host.windows = () => listing.promise;
+  const answer = assert.rejects(share.windows(), { code: 'off' });
+  share.disable();
+  listing.resolve(host.list);
+  await answer;
+});
+
+test('本人用 macOS 菜单栏停止共享时一并关闭；采集失败时再看授权还在不在', async t => {
+  const { share, host } = await shared(t);
+  const ended = [];
+  const view = async () => {
+    await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+    const { window } = await share.find(11);
+    share.view({ window, origin: 'http://127.0.0.1:4411' }, { ended: reason => ended.push(reason) });
+    return host.captures.at(-1).sink;
+  };
+  (await view()).ended('stopped');
+  assert.deepEqual(share.state(), { enabled: false, reason: 'stopped' });
+
+  (await view()).ended('unavailable');
+  await setImmediate();
+  assert.equal(share.state().enabled, true);
+
+  const broken = await view();
+  host.check = async () => {
+    throw new Error('helper');
+  };
+  broken.ended('unavailable');
+  await setImmediate();
+  assert.equal(share.state().enabled, true, '查不出授权时不能当成被撤销');
+
+  host.check = async () => true;
+  const lost = await view();
+  host.check = async () => false;
+  lost.ended('unavailable');
+  await setImmediate();
+  assert.deepEqual(share.state(), { enabled: false, reason: 'permission' });
+  assert.deepEqual(ended, ['stopped', 'unavailable', 'unavailable', 'unavailable']);
+});
+
 test('关闭网关后不能再开启，等待中的开启请求也不生效', async t => {
   const { share, host } = await shared(t);
   const pending = share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
@@ -130,4 +200,15 @@ test('关闭网关后不能再开启，等待中的开启请求也不生效', as
   assert.deepEqual(await pending, { error: 'unavailable' });
   assert.equal(share.state().enabled, false);
   assert.equal(host.closed, true);
+});
+
+test('网关停止时用单独的原因结束，桌面不会当成配对出错', async t => {
+  const { share } = await shared(t);
+  const seen = [];
+  share.watch(state => seen.push(state.reason ?? 'on'));
+  await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+  const { signal } = await share.find(11);
+  await share.close();
+  assert.equal(signal.reason, 'shutdown');
+  assert.deepEqual(seen, ['on', 'shutdown']);
 });

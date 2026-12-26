@@ -105,7 +105,9 @@ async function desktopFixture(t, { locale = 'en-US' } = {}) {
   host.list[0] = { ...host.list[0], title: TITLE };
   const share = createScreenShare(host);
   const gateway = await startLoopback(desktop.origin, { cwd: '.', env: {}, screen: share });
-  t.after(() => gateway.close());
+  let closing;
+  const stop = () => (closing ??= gateway.close());
+  t.after(stop);
   const browser = await chromium.launch({ args: ['--disable-gpu'] });
   t.after(() => browser.close());
   const context = await browser.newContext({ locale, serviceWorkers: 'block', viewport: { width: 1320, height: 900 } });
@@ -121,6 +123,14 @@ async function desktopFixture(t, { locale = 'en-US' } = {}) {
   await page.route('**/*', route =>
     origins.includes(new URL(route.request().url()).origin) ? route.continue() : route.abort()
   );
+  await page.addInitScript(() => {
+    const native = window.matchMedia.bind(window);
+    window.matchMedia = text => {
+      const query = native(text);
+      if (text.includes('dppx')) window.densityQuery = query;
+      return query;
+    };
+  });
   const helpers = createHelpers(page);
   await page.goto(`${desktop.origin}/?boot=0`);
   await helpers.win('finder').waitFor({ timeout: 30_000 });
@@ -153,6 +163,7 @@ async function desktopFixture(t, { locale = 'en-US' } = {}) {
     host,
     share,
     gateway,
+    stop,
     errors,
     logs,
     phase: window.locator('[data-remote-window-phase]'),
@@ -228,6 +239,27 @@ test('未开启时说明到被控端开启；开启后列出所选应用的窗�
   capture.frame(await encodeKeyFrame(page, 480, 333, 'lime', 'blue'), true, 480, 333);
   await expect.poll(() => picture.evaluate(canvas => [canvas.width, canvas.height])).toEqual([480, 333]);
   assert.ok(close(await colorAt(picture, 100, 200), [0, 255, 0]));
+
+  /*
+   * 移到两倍像素密度的显示器：窗口没变大小，画面仍是一个像素对一个像素。
+   * 浏览器仿真只改密度读数、不派发变化事件，由这里补上；第二次变化说明换了密度后仍在听。
+   */
+  const box = () =>
+    picture.evaluate(canvas => [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height]);
+  const cdp = await page.context().newCDPSession(page);
+  const density = async deviceScaleFactor => {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1320,
+      height: 900,
+      deviceScaleFactor,
+      mobile: false
+    });
+    await page.evaluate(() => window.densityQuery.dispatchEvent(new Event('change')));
+  };
+  await density(2);
+  await expect.poll(box).toEqual([240, 166.5]);
+  await density(1);
+  await expect.poll(box).toEqual([480, 333]);
 
   /* 只看：点击、拖动、滚动和按键都不产生任何发往被控端的消息；发了别的消息，画面连接会被断开。 */
   await picture.click();
@@ -326,6 +358,40 @@ test('被控端关闭、撤销配对时一秒内断开并说明原因；标题�
     'The pairing code was rejected, or the pairing has ended. Pair again.'
   );
   assert.deepEqual(fixture.errors, []);
+});
+
+test('正在看时停止 Mica 的服务，说明是停止了；没取完列表就关掉应用也不报错', async t => {
+  const fixture = await desktopFixture(t);
+  const { window, host, picture, row } = fixture;
+  const note = window.locator('[data-remote-window-add-access]');
+  await expect(note).toContainText('Access cannot be added to a saved target.');
+  await fixture.connect();
+  await fixture.allow();
+  await row.click();
+  const capture = await fixture.capture(0);
+  capture.sink.status('live');
+  capture.frame(await encodeKeyFrame(fixture.page, 601, 401, 'blue', 'lime'), true);
+  await expect(picture).toBeVisible();
+  const from = Date.now();
+  await fixture.stop();
+  const status = window.locator('[data-remote-window-status]');
+  await expect(status).toContainText('Mica stopped its service on the target.', { timeout: 1000 });
+  assert.ok(Date.now() - from < 1000);
+  await expect(picture).toBeHidden();
+
+  const again = await desktopFixture(t);
+  await again.connect();
+  await again.allow();
+  await again.row.click();
+  await again.capture(0);
+  again.host.windows = () => new Promise(() => undefined);
+  await again.window.getByRole('button', { name: 'Stop Viewing' }).click();
+  await again.window.locator('.tl .c').click();
+  await expect(again.window).toHaveCount(0);
+  /* 错误在关闭之后才上报，等页面空闲下来再核对。 */
+  await again.page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)));
+  assert.equal(host.closed, true);
+  assert.deepEqual([...fixture.errors, ...again.errors], []);
 });
 
 test('中文界面只用键盘完成浏览、打开与停止，读屏名称完整', async t => {

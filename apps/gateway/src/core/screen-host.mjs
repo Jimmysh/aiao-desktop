@@ -54,15 +54,29 @@ export function screenHost(path) {
   let nextId = 0;
   let nextSession = 0;
   let active;
+  /* 最近一次检查是否已有授权；现有采集进程是否在有授权之后启动、并且一直没有失败过。 */
+  let permitted = false;
+  let trusted = false;
 
+  /** 退出码 0 为真、1 为假；超时、崩溃或程序不见了都是出错，不能当成「没有授权」。 */
   const run = action =>
-    new Promise(resolve => {
-      execFile(path, [action], { ...options, timeout: REQUEST_TIMEOUT_MS }, error => resolve(!error));
+    new Promise((resolve, reject) => {
+      execFile(path, [action], { ...options, timeout: REQUEST_TIMEOUT_MS }, error => {
+        if (error && error.code !== 1) return reject(new Error('unavailable'));
+        resolve(!error);
+      });
     });
+
+  async function check() {
+    permitted = await run('check');
+    if (!permitted) trusted = false;
+    return permitted;
+  }
 
   function end(reason) {
     const { sink } = active ?? {};
     active = undefined;
+    if (reason === 'unavailable') trusted = false;
     sink?.ended(reason);
   }
 
@@ -89,13 +103,27 @@ export function screenHost(path) {
     }
     const request = pending.get(message.id);
     pending.delete(message.id);
-    if (message.error) request?.reject(new Error('unavailable'));
-    else request?.resolve(message);
+    if (!message.error) return request?.resolve(message);
+    trusted = false;
+    request?.reject(new Error('unavailable'));
   }
 
+  /** 关掉标准输入就会自己退出；1 秒内没退出再强制结束。 */
+  function retire(process) {
+    process.stdin.end();
+    const timer = setTimeout(() => process.kill('SIGKILL'), 1000);
+    process.once('close', () => clearTimeout(timer));
+  }
+
+  /**
+   * 采集进程一直沿用启动那一刻的授权结果。它先为列应用而启动、本人后来才授权，或者授权撤掉又给回来，
+   * 都要换一个新的，否则要重启 Mica 才能用。手头有请求或正在采集时不换。
+   */
   function launch() {
     if (closed) throw new Error('unavailable');
-    if (child) return child;
+    if (child && (trusted || !permitted || pending.size || active)) return child;
+    if (child) retire(child);
+    trusted = permitted;
     const started = spawn(path, ['serve'], { ...options, stdio: ['pipe', 'pipe', 'ignore'] });
     child = started;
     const read = messages(receive);
@@ -108,9 +136,10 @@ export function screenHost(path) {
     return started;
   }
 
-  const write = command => launch().stdin.write(JSON.stringify(command) + '\n');
+  const write = command => child.stdin.write(JSON.stringify(command) + '\n');
 
   async function request(command) {
+    launch();
     const id = ++nextId;
     const { promise, resolve, reject } = Promise.withResolvers();
     pending.set(id, { resolve, reject });
@@ -126,21 +155,21 @@ export function screenHost(path) {
 
   return {
     /** 每次另起进程检查：同一进程里系统会一直给出启动时的结果。 */
-    check: () => run('check'),
+    check,
     /** 弹出系统授权框，并打开系统设置里的对应页面。 */
-    request: () => run('request').then(() => undefined),
+    async request() {
+      await run('request');
+    },
     apps: async () => (await request({ cmd: 'apps' })).apps,
     windows: async apps => (await request({ cmd: 'windows', apps })).windows,
     capture(target, sink) {
       const session = ++nextSession;
       const mine = { session, sink };
-      active = mine;
       const tell = command => active === mine && child && write({ ...command, session });
-      try {
-        write({ cmd: 'start', session, ...target });
-      } catch {
-        queueMicrotask(() => active === mine && end('unavailable'));
-      }
+      if (!closed) launch();
+      active = mine;
+      if (closed) queueMicrotask(() => active === mine && end('unavailable'));
+      else write({ cmd: 'start', session, ...target });
       return {
         ack: count => tell({ cmd: 'ack', count }),
         refresh: () => tell({ cmd: 'refresh' }),
@@ -155,10 +184,8 @@ export function screenHost(path) {
       const running = child;
       if (!running) return;
       const gone = new Promise(resolve => running.once('close', resolve));
-      running.stdin.end();
-      const timer = setTimeout(() => running.kill('SIGKILL'), 1000);
+      retire(running);
       await gone;
-      clearTimeout(timer);
     }
   };
 }

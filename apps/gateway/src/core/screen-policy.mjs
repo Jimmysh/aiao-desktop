@@ -1,6 +1,7 @@
 /**
  * 不能共享的应用（D-36）：终端等于开放命令行，系统设置能改授权，密码管理软件会露出密码，Mica 自己能改这份名单。
  * 名单用来减少误操作，不是系统隔离：选了自带终端的编辑器，对方就能看到里面的命令行。
+ * 名单只能收录已知的软件，不可能齐全；界面和说明书都要这样写，不能写成「终端都不会列出」。
  */
 const DENIED = new Set(
   [
@@ -16,6 +17,14 @@ const DENIED = new Set(
     'co.zeit.hyper',
     'org.tabby',
     'com.raphaelamorim.rio',
+    'dev.commandline.waveterm',
+    'com.termius-dmg.mac',
+    'com.termius.mac',
+    'com.cmuxterm.app',
+    'com.vandyke.SecureCRT',
+    'com.emtec.zoc7',
+    'com.emtec.zoc9',
+    'com.lemonmojo.RoyalTSX.App',
     'com.apple.systempreferences',
     'com.apple.SecurityAgent',
     'com.apple.loginwindow',
@@ -34,6 +43,8 @@ const DENIED = new Set(
     'com.markmcguill.strongbox.mac',
     'in.sinew.Enpass-Desktop',
     'com.callpod.keepermac.lite',
+    'com.keepersecurity.passwordmanager',
+    'com.outercorner.Secrets',
     'com.nordsec.nordpass',
     'me.proton.pass.electron',
     'io.aiao.gateway'

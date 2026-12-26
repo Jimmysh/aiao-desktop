@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,18 +7,20 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * 替身采集程序：说与 Mica 随附程序相同的管道协议，画面是固定字节。
- * `MODE` 写在启动脚本里：`denied` 缺屏幕录制授权，`crash` 收到开始采集后退出，`broken` 回不合规的长度。
+ * `MODE` 写在启动脚本里：`denied` 缺屏幕录制授权，`crash` 收到开始采集后退出，`broken` 回不合规的长度，
+ * `later` 有没有授权看 `granted` 文件在不在，而且和 macOS 一样，常驻进程一直沿用启动那一刻的结果。
  */
 export async function screenHelper(t, mode = '') {
   const directory = await mkdtemp(join(tmpdir(), 'aiao-screen-helper-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const path = join(directory, 'mica-screen');
+  const granted = join(directory, 'granted');
   await writeFile(
     path,
-    `#!/bin/sh\nMODE='${mode}' LOG='${join(directory, 'log')}' exec '${process.execPath}' '${fileURLToPath(import.meta.url)}' "$@"\n`
+    `#!/bin/sh\nMODE='${mode}' GRANTED='${granted}' exec '${process.execPath}' '${fileURLToPath(import.meta.url)}' "$@"\n`
   );
   await chmod(path, 0o755);
-  return { path, log: join(directory, 'log') };
+  return { path, granted };
 }
 
 function emit(type, body) {
@@ -41,6 +44,9 @@ function frame(session, sequence, key, data) {
   emit(1, Buffer.concat([head, data]));
 }
 
+const { MODE, GRANTED } = process.env;
+const permitted = MODE === 'later' ? existsSync(GRANTED) : MODE !== 'denied';
+
 const handlers = {
   apps: ({ id }) =>
     json({
@@ -51,13 +57,17 @@ const handlers = {
       ]
     }),
   windows: ({ id, apps }) =>
-    json({
-      id,
-      windows: apps.map((app, index) => ({ id: index + 1, app, appName: app, title: 'T', width: 1, height: 1 }))
-    }),
+    json(
+      permitted ?
+        {
+          id,
+          windows: apps.map((app, index) => ({ id: index + 1, app, appName: app, title: 'T', width: 1, height: 1 }))
+        }
+      : { id, error: true }
+    ),
   start({ session, window }) {
-    if (process.env.MODE === 'crash') process.exit(3);
-    if (process.env.MODE === 'broken') return process.stdout.write(Buffer.from([255, 255, 255, 255, 0]));
+    if (MODE === 'crash') process.exit(3);
+    if (MODE === 'broken') return process.stdout.write(Buffer.from([255, 255, 255, 255, 0]));
     if (window === 404) return json({ event: 'ended', session, reason: 'closed' });
     json({ event: 'status', session, state: 'live' });
     frame(session, 1, true, Buffer.alloc(100_000, 7));
@@ -69,7 +79,7 @@ const handlers = {
 
 if (import.meta.main) {
   const [action] = process.argv.slice(2);
-  if (action === 'check') process.exit(process.env.MODE === 'denied' ? 1 : 0);
+  if (action === 'check') process.exit(permitted ? 0 : 1);
   if (action === 'request') process.exit(0);
   createInterface({ input: process.stdin }).on('line', line => {
     const request = JSON.parse(line);

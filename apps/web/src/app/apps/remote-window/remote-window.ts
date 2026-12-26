@@ -48,6 +48,9 @@ export class RemoteWindowApp {
   private readonly stopButton = viewChild<ElementRef<HTMLButtonElement>>('stopButton');
   private readonly rows = viewChildren<ElementRef<HTMLButtonElement>>('rowButton');
 
+  /** 应用关闭后不再安排焦点，也不再听显示器的变化。 */
+  private readonly lifetime = new AbortController();
+
   private readonly connectionButton = viewChild<ElementRef<HTMLButtonElement>>('connectionButton');
 
   protected readonly i18n = useRemoteWindowI18n();
@@ -58,6 +61,10 @@ export class RemoteWindowApp {
   protected readonly selectedTarget = signal('');
   protected readonly target = computed(() =>
     this.registry.entries().find(item => item.id === this.selectedTarget() && item.capabilities.includes('screen'))
+  );
+  /** 有目标没登记「远程窗口」能力：能力只能在登记时选，要说清楚得删了重来。 */
+  protected readonly lacksAccess = computed(() =>
+    this.registry.entries().some(item => !item.capabilities.includes('screen'))
   );
   protected readonly existingPairing = computed(() => {
     const target = this.target();
@@ -90,7 +97,11 @@ export class RemoteWindowApp {
   constructor() {
     const menus = inject(DesktopMenus);
     inject(DesktopWindow).setMenus(computed(() => menus.standard('remote-window')));
-    inject(DestroyRef).onDestroy(() => this.session.close());
+    inject(DestroyRef).onDestroy(() => {
+      this.lifetime.abort();
+      this.session.close();
+    });
+    this.followDensity();
     effect(() => {
       if (this.session.connected()) warmUpDecoder();
     });
@@ -142,6 +153,7 @@ export class RemoteWindowApp {
       this.rows()[this.session.windows().findIndex(row => row.id === id)] ?? this.rows()[0] ?? this.connectionButton();
     this.focusNext(target);
     await refreshed;
+    if (this.lifetime.signal.aborted) return;
     this.focusNext(() => (document.activeElement === document.body ? target() : undefined));
   }
 
@@ -150,6 +162,20 @@ export class RemoteWindowApp {
     const canvas = this.canvas().nativeElement;
     canvas.style.setProperty('--rw-width', `${canvas.width / devicePixelRatio}px`);
     canvas.style.setProperty('--rw-height', `${canvas.height / devicePixelRatio}px`);
+  }
+
+  /** 浏览器移到像素密度不同的显示器时不一定触发 resize；每次变化后换成新的密度继续听。 */
+  private followDensity(): void {
+    const query = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    const { signal } = this.lifetime;
+    query.addEventListener(
+      'change',
+      () => {
+        this.fit();
+        this.followDensity();
+      },
+      { once: true, signal }
+    );
   }
 
   private draw(frame: VideoFrame, width: number, height: number): void {

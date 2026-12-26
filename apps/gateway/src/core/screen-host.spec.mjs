@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { rm, writeFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { screenHelper } from '../../test/support/screen-helper.mjs';
 import { screenHost } from './screen-host.mjs';
@@ -38,14 +39,44 @@ function recorder() {
   };
 }
 
-test('授权检查只看退出码；程序不存在时算没有授权', async t => {
+test('退出码 1 才算没有授权；程序不存在或出错时报不可用，不说成授权被撤', async t => {
   assert.equal(await (await start(t)).check(), true);
   assert.equal(await (await start(t, 'denied')).check(), false);
   const missing = screenHost('/nonexistent/mica-screen');
-  assert.equal(await missing.check(), false);
-  await missing.request();
+  await assert.rejects(missing.check());
+  await assert.rejects(missing.request());
   await assert.rejects(missing.apps());
   await missing.close();
+});
+
+test('先列应用、后授权时，换一个采集进程再取窗口；授权撤掉又给回来也一样', async t => {
+  const { path, granted } = await screenHelper(t, 'later');
+  const host = screenHost(path);
+  t.after(() => host.close());
+  assert.equal((await host.apps()).length, 2);
+  assert.equal(await host.check(), false);
+  await assert.rejects(host.windows(['a']));
+  await writeFile(granted, '');
+  assert.equal(await host.check(), true);
+  assert.equal((await host.windows(['a'])).length, 1);
+
+  await rm(granted);
+  assert.equal(await host.check(), false);
+  await writeFile(granted, '');
+  assert.equal(await host.check(), true);
+  assert.equal((await host.windows(['a'])).length, 1);
+});
+
+test('没查到授权变化、但采集进程一直失败时，下一次请求换一个进程', async t => {
+  const { path, granted } = await screenHelper(t, 'later');
+  await writeFile(granted, '');
+  const host = screenHost(path);
+  t.after(() => host.close());
+  assert.equal(await host.check(), true);
+  await rm(granted);
+  await assert.rejects(host.windows(['a']));
+  await writeFile(granted, '');
+  assert.equal((await host.windows(['a'])).length, 1);
 });
 
 test('应用与窗口按请求对回；同时发出的请求互不串', async t => {

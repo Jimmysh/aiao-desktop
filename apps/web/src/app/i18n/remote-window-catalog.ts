@@ -12,6 +12,8 @@ export const REMOTE_WINDOW_EN = {
   'apps.remoteWindow.disconnect': 'Disconnect',
   'apps.remoteWindow.noTargets': 'Add a target with Remote windows access in Settings → Network.',
   'apps.remoteWindow.notAuthorized': '{name} (no Remote windows access)',
+  'apps.remoteWindow.addAccess':
+    'Access cannot be added to a saved target. Delete it in Settings → Network, then add it again with Remote windows selected. This ends its current connections, and you need a new pairing code.',
   'apps.remoteWindow.openSettings': 'Open Network Settings…',
   'apps.remoteWindow.status.busy': 'Another remote window session is using this gateway. Try again later.',
   'apps.remoteWindow.status.connected': 'Connected.',
@@ -20,13 +22,16 @@ export const REMOTE_WINDOW_EN = {
   'apps.remoteWindow.status.failed': 'The gateway sent an invalid message. Pair again.',
   'apps.remoteWindow.status.idle': 'Not connected.',
   'apps.remoteWindow.status.rejected': 'The pairing code was rejected, or the pairing has ended. Pair again.',
+  'apps.remoteWindow.status.shutdown':
+    'Mica stopped its service on the target. Start it there again, then pair with a new code.',
   'apps.remoteWindow.status.targetDenied': 'Choose a target that grants Remote windows access.',
   'apps.remoteWindow.status.unreachable': 'The gateway could not be reached. Try again.',
   'apps.remoteWindow.status.unsupported':
-    'The Mica on this target does not support remote windows. Update it and pair again.',
+    'This target does not offer remote windows. That Mac must run the Mica app, in a version that supports them; the command-line gateway does not have them.',
   'apps.remoteWindow.share.off': 'Remote windows are off on {target}.',
   'apps.remoteWindow.share.stopped': 'Remote windows were turned off on {target}.',
   'apps.remoteWindow.share.expired': 'The time allowed on {target} has run out, so remote windows are off.',
+  'apps.remoteWindow.share.shutdown': 'Mica stopped its service on {target}, so remote windows are off.',
   'apps.remoteWindow.share.permission':
     '{target} no longer has the Screen Recording permission, so remote windows are off.',
   'apps.remoteWindow.share.howTo':
@@ -61,6 +66,7 @@ export const REMOTE_WINDOW_EN = {
   'apps.remoteWindow.reason.refused': 'the target does not allow this window, or it no longer exists',
   'apps.remoteWindow.reason.replaced': 'another window was opened from this gateway',
   'apps.remoteWindow.reason.revoked': 'the pairing was revoked',
+  'apps.remoteWindow.reason.shutdown': 'Mica stopped its service on the target',
   'apps.remoteWindow.reason.stopped': 'it was stopped on the target',
   'apps.remoteWindow.reason.timeout': 'the target did not answer in time',
   'apps.remoteWindow.reason.unavailable': 'the target could not capture the window'
@@ -77,6 +83,8 @@ export const REMOTE_WINDOW_ZH = {
   'apps.remoteWindow.disconnect': '断开连接',
   'apps.remoteWindow.noTargets': '在「设置 → 网络」中添加具备远程窗口能力的远程目标。',
   'apps.remoteWindow.notAuthorized': '{name}（未登记远程窗口）',
+  'apps.remoteWindow.addAccess':
+    '已登记的目标不能补加能力。请在「设置 → 网络」删除它，再重新添加并勾选「远程窗口」。这会断开它现有的连接，之后要用新的配对码。',
   'apps.remoteWindow.openSettings': '打开网络设置…',
   'apps.remoteWindow.status.busy': '这个网关上已有另一个远程窗口会话。稍后重试。',
   'apps.remoteWindow.status.connected': '已连接。',
@@ -85,12 +93,15 @@ export const REMOTE_WINDOW_ZH = {
   'apps.remoteWindow.status.failed': '网关返回了无效消息。请重新配对。',
   'apps.remoteWindow.status.idle': '未连接。',
   'apps.remoteWindow.status.rejected': '配对码被拒绝，或配对已失效。请重新配对。',
+  'apps.remoteWindow.status.shutdown': '目标上的 Mica 已停止服务。在那台 Mac 上重新启动服务，再用新的配对码连接。',
   'apps.remoteWindow.status.targetDenied': '请选择具备远程窗口能力的远程目标。',
   'apps.remoteWindow.status.unreachable': '无法连接网关。请重试。',
-  'apps.remoteWindow.status.unsupported': '这个目标上的 Mica 不支持远程窗口。请更新后重新配对。',
+  'apps.remoteWindow.status.unsupported':
+    '这个目标不提供远程窗口。需要在那台 Mac 上运行带界面的 Mica，并且版本支持远程窗口；命令行网关没有这项功能。',
   'apps.remoteWindow.share.off': '「{target}」没有开启远程窗口。',
   'apps.remoteWindow.share.stopped': '「{target}」已关闭远程窗口。',
   'apps.remoteWindow.share.expired': '「{target}」允许的时长已到，远程窗口已关闭。',
+  'apps.remoteWindow.share.shutdown': '「{target}」上的 Mica 已停止服务，远程窗口已关闭。',
   'apps.remoteWindow.share.permission': '「{target}」的「屏幕录制」授权已撤销，远程窗口已关闭。',
   'apps.remoteWindow.share.howTo': '请到那台 Mac 的 Mica 里开启：选好时长和可以查看的应用。这里不能远程开启。',
   'apps.remoteWindow.share.until': '开放到 {time}',
@@ -123,6 +134,7 @@ export const REMOTE_WINDOW_ZH = {
   'apps.remoteWindow.reason.refused': '目标不允许查看这个窗口，或窗口已不存在',
   'apps.remoteWindow.reason.replaced': '这个网关上打开了另一个窗口',
   'apps.remoteWindow.reason.revoked': '配对已撤销',
+  'apps.remoteWindow.reason.shutdown': '目标上的 Mica 已停止服务',
   'apps.remoteWindow.reason.stopped': '已在目标上停止',
   'apps.remoteWindow.reason.timeout': '目标没有及时回应',
   'apps.remoteWindow.reason.unavailable': '目标无法采集这个窗口'

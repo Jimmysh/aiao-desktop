@@ -46,7 +46,10 @@ export function fakeScreenHost({ permitted = true, apps } = {}) {
       host.captures.push(capture);
       return {
         ack: count => (capture.acked += count),
-        refresh: () => (capture.refreshed += 1),
+        refresh() {
+          capture.refreshed += 1;
+          capture.onRefresh?.();
+        },
         close: () => (capture.closed = true)
       };
     },

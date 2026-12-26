@@ -76,6 +76,23 @@ describe('远程目标登记', () => {
     TestBed.tick();
     expect(reset).toHaveBeenCalledExactlyOnceWith(second.id);
   });
+  it('不认识的能力只忽略它自己：其他目标照常列出，增删也不把它丢掉', async () => {
+    stubLocks();
+    const data = new FakeDesktopData();
+    configureServices([RemoteTargets, Preferences, { provide: DesktopData, useValue: data }]);
+    const registry = TestBed.inject(RemoteTargets);
+    await registry.register(submission);
+    await registry.register({ ...submission, address: 'https://second.lan' });
+    const table = data.table(SystemPreference);
+    const [first, second] = registry.entries();
+    const newer = { ...first, capabilities: ['coding', 'future'] };
+    await table.update(table.rows[0], { value: [newer, second] });
+    expect(registry.entries()).toEqual([first, second]);
+    await registry.register({ ...submission, address: 'https://third.lan' });
+    await registry.remove(second.id);
+    expect(registry.entries().map(target => target.address)).toEqual([submission.address, 'https://third.lan']);
+    expect(table.rows[0]).toMatchObject({ value: [newer, { address: 'https://third.lan' }] });
+  });
   it('删除时读取写锁内的最新列表，拒绝覆盖损坏的记录', async () => {
     stubLocks();
     const data = new FakeDesktopData();

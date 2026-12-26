@@ -9,6 +9,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   private static let limit = CGSize(width: 4096, height: 2304)
   private static let tick = DispatchTimeInterval.milliseconds(100)
   private static let settle = 120.0
+  /// 一直编不出画面时，先换一个编码器，还是不行就结束并说明，不让对方对着旧画面当成实时。
+  private static let rebuildAfter = 500.0
+  private static let giveUpAfter = 3000.0
 
   private let session: UInt32
   private let id: CGWindowID
@@ -20,14 +23,20 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   private var process: pid_t = 0
   private var stream: SCStream?
   private var starting = false
+  /// 系统确认采集已经开始；在这之前改配置会被悄悄忽略。
+  private var running = false
   private var size = CGSize.zero
   private var encoder: Encoder?
   private var sequence: UInt32 = 0
   private var inFlight = 0
-  private var latest: (image: CVPixelBuffer, at: Double)?
+  /// 最近一份画面；`at` 是取得它的墙上时间，`since` 用来量它停了多久。
+  private var latest: (image: CVPixelBuffer, at: Double, since: Double)?
   private var dirty = false
   private var wantKey = true
   private var refinements = 0
+  /// 从什么时候起一直没有编出画面；`rebuilt` 表示这期间已经换过一次编码器。
+  private var failing: Double?
+  private var rebuilt = false
   private var state = ""
   private var missing = 0
   private var ended = false
@@ -91,6 +100,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   }
 
   /// 定时核对窗口：不在了就结束，锁屏或不在屏幕上就停发并说明，尺寸变了就跟上，静止了就补清晰。
+  /// 丢掉的一帧也在这里补：窗口静止时不会再来新画面，不补的话对方会一直停在旧画面上。
   private func check() {
     guard !ended else { return }
     if Windows.locked { return withhold("locked") }
@@ -106,6 +116,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     case .visible(let frame):
       missing = 0
       if state != "live" { begin(frame) } else { follow(frame) }
+      pump()
       settleDown()
     }
   }
@@ -125,12 +136,17 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     return CGSize(width: max(2, (full.width * fit).rounded(.down)), height: max(2, (full.height * fit).rounded(.down)))
   }
 
+  /// 编码尺寸必须是偶数。补出来的一行或一列不缩放内容，由浏览器裁掉。
+  private static func even(_ size: CGSize) -> CGSize {
+    CGSize(width: (Int(size.width) + 1) & ~1, height: (Int(size.height) + 1) & ~1)
+  }
+
   private func configuration(_ frame: CGRect) -> SCStreamConfiguration {
     size = pixels(frame)
+    let padded = Self.even(size)
     let configuration = SCStreamConfiguration()
-    // 编码尺寸必须是偶数。补出来的一行或一列不缩放内容，由浏览器裁掉。
-    configuration.width = (Int(size.width) + 1) & ~1
-    configuration.height = (Int(size.height) + 1) & ~1
+    configuration.width = Int(padded.width)
+    configuration.height = Int(padded.height)
     configuration.scalesToFit = size.width < (frame.width * Windows.scale(frame)).rounded()
     configuration.minimumFrameInterval = CMTime(value: 1, timescale: 120)
     configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
@@ -169,23 +185,35 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
       try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
     } catch { return finish("unavailable") }
     self.stream = stream
+    running = false
     inFlight = 0
+    failing = nil
     prepare(configuration.width, configuration.height)
     _ = report("live")
     stream.startCapture { [weak self, weak stream] error in
-      guard let self, let stream, error != nil else { return }
-      self.queue.async { if self.stream === stream { self.finish("unavailable") } }
+      guard let self, let stream else { return }
+      self.queue.async {
+        guard self.stream === stream else { return }
+        if error != nil { self.finish("unavailable") } else { self.running = true }
+      }
     }
   }
 
   private func follow(_ frame: CGRect) {
-    guard let stream, pixels(frame) != size else { return }
-    stream.updateConfiguration(configuration(frame)) { _ in }
+    guard running, let stream, pixels(frame) != size else { return }
+    let before = size
+    stream.updateConfiguration(configuration(frame)) { [weak self] error in
+      guard let self, error != nil else { return }
+      // 没有更新成：退回原来的尺寸，下一次核对再试，不然会一直停在旧尺寸上。
+      self.queue.async { if self.stream === stream { self.size = before } }
+    }
+    // 只差一个像素时补齐后的尺寸没变，系统不一定再给画面：用新的宽高把最后一份重送一次。
+    if Self.even(size) == Self.even(before) { dirty = latest != nil }
   }
 
   /// 画面停下 0.12 秒后重编最后一份画面，补两次到清晰；连续变化时不会触发。
   private func settleDown() {
-    guard let latest, !dirty, refinements < 2, inFlight == 0, wallClock() - latest.at > Self.settle else { return }
+    guard let latest, !dirty, refinements < 2, inFlight == 0, uptime() - latest.since > Self.settle else { return }
     refinements += 1
     encode(latest.image, at: latest.at, refine: true)
   }
@@ -204,20 +232,28 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     let key = wantKey
     wantKey = false
     inFlight += 1
-    if !encoder.encode(image, capturedAt: at, key: key, refine: refine) { skipped(key) }
+    // 窗口刚变尺寸时，手里可能还是旧尺寸的画面，这时按画面自己的宽高显示。
+    let coded = CGSize(width: width, height: height)
+    let shown = Self.even(size) == coded ? size : coded
+    encoder.encode(image, key: key, refine: refine) { [weak self] result in
+      guard case .frame(let frame) = result else {
+        self?.queue.async { self?.skipped(key: key, refine: refine, result) }
+        return
+      }
+      self?.deliver(frame, at, shown)
+    }
   }
 
   /// 建编码器要一两百毫秒。启动采集前先建好，否则最初几帧都要排队等它。
   private func prepare(_ width: Int, _ height: Int) {
     encoder?.finish()
-    let shown = size
-    encoder = Encoder(width: width, height: height) { [weak self] frame, at in self?.deliver(frame, at, shown) }
+    encoder = Encoder(width: width, height: height)
     wantKey = true
   }
 
   /// 编码器回调：直接送出，不再排队；序号只在这里递增，回调本身是顺序的。
-  private func deliver(_ frame: EncodedFrame?, _ at: Double, _ shown: CGSize) {
-    guard let frame else { return queue.async { self.skipped(true) } }
+  private func deliver(_ frame: EncodedFrame, _ at: Double, _ shown: CGSize) {
+    queue.async { self.failing = nil }
     sequence += 1
     var body = Data(capacity: frame.data.count + 21)
     body.append(littleEndian: session)
@@ -230,12 +266,23 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     output.send(type: 1, body)
   }
 
-  /// 编码器没有产出：归还额度，并从最新画面重新给关键帧。
-  private func skipped(_ key: Bool) {
+  /// 编码器没有产出：归还额度，由下一份画面或定时核对重试。补清晰的那一帧丢了就算了，画面内容已经送到。
+  private func skipped(key: Bool, refine: Bool, _ result: Encoded) {
     guard !ended else { return }
     inFlight = max(0, inFlight - 1)
-    if key { wantKey = true }
+    var broken = false
+    if case .failed = result { broken = true }
+    if key || broken { wantKey = true }
+    guard !refine || wantKey else { return }
     dirty = latest != nil
+    let since = failing ?? uptime()
+    if failing == nil { rebuilt = false }
+    failing = since
+    if uptime() - since > Self.giveUpAfter { return finish("unavailable") }
+    guard !rebuilt, uptime() - since > Self.rebuildAfter else { return }
+    rebuilt = true
+    encoder?.finish()
+    encoder = nil
   }
 
   func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -245,7 +292,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         as? [[SCStreamFrameInfo: Any]])?.first,
       info[.status] as? Int == SCFrameStatus.complete.rawValue, let image = sample.imageBuffer
     else { return }
-    latest = (image, at)
+    latest = (image, at, uptime())
     dirty = true
     pump()
   }

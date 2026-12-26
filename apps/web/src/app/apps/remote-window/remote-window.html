@@ -63,6 +63,9 @@
             {{ i18n.t('apps.remoteWindow.connect') }}
           </button>
         </form>
+        @if (lacksAccess()) {
+          <p class="rw-note" data-remote-window-add-access>{{ i18n.t('apps.remoteWindow.addAccess') }}</p>
+        }
       } @else {
         <p class="rw-note">{{ i18n.t('apps.remoteWindow.noTargets') }}</p>
       }

@@ -8,7 +8,7 @@ export interface ScreenHost {
 }
 export type ScreenState =
   | { enabled: true; mode: 'view'; expiresAt: number }
-  | { enabled: false; reason: 'off' | 'stopped' | 'expired' | 'permission' };
+  | { enabled: false; reason: 'off' | 'stopped' | 'expired' | 'permission' | 'shutdown' };
 export type ScreenRefusal = 'invalid' | 'permission' | 'unavailable';
 export interface ScreenShare {
   state(): ScreenState;
@@ -22,4 +22,4 @@ export interface ScreenShare {
   close(): Promise<void>;
 }
 
-export function createScreenShare(host: ScreenHost, now?: () => number): ScreenShare;
+export function createScreenShare(host: ScreenHost, now?: () => number, uptime?: () => number): ScreenShare;

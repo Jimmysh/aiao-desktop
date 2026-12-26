@@ -1,8 +1,7 @@
-import { execFileSync, spawn } from 'node:child_process';
-import { glob, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from 'playwright/test';
 import sharp from 'sharp';
@@ -13,57 +12,23 @@ import { startLoopback } from '../../apps/gateway/src/core/loopback.mjs';
 import { screenHost } from '../../apps/gateway/src/core/screen-host.mjs';
 import { createScreenShare } from '../../apps/gateway/src/core/screen-share.mjs';
 import { p95 } from './lan-support.mjs';
+import {
+  TEST_APP,
+  TEST_TITLE,
+  buildHelper,
+  buildTestWindow,
+  helperSources,
+  testWindow
+} from './remote-window-support.mjs';
 
 /**
  * 远程窗口的真机验收（ADESK-US-220 阶段 A）：真实采集程序、真实测试窗口、本机 Chrome 与正式桌面构建，约一分钟。
  * 要求运行它的终端已有 macOS「屏幕录制」授权，不进 CI。画面里只有脚本自己打开的测试窗口。
  * 用法：node scripts/gateway-browser/remote-window.verify.mjs [存放截图与结果的目录]
  */
-const NATIVE = resolve(import.meta.dirname, '../../apps/gateway/native');
-const APP = 'io.aiao.screen-test';
-const TITLE = 'AIAO-SCREEN-TEST-TITLE';
 const BUDGET_MS = 100;
 const GROUPS = 12;
 const SLOW_MS = 30_000;
-
-const PLIST = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>${APP}</string>
-<key>CFBundleName</key><string>AiaoScreenTest</string>
-<key>CFBundleExecutable</key><string>TestWindow</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>NSHighResolutionCapable</key><true/>
-</dict></plist>
-`;
-
-/** 编译采集程序与测试窗口到临时目录；测试窗口要有自己的 bundle id 才会出现在应用列表里。 */
-async function build(directory) {
-  const helper = join(directory, 'mica-screen');
-  const contents = join(directory, 'TestWindow.app/Contents');
-  await mkdir(join(contents, 'MacOS'), { recursive: true });
-  await writeFile(join(contents, 'Info.plist'), PLIST);
-  const window = join(contents, 'MacOS/TestWindow');
-  const swiftc = (...args) => execFileSync('xcrun', ['swiftc', '-O', '-swift-version', '5', ...args]);
-  swiftc(...(await Array.fromAsync(glob(join(NATIVE, 'screen/*.swift')))).sort(), '-o', helper);
-  swiftc(join(NATIVE, 'screen/verify/TestWindow.swift'), '-o', window);
-  execFileSync('codesign', ['--force', '--sign', '-', join(directory, 'TestWindow.app')], { stdio: 'ignore' });
-  return { helper, window };
-}
-
-function testWindow(path) {
-  const child = spawn(path, { stdio: ['pipe', 'pipe', 'inherit'] });
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  const next = async () => JSON.parse((await lines.next()).value);
-  return {
-    ready: next(),
-    async send(command) {
-      child.stdin.write(`${command}\n`);
-      return command === 'quit' ? undefined : next();
-    },
-    close: () => child.kill()
-  };
-}
 
 /** 在页面里旁听画面连接：记下每帧的取得时刻、画完（发出确认）与下一次绘制的时刻，不改产品代码。 */
 function instrument() {
@@ -112,11 +77,14 @@ async function main() {
   const directory = await mkdtemp(join(tmpdir(), 'aiao-remote-window-'));
   await using cleanup = new AsyncDisposableStack();
   cleanup.defer(() => rm(directory, { recursive: true, force: true }));
-  const paths = await build(directory);
-  const host = screenHost(paths.helper);
+  const [helper, testApp] = await Promise.all([
+    buildHelper(directory, await helperSources()),
+    buildTestWindow(directory)
+  ]);
+  const host = screenHost(helper);
   const share = createScreenShare(host);
   if (!(await host.check())) throw new Error('运行脚本的终端没有「屏幕录制」授权');
-  const source = testWindow(paths.window);
+  const source = testWindow(testApp);
   cleanup.defer(() => source.close());
   const initial = await source.ready;
   const folder = await mkdtemp(join(tmpdir(), 'aiao-remote-window-files-'));
@@ -164,7 +132,7 @@ async function main() {
   const window = await connect('远程窗口', 'remote-window');
   const off = window.locator('[data-remote-window-off]');
   await expect(off).toContainText('没有开启远程窗口');
-  const enabled = await share.enable({ hours: 1, apps: [APP] });
+  const enabled = await share.enable({ hours: 1, apps: [TEST_APP] });
   if (enabled.error) throw new Error(`开启失败：${enabled.error}`);
   const phase = window.locator('[data-remote-window-phase]');
   const picture = window.locator('[data-remote-window-picture]');
@@ -188,7 +156,7 @@ async function main() {
   });
 
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText(TITLE);
+  await expect(row).toContainText(TEST_TITLE);
   /* Chrome 窗口后打开，会盖住测试窗口；被完全盖住的窗口系统不再重绘。 */
   await source.send('restore');
   await source.send('scroll');
@@ -223,11 +191,13 @@ async function main() {
     fps: Math.round((draws.length * 1000) / (draws.at(-1).capturedAt - draws[0].capturedAt))
   };
 
-  /* AC#5：改变尺寸（含奇数），画布跟着变成新的实际像素。 */
+  /* AC#5：改变尺寸（含奇数，以及只差一个像素、补齐后编码尺寸不变的），画布跟着变成新的实际像素。 */
   result.resizeMs = [];
   for (const [width, height] of [
     [903, 641],
     [556, 434],
+    [601, 401],
+    [602, 401],
     [701, 533]
   ]) {
     const next = await source.send(`resize ${width} ${height}`);
@@ -308,7 +278,7 @@ async function main() {
   await delay(1_000);
   result.framesAfterStop = (await log()).received - received;
 
-  await share.enable({ hours: 1, apps: [APP] });
+  await share.enable({ hours: 1, apps: [TEST_APP] });
   await window.getByRole('button', { name: '返回窗口列表' }).click();
   await listed();
   await row.click();

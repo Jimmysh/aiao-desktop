@@ -49,7 +49,9 @@ async function fixture(t, { enabled = true, config = { cwd: '.', env: {} } } = {
   const host = fakeScreenHost();
   const share = createScreenShare(host);
   const gateway = await startLoopback(origin, { ...config, screen: share });
-  t.after(() => gateway.close());
+  let closing;
+  const stop = () => (closing ??= gateway.close());
+  t.after(stop);
   if (enabled) await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
   const chat = await open(t, gateway, '/chat');
   chat.send({ kind: 'auth', token: await pair(gateway) });
@@ -69,7 +71,7 @@ async function fixture(t, { enabled = true, config = { cwd: '.', env: {} } } = {
     assert.deepEqual(await screen.read(), { kind: 'screen_started', mode: 'view' });
     return { screen, token, capture: host.captures.at(-1) };
   };
-  return { host, share, gateway, chat, ready, ask, view };
+  return { host, share, gateway, stop, chat, ready, ask, view };
 }
 
 test('支持远程窗口的网关只声明能力；没开启时说明原因，桌面没有开启它的办法', async t => {
@@ -180,23 +182,97 @@ test('票据只能用一次；没有票据、来源不对、授权已关闭都�
   assert.equal(host.captures.length, captures);
 });
 
-test('手动关闭、撤销配对立即断开并给出原因，此后不再有画面', async t => {
-  for (const [stop, reason] of [
+test('手动关闭、撤销配对、停止网关立即断开并给出原因，此后不再有画面，授权也不留', async t => {
+  for (const [cause, reason] of [
     [({ share }) => share.disable(), 'stopped'],
     [({ share }) => share.disable('expired'), 'expired'],
-    [({ gateway }) => gateway.revoke(), 'revoked']
+    [({ gateway }) => gateway.revoke(), 'revoked'],
+    [({ stop }) => void stop(), 'shutdown']
   ]) {
     const session = await fixture(t);
     const { screen, capture } = await session.view();
     const started = performance.now();
-    stop(session);
+    cause(session);
     capture.frame();
     assert.deepEqual(await screen.read(), { kind: 'screen_ended', reason });
     assert.equal(await screen.read(), undefined);
     assert.ok(performance.now() - started < 1000);
     assert.equal(capture.closed, true);
     assert.equal(session.share.viewer(), null);
+    assert.equal(session.share.state().enabled, false);
   }
+});
+
+test('撤销配对后重新配对，远程窗口仍是关闭的；要在被控端重新开启', async t => {
+  const { gateway, share } = await fixture(t);
+  gateway.revoke();
+  const again = await open(t, gateway, '/chat');
+  again.send({ kind: 'auth', token: await pair(gateway) });
+  assert.equal((await again.read()).kind, 'ready');
+  again.send({ kind: 'screen_watch' });
+  assert.deepEqual(await again.read(), { kind: 'screen_state', enabled: false, reason: 'stopped' });
+  again.send({ kind: 'screen_open', window: 11, requestId: 'x' });
+  assert.deepEqual(await again.read(), { kind: 'screen_error', requestId: 'x', error: 'off' });
+  assert.deepEqual(share.shared(), []);
+});
+
+test('只是换一台桌面配对时，本人开启的时长不受影响', async t => {
+  const { gateway, share } = await fixture(t);
+  const again = await open(t, gateway, '/chat');
+  again.send({ kind: 'auth', token: await pair(gateway) });
+  await again.read();
+  assert.equal(share.state().enabled, true);
+});
+
+test('停止网关时，桌面在断开之前先收到原因', async t => {
+  const { stop, chat } = await fixture(t);
+  chat.send({ kind: 'screen_watch' });
+  assert.equal((await chat.read()).enabled, true);
+  const closing = stop();
+  assert.deepEqual(await chat.read(), { kind: 'screen_state', enabled: false, reason: 'shutdown' });
+  assert.equal(await chat.read(), undefined);
+  await closing;
+});
+
+test('配对到期时，画面连接用「配对已到期」结束', async t => {
+  /* 配对最长一小时：只替换这个长计时，其余短计时照常。 */
+  const expiry = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', ms => (ms > 60_000 ? expiry.signal : timeout(ms)));
+  const host = fakeScreenHost();
+  const share = createScreenShare(host);
+  const gateway = await startLoopback(origin, { cwd: '.', env: {}, screen: share });
+  t.after(() => gateway.close());
+  await share.enable({ hours: 4, apps: ['com.apple.TextEdit'] });
+  const chat = await open(t, gateway, '/chat');
+  chat.send({ kind: 'auth', token: await pair(gateway) });
+  await chat.read();
+  chat.send({ kind: 'screen_open', window: 11, requestId: 'a' });
+  const ticket = await chat.read();
+  const screen = await open(t, gateway, '/screen');
+  screen.send({ kind: 'auth_screen', token: ticket.token });
+  await screen.read();
+  expiry.abort(new DOMException('The operation timed out', 'TimeoutError'));
+  assert.deepEqual(await screen.read(), { kind: 'screen_ended', reason: 'pairing_expired' });
+  assert.equal(share.state().enabled, true);
+});
+
+test('浏览器不收却反复要求重来时，网关只补一次，不堆积画面', async t => {
+  const { view, share } = await fixture(t);
+  const { screen, capture } = await view();
+  const picture = Buffer.alloc(8 * 1024 * 1024);
+  capture.onRefresh = () => capture.frame(picture, true);
+  screen.socket.pause();
+  capture.frame(picture);
+  for (let index = 0; index < 200; index++) screen.send({ kind: 'screen_refresh' });
+  await delay(200);
+  assert.equal(capture.refreshed, 0);
+  assert.equal(capture.closed, false);
+  assert.notEqual(share.viewer(), null);
+  screen.socket.resume();
+  assert.equal((await screen.read()).readUInt32LE(4), 1);
+  assert.equal((await screen.read()).readUInt32LE(4), 2);
+  assert.equal(capture.refreshed, 1);
 });
 
 test('窗口关闭或应用退出时说明原因；新的画面连接顶替旧的，同一时间只有一个', async t => {
@@ -227,7 +303,7 @@ test('画面端一直不收、不确认时，同一配对上的编码对话和�
     close: async () => undefined
   };
   const { cwd, env } = await modelFixture(t, textReply);
-  const { view, chat } = await fixture(t, { config: { cwd, env, shellRuntime: { open: async () => shell } } });
+  const { view, chat, share } = await fixture(t, { config: { cwd, env, shellRuntime: { open: async () => shell } } });
   const { screen, capture } = await view();
   screen.socket.pause();
   const picture = Buffer.alloc(256 * 1024);
@@ -246,6 +322,10 @@ test('画面端一直不收、不确认时，同一配对上的编码对话和�
   let frame = await chat.read();
   while (!['complete', 'failed', 'error'].includes(frame.kind)) frame = await chat.read();
   assert.deepEqual([frame.kind, frame.text], ['complete', '桌面']);
+  /* 暂停读取的客户端察觉不到服务端断开，所以看服务端，再恢复读取核对一帧不少。 */
   assert.equal(capture.acked, 0);
-  assert.equal(screen.socket.readyState, WebSocket.OPEN);
+  assert.equal(capture.closed, false);
+  assert.deepEqual(share.viewer(), { origin, app: 'TextEdit' });
+  screen.socket.resume();
+  for (let index = 1; index <= 60; index++) assert.equal((await screen.read()).readUInt32LE(4), index);
 });

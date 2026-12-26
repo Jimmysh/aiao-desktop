@@ -84,11 +84,17 @@ export async function startGateway(origin, config, tls) {
     url: endpoint().origin,
     pairingStatus: pairing.status,
     issue: pairing.issue,
-    revoke: pairing.revoke,
+    /** 撤销配对也关闭远程窗口（D-36）：之后配对的桌面不能沿用本人给上一台的授权。 */
+    revoke() {
+      pairing.revoke();
+      config?.screen?.disable();
+    },
     async close() {
+      /* 先结束远程窗口再撤销配对，正在看的桌面才收得到「服务已停止」，而不是「配对已撤销」。 */
+      const captured = config?.screen?.close();
       pairing.revoke();
       tickets.clear();
-      await config?.screen?.close();
+      await captured;
       screen?.close();
       await Promise.all([closeChat(), server[Symbol.asyncDispose]()]);
     }

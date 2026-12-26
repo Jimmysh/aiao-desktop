@@ -7,16 +7,21 @@ struct EncodedFrame {
   let data: Data
 }
 
+/// 一帧的结果：编好了；码控为了赶时间丢掉了，之前的帧仍然有效；或编码器出错，要从关键帧重来。
+enum Encoded {
+  case frame(EncodedFrame)
+  case dropped
+  case failed
+}
+
 /// 一个固定尺寸的 H.264 硬件编码会话；窗口尺寸变化时换一个新的。
 final class Encoder {
   let width: Int
   let height: Int
   private let session: VTCompressionSession
-  private let done: (EncodedFrame?, _ capturedAt: Double) -> Void
   private var refining = false
 
-  /// `done` 按编码顺序回调；编码器丢掉的帧以 nil 回报。
-  init?(width: Int, height: Int, done: @escaping (EncodedFrame?, Double) -> Void) {
+  init?(width: Int, height: Int) {
     // 低延迟码控必须开：否则码流不声明「不重排」，Chrome 会攒十几帧才显示（US-220 原型测量）。
     let specification = [
       kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true,
@@ -30,7 +35,6 @@ final class Encoder {
     guard status == noErr, let created else { return nil }
     self.width = width
     self.height = height
-    self.done = done
     session = created
     let bitRate = min(40_000_000, max(4_000_000, width * height * 6))
     for (key, value) in [
@@ -63,22 +67,24 @@ final class Encoder {
   }
 
   /// `refine` 用于画面静止之后：压低量化上限，把刚才为了赶时间而模糊的地方补清楚。
-  func encode(_ image: CVPixelBuffer, capturedAt: Double, key: Bool, refine: Bool) -> Bool {
+  /// `done` 每帧恰好回调一次，按编码顺序。
+  func encode(_ image: CVPixelBuffer, key: Bool, refine: Bool, done: @escaping (Encoded) -> Void) {
     if refine != refining {
       refining = refine
       VTSessionSetProperty(
         session, key: kVTCompressionPropertyKey_MaxAllowedFrameQP, value: (refine ? 12 : 51) as CFNumber)
     }
-    let time = CMTime(value: CMTimeValue(wallClock() * 1000), timescale: 1_000_000)
+    let time = CMTime(value: CMTimeValue(uptime() * 1000), timescale: 1_000_000)
     let options = key ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
     let status = VTCompressionSessionEncodeFrame(
       session, imageBuffer: image, presentationTimeStamp: time, duration: .invalid,
       frameProperties: options, infoFlagsOut: nil
-    ) { [done] status, flags, sample in
-      guard status == noErr, !flags.contains(.frameDropped), let sample else { return done(nil, capturedAt) }
-      done(Self.annexB(sample), capturedAt)
+    ) { status, flags, sample in
+      if status == noErr, flags.contains(.frameDropped) { return done(.dropped) }
+      guard status == noErr, let sample, let frame = Self.annexB(sample) else { return done(.failed) }
+      done(.frame(frame))
     }
-    return status == noErr
+    if status != noErr { done(.failed) }
   }
 
   /// 等在途的帧全部回调完再作废，新会话的帧不会排到旧帧前面。

@@ -121,10 +121,11 @@ export const upgradePrevious = {
       const [recordBefore, tablesBefore] = await query(previous.dist ?? current, [RECORD, TABLES]);
 
       if (!previous.url) await serveCurrent();
+      /* 从这里起，桌面恢复的是上次留下的窗口，不一定有访达；用户的文件出现在桌面上，说明库已经读出来。 */
       page = await context.newPage();
       await page.goto(`${origin}/?boot=0`, { waitUntil: 'domcontentloaded' });
       helpers = createHelpers(page);
-      await helpers.win('finder').waitFor();
+      await helpers.desktopIcon(FILE_NAME).waitFor();
       const kept = await readUserData(page, helpers);
       const upgradedBody = await readUserFile(page, helpers, FILE_NAME);
       await page.close();
@@ -151,7 +152,7 @@ export const upgradePrevious = {
       await page.goto(`${origin}/?boot=0`, { waitUntil: 'domcontentloaded' });
       helpers = createHelpers(page);
       const reopened = await helpers
-        .win('finder')
+        .desktopIcon(FILE_NAME)
         .waitFor({ timeout: 20_000 })
         .then(
           () => true,
@@ -174,7 +175,7 @@ export const upgradePrevious = {
       page = await context.newPage();
       await page.goto(`${origin}/?boot=0`, { waitUntil: 'domcontentloaded' });
       helpers = createHelpers(page);
-      await helpers.win('finder').waitFor();
+      await helpers.desktopIcon(FILE_NAME).waitFor();
       const returned = await readUserData(page, helpers);
       const returnedBody = await readUserFile(page, helpers, FILE_NAME);
       await page.close();

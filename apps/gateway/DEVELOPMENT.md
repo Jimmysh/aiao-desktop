@@ -119,16 +119,20 @@ node apps/gateway/operator-cli.mjs
 [ADESK-US-220](../../requirements/stories/application/ADESK-US-220-remote-window.md) 阶段 A 的网关侧（[D-36](../../requirements/decisions.md)）。只有图形版 Mica 提供，命令行版不开这项能力。
 
 - **采集程序**：`native/screen/*.swift` 编成 `Mica.app/Contents/MacOS/mica-screen`，由 `MICA_SCREEN_PATH` 告诉网关。没有这个变量时，网关不声明能力。它用 ScreenCaptureKit 采单个窗口，VideoToolbox 编 H.264，经标准输入输出与 `src/core/screen-host.mjs` 往来。
-- **授权**：`src/core/screen-share.mjs` 是唯一的授权点，状态只在内存里。开启、选应用和关闭只走 Mica 与网关之间的管道，配对连接上没有对应的命令。
+- **授权**：`src/core/screen-share.mjs` 是唯一的授权点，状态只在内存里。开启、选应用和关闭只走 Mica 与网关之间的管道，配对连接上没有对应的命令。到期、撤销配对或停止服务都会关闭；电脑的时钟被往回拨时，不会多给时间。
+- **屏幕录制授权**：采集进程一直沿用启动那一刻的授权结果，所以每次检查都另起一个进程，授权变化后下一次请求会换一个采集进程。检查只有退出码 1 算没有授权，其他失败都报「不可用」。
 - **协议**：`src/core/screen-socket.mjs`。配对连接 `/chat` 上只能看状态、列窗口、换一次性票据；画面走独立的 `/screen`，除「已画完」和「需要关键帧」外的任何消息都会断开。
-- **积压**：采集端最多允许 6 帧没画完，超过就在编码之前跳过旧画面。
+- **积压**：采集端最多允许 6 帧没画完，超过就在编码之前跳过旧画面。桌面要求重来时，等已送出的画面全部离开本机才执行，期间重复的要求只算一次。
+- **编码失败**：丢掉的一帧每 0.1 秒重试，窗口静止时也一样。半秒编不出画面就换一个编码器，3 秒仍编不出就结束并说明原因。
+- **签名**：安装包现在用临时签名，更新后要重新授权屏幕录制。提供给用户之前，必须用 Apple 开发者证书签名并公证（[D-36](../../requirements/decisions.md)）。
 
 ```bash
 pnpm nx run aiao-desktop:gateway-window-browser-test  # 正式桌面构建 + 替身采集端，gateway-browser-test 已包含
 pnpm nx run aiao-desktop:gateway-window-verify        # 真机验收：真实采集、测试窗口与本机 Chrome，不进 CI
+pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器丢帧或出错、刚打开就改尺寸，不进 CI
 ```
 
-真机验收要求运行它的终端有 macOS「屏幕录制」授权，过程中会弹出一个测试窗口和一个 Chrome 窗口。截图与数字写到命令行给出的目录，默认是系统临时目录下的 `aiao-remote-window`。
+两项真机验收都要求运行它的终端有 macOS「屏幕录制」授权。过程中会弹出一个测试窗口，前一项还会打开一个 Chrome 窗口。截图与数字写到命令行给出的目录，默认是系统临时目录下的 `aiao-remote-window`。后一项把 `native/screen/verify/Faults.swift` 编译进采集程序的临时副本，安装包里没有它。
 
 ### 远程文件
 

@@ -159,6 +159,19 @@ describe('RemoteWindowSession', () => {
     expect(use.viewers[0].close).toHaveBeenCalled();
   });
 
+  it('目标上的服务停止时说清楚是停止了，不说成配对码被拒', async () => {
+    await use.share();
+    use.receive({ kind: 'screen_state', enabled: false, reason: 'shutdown' });
+    use.lost('rejected');
+    expect(use.session.status()).toBe('shutdown');
+    expect(use.connection.close).toHaveBeenCalled();
+    await use.session.connect(target, 'code');
+    use.receive({ kind: 'ready', screen: true });
+    expect(use.session.status()).toBe('connected');
+    use.lost('rejected');
+    expect(use.session.status()).toBe('rejected');
+  });
+
   it('列表请求失败时保留连接并显示原因', async () => {
     await use.session.connect(target, 'code');
     use.receive({ kind: 'ready', screen: true });

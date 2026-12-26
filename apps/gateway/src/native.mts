@@ -171,8 +171,10 @@ async function share(screen: ScreenShare, request: Request) {
     return error && { error: refusals[error] };
   }
   if (request.action === 'screen_permission') {
-    await screen.request();
-    return {};
+    return screen.request().then(
+      () => ({}),
+      () => ({ error: '无法打开系统设置，请手动前往「隐私与安全性 → 屏幕与系统音频录制」。' })
+    );
   }
   try {
     const [apps, permitted] = await Promise.all([screen.apps(), screen.check()]);

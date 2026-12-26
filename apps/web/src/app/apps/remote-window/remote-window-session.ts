@@ -10,7 +10,7 @@ import type { RemoteTarget } from '../../services/remote-targets';
 import { type ScreenPhase, ScreenViewer, type ScreenViewerEvents } from './remote-window-viewer';
 
 export type RemoteWindowStatus =
-  GatewayLoss | 'idle' | 'connecting' | 'connected' | 'unsupported' | 'targetDenied' | 'busy';
+  GatewayLoss | 'idle' | 'connecting' | 'connected' | 'unsupported' | 'targetDenied' | 'busy' | 'shutdown';
 
 /** 被控端公布的状态：是否已由本人开启；没开启时带关闭的原因。 */
 export type ScreenShareState =
@@ -34,7 +34,7 @@ type OpenViewer = (address: string, token: string, events: ScreenViewerEvents) =
 
 const REQUEST_TIMEOUT_MS = 10_000;
 /** 没开启时的原因，与界面文案 `apps.remoteWindow.share.*` 一一对应。 */
-const CLOSED_REASONS = ['off', 'stopped', 'expired', 'permission'];
+const CLOSED_REASONS = ['off', 'stopped', 'expired', 'permission', 'shutdown'];
 /** 列表、打开与画面结束的原因，与界面文案 `apps.remoteWindow.reason.*` 一一对应。 */
 const REASONS = [
   'closed',
@@ -48,6 +48,7 @@ const REASONS = [
   'refused',
   'replaced',
   'revoked',
+  'shutdown',
   'stopped',
   'timeout',
   'unavailable'
@@ -225,8 +226,13 @@ export class RemoteWindowSession {
     this.status.set(status);
   }
 
-  /** 断线后连接留着以便重连，画面不留：配对没了，被控端也会断开它。 */
+  /**
+   * 断线后连接留着以便重连，画面不留：配对没了，被控端也会断开它。
+   * 目标上的服务停止时先说明原因、再作废配对，这里沿用它说的原因。
+   */
   private lost(reason: GatewayLoss): void {
+    const share = this.share();
+    if (reason === 'rejected' && share?.enabled === false && share.reason === 'shutdown') return this.stop('shutdown');
     if (reason !== 'disconnected' || !this.connection) return this.stop(reason);
     this.closeViewer();
     this.view.update(view => view && { ...view, phase: 'ended', reason: view.reason ?? 'disconnected' });

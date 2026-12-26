@@ -18,6 +18,10 @@ interface Registration {
   capabilities: readonly string[];
   authorized: boolean;
 }
+/** 登记在本地库里的样子：能力可能来自更新的版本，这里不一定认识。 */
+interface StoredTarget extends Omit<RemoteTarget, 'capabilities'> {
+  readonly capabilities: readonly string[];
+}
 const capability = (value: unknown): value is TargetCapability => TARGET_CAPABILITIES.some(item => item === value);
 const label = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= 100;
@@ -40,9 +44,9 @@ function gatewayOrigin(address: string): string {
   return url.origin;
 }
 
-function stored(value: unknown): value is RemoteTarget {
+function stored(value: unknown): value is StoredTarget {
   if (!value || typeof value !== 'object') return false;
-  const row = value as Partial<RemoteTarget>;
+  const row = value as Partial<StoredTarget>;
   return (
     label(row.id) &&
     label(row.name) &&
@@ -51,19 +55,25 @@ function stored(value: unknown): value is RemoteTarget {
     row.address === gatewayOrigin(row.address) &&
     Array.isArray(row.capabilities) &&
     row.capabilities.length > 0 &&
-    row.capabilities.every(capability)
+    row.capabilities.every(label)
   );
 }
 
-function readTargets(value: unknown): readonly RemoteTarget[] {
+function storedTargets(value: unknown): readonly StoredTarget[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || !value.every(stored)) throw new Error('corrupt');
   return value;
 }
 
-/** 从用户确认的输入生成唯一登记记录。 */
-export function registerTarget(existing: unknown, submission: Registration): readonly RemoteTarget[] {
-  const rows = readTargets(existing);
+/** 不认识的能力只是不能用，不影响这个目标的其他能力，更不影响别的目标。 */
+const known = (target: StoredTarget): RemoteTarget => ({
+  ...target,
+  capabilities: target.capabilities.filter(capability)
+});
+
+/** 从用户确认的输入生成唯一登记记录；已有的记录原样保留。 */
+export function registerTarget(existing: unknown, submission: Registration): readonly StoredTarget[] {
+  const rows = storedTargets(existing);
   const { name, system, capabilities, authorized } = submission;
   if (!authorized || !label(name) || !label(system) || !capabilities.length || !capabilities.every(capability))
     throw new Error('invalid');
@@ -87,7 +97,7 @@ const present = (value: unknown): value is unknown => value !== undefined;
 @Injectable()
 export class RemoteTargets {
   private readonly preferences = inject(Preferences);
-  readonly entries = computed(() => readTargets(this.preferences.get(key, present)));
+  readonly entries = computed(() => storedTargets(this.preferences.get(key, present)).map(known));
 
   register(submission: Registration): Promise<void> {
     return this.preferences.update(key, present, previous => registerTarget(previous, submission));
@@ -95,7 +105,9 @@ export class RemoteTargets {
 
   /** 只删除确认时的登记，保留其他标签页后来登记的同名或同地址目标。 */
   remove(id: string): Promise<void> {
-    return this.preferences.update(key, present, previous => readTargets(previous).filter(target => target.id !== id));
+    return this.preferences.update(key, present, previous =>
+      storedTargets(previous).filter(target => target.id !== id)
+    );
   }
 
   /** 在面板或应用的注入上下文中监听登记，其他标签页删除时也结束对应会话。 */

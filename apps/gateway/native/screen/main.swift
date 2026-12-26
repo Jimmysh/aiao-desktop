@@ -52,7 +52,7 @@ case "request":
   exit(0)
 case "serve":
   // 进程里第一次建硬件编码器要近一秒，先建一个，打开窗口时就不用等。
-  DispatchQueue.global(qos: .userInitiated).async { Encoder(width: 640, height: 480) { _, _ in }?.finish() }
+  DispatchQueue.global(qos: .userInitiated).async { Encoder(width: 640, height: 480)?.finish() }
   Thread {
     while let line = readLine() {
       guard let request = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }

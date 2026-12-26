@@ -41,12 +41,14 @@ function lossOf(grant, lease) {
 /**
  * 只看的画面连接：先交一次性票据，之后只接受「已画完」与「需要关键帧」两种帧，其余（包括任何操作）都断开。
  * 已送出未画完的帧数由采集端按确认限制，浏览器或网络变慢时在编码之前跳过旧画面，这里不积压。
+ * 「需要关键帧」会让采集端重新计数，所以要等已送出的画面全部离开本机才执行，期间再要多少次都只算一次。
  */
 function connect(socket, tickets, share) {
   let session;
   let listener;
   let sent = 0;
   let acked = 0;
+  let renewing = false;
   const close = () => socket.close(1008);
   const timeout = setTimeout(close, AUTH_TIMEOUT_MS).unref();
   const send = event => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(event));
@@ -62,7 +64,7 @@ function connect(socket, tickets, share) {
       {
         frame(frame) {
           sent = frame.sequence;
-          if (socket.readyState === WebSocket.OPEN) socket.send(encode(frame));
+          if (socket.readyState === WebSocket.OPEN) socket.send(encode(frame), () => renewing && renew());
         },
         status: state => send({ kind: 'screen_status', state }),
         ended(reason) {
@@ -81,14 +83,20 @@ function connect(socket, tickets, share) {
     acked = sequence;
   }
 
+  function renew() {
+    renewing = socket.readyState === WebSocket.OPEN && socket.bufferedAmount > 0;
+    if (renewing || socket.readyState !== WebSocket.OPEN) return;
+    acked = sent;
+    session.refresh();
+  }
+
   socket.on('message', (bytes, binary) => {
     if (socket.readyState !== WebSocket.OPEN) return;
     const frame = decode(bytes, binary);
     if (!session) return frame?.kind === 'auth_screen' ? accept(frame.token) : close();
     if (frame?.kind === 'screen_ack') return acknowledge(frame.sequence);
     if (frame?.kind !== 'screen_refresh') return close();
-    acked = sent;
-    session.refresh();
+    renew();
   });
   socket.on('error', () => socket.terminate());
   socket.once('close', () => {
