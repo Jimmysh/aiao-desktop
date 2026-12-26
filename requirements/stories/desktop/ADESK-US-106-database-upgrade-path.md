@@ -5,7 +5,7 @@ status: Done
 priority: Medium
 epic: ADESK-EPIC-002
 created: 2026-11-13
-updated: 2026-12-25
+updated: 2026-12-26
 tags: [desktop, sqlite, upgrade, persistence]
 dependsOn: [ADESK-US-102, ADESK-US-008]
 capabilities: []
@@ -117,3 +117,14 @@ capabilities: []
 旧构建的更新提示对目录改名之前的安装版不成立。安装版的数据目录也在 0.0.30 从 `rxdb-data`、`rxdb-files` 改名为 `rx-data`、`rx-files`，新构建启动时就改。目录改名之前的安装版只认旧名，看不到新构建打开过的工作区，也就不会提示更新；它原来会在旧名下另建一个空桌面，之后新构建发现两套目录并存，也拒绝打开。2026-12-25 起，新构建在两个旧名上各放一个标记文件：旧安装版在动任何数据之前就报工作区不可用，换回新构建数据照常打开（`workspace.rs` 的 `a_failed_upgrade_survives_opening_an_older_build_in_between`；另用 `ed90a04` 的真实源码交替打开同一工作区核对过）。在这之前已经并存的两套目录不自动取舍，仍由人处理。安装版升级失败时，界面不再建议用旧版打开，改为说明原来的数据没有改动，让人腾出磁盘空间后重新载入，仍然失败就安装更新的版本（见 [ADESK-US-012](../platform/ADESK-US-012-tauri-update-and-uninstall.md)）。
 
 备份只能恢复到同一数据版本的桌面（[ADESK-US-111](ADESK-US-111-backup-and-storage-health.md)），所以线上构建导出的备份不能恢复到新构建；浏览器里现有的数据不受影响，打开新构建时原地升级。这一条要写进发布说明。证据：[从线上构建升级与回滚](../../evidence/2026-12-25/upgrade-from-production-ed90a04.json)。
+
+## 2026-12-26 远程窗口能力
+
+`2026122501`（线上生产部署 `610065ff`，源提交 `ee2e008`，主包 `main-LWJUGHQM.js`，`index.html` 的 SHA-256 前缀 `b47a2fa0`）→ `2026122601`：远程目标可以登记「远程窗口」能力（[ADESK-US-220](../application/ADESK-US-220-remote-window.md)）。表结构不变，没有字段迁移。旧构建不认识这项能力，会把整份远程目标当成损坏，编码、终端和远程文件的目标都读不出来；升版本以后，旧构建提示更新并拒绝打开。`schema-fingerprint.spec.ts` 现在也核对能力清单，增加能力而没升版本会失败。
+
+`upgrade-previous` 以上面的线上部署为起点，11 项全部通过：旧数据与文件正文保留，旧构建拒绝打开且不写库，换回新构建数据完整（[记录](../../evidence/2026-12-26/upgrade-from-production-ee2e008.json)）。这一组原来等访达窗口出现，而窗口布局改完即存之后，再次打开只恢复上次留下的窗口，所以改为等用户的文件出现在桌面上。
+
+两条后果要写进发布说明：
+
+- **升级是单向的**。打开过新版的浏览器不能再用旧版，只会看到更新提示；数据不动，换回新版就能用。
+- **线上版本（`2026122501`）导出的备份不能恢复到新版**，原因同上一节。浏览器里现有的数据在打开新版时原地升级。

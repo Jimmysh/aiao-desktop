@@ -125,5 +125,6 @@
       "rx$rx_grant_state": ["grants", "id", "source", "updatedAt"]
     }
   },
-  "version": 2026122501
+  "targetCapabilities": ["coding", "terminal", "overlay", "files", "screen"],
+  "version": 2026122601
 }

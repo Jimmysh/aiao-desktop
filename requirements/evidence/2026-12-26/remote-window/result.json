@@ -1,0 +1,93 @@
+{
+  "chrome": "159.0.8154.113",
+  "scale": 1,
+  "dpr": 1,
+  "open": {
+    "receivedMs": 1396,
+    "drawnMs": 1513,
+    "received": 29,
+    "drawn": 29
+  },
+  "latency": {
+    "openingP95": 151,
+    "drawn": {
+      "count": 360,
+      "median": 9,
+      "max": 118
+    },
+    "drawnP95": [
+      33,
+      107,
+      27,
+      18,
+      15,
+      10,
+      18,
+      13,
+      43,
+      42,
+      21,
+      57
+    ],
+    "painted": {
+      "count": 360,
+      "median": 17,
+      "max": 119
+    },
+    "paintedP95": [
+      34,
+      114,
+      35,
+      19,
+      18,
+      19,
+      19,
+      18,
+      46,
+      46,
+      28,
+      59
+    ],
+    "fps": 60
+  },
+  "resizeMs": [
+    385,
+    438,
+    485,
+    108,
+    384
+  ],
+  "still": {
+    "canvas": [
+      701,
+      533
+    ],
+    "native": [
+      701,
+      533
+    ],
+    "meanDifference": 1.1,
+    "over32": 0.358
+  },
+  "slow": {
+    "drawn": 380,
+    "staleness": {
+      "count": 380,
+      "median": 22,
+      "max": 957
+    },
+    "caughtUpMs": 3,
+    "connections": [
+      1,
+      0
+    ],
+    "filesAlive": true
+  },
+  "minimizedMs": 748,
+  "restoredMs": 469,
+  "closedMs": 585,
+  "stoppedMs": 14,
+  "framesAfterStop": 0,
+  "quitMs": 147,
+  "passed": false
+}

@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FREEFORM_ENTITIES } from '../apps/freeform/freeform.entities';
 import { DesktopFile } from '../disk/desktop-file.entity';
+import { TARGET_CAPABILITIES } from '../services/remote-targets';
 import { DESKTOP_ENTITIES } from './entities';
 import { DESKTOP_SCHEMA_VERSION, SCHEMA_STEPS } from './schema-version';
 import { DATA_DOMAINS, domainOf } from './seeds';
@@ -56,6 +57,7 @@ interface Snapshot {
   readonly entityFingerprint: string;
   readonly platform: PlatformSchema;
   readonly domains: readonly { readonly domain: string; readonly version: number }[];
+  readonly targetCapabilities: readonly string[];
 }
 
 /** 各数据域的种子版本：种子数据模块是动态导入的，逐域装载出来再取版本。 */
@@ -67,7 +69,8 @@ const current = async (): Promise<Snapshot> => {
     platform: platformSchema(),
     domains: seeds
       .map(seed => ({ domain: seed.domain, version: seed.version }))
-      .sort((a, b) => a.domain.localeCompare(b.domain))
+      .sort((a, b) => a.domain.localeCompare(b.domain)),
+    targetCapabilities: [...TARGET_CAPABILITIES]
   };
 };
 
@@ -124,6 +127,13 @@ describe('schema 版本与实体、数据域同步', () => {
 
   it('升级清单的最后一行就是当前版本', () => {
     expect(SCHEMA_STEPS.at(-1)?.version).toBe(DESKTOP_SCHEMA_VERSION);
+  });
+
+  /** 目标的能力存在系统偏好里，不改表结构，指纹看不出来；旧构建遇到不认识的能力会整份列表读不出来。 */
+  it('远程目标多一种能力就要升版本：不升的话，旧构建打开后远程目标全部读不出来', () => {
+    expect(stored().targetCapabilities, '远程目标的能力变了：升 DESKTOP_SCHEMA_VERSION 并更新快照').toEqual([
+      ...TARGET_CAPABILITIES
+    ]);
   });
 });
 
