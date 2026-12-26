@@ -160,6 +160,7 @@ async function diagnostic(request: Request) {
 const refusals = {
   invalid: '请选择开启时长和至少一个正在运行的应用。',
   permission: 'Mica 还没有「屏幕录制」授权，远程窗口没有开启。请在系统设置里允许 Mica，再试一次。',
+  stopped: '开启途中被停止，远程窗口没有开启。需要时请再开启一次。',
   unavailable: '无法读取窗口，远程窗口没有开启。请稍后重试。'
 };
 

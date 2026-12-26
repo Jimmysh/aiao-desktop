@@ -13,7 +13,7 @@ export const REMOTE_WINDOW_EN = {
   'apps.remoteWindow.noTargets': 'Add a target with Remote windows access in Settings → Network.',
   'apps.remoteWindow.notAuthorized': '{name} (no Remote windows access)',
   'apps.remoteWindow.addAccess':
-    'Access cannot be added to a saved target. Delete it in Settings → Network, then add it again with Remote windows selected. This ends its current connections, and you need a new pairing code.',
+    'Access cannot be added to a saved target. Delete it in Settings → Network, then add it again with Remote windows selected. This ends its current connections, and you need a new pairing code. This desktop also forgets the target’s file transfer history, offline file list, and cladue checkouts and recent folders. Files on the Mac are not affected.',
   'apps.remoteWindow.openSettings': 'Open Network Settings…',
   'apps.remoteWindow.status.busy': 'Another remote window session is using this gateway. Try again later.',
   'apps.remoteWindow.status.connected': 'Connected.',
@@ -84,7 +84,7 @@ export const REMOTE_WINDOW_ZH = {
   'apps.remoteWindow.noTargets': '在「设置 → 网络」中添加具备远程窗口能力的远程目标。',
   'apps.remoteWindow.notAuthorized': '{name}（未登记远程窗口）',
   'apps.remoteWindow.addAccess':
-    '已登记的目标不能补加能力。请在「设置 → 网络」删除它，再重新添加并勾选「远程窗口」。这会断开它现有的连接，之后要用新的配对码。',
+    '已登记的目标不能补加能力。请在「设置 → 网络」删除它，再重新添加并勾选「远程窗口」。这会断开它现有的连接，之后要用新的配对码。这台桌面上为它保存的文件传输记录、离线文件列表，以及 cladue 的检出和最近文件夹也不再显示。那台 Mac 上的文件不受影响。',
   'apps.remoteWindow.openSettings': '打开网络设置…',
   'apps.remoteWindow.status.busy': '这个网关上已有另一个远程窗口会话。稍后重试。',
   'apps.remoteWindow.status.connected': '已连接。',

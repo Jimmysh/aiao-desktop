@@ -1,14 +1,40 @@
 // 远程窗口验收用的测试窗口（ADESK-US-220）。逐行读标准输入的命令：
-//   scroll | still | resize <宽> <高> | minimize | restore | close | open | quit
-// 启动后与每条命令执行后各回一行 JSON：窗口编号与内容像素尺寸。
+//   scroll | still | flip <页数> <间隔毫秒> | resize <宽> <高> | minimize | restore | close | open | quit
+// 启动后与每条命令执行后各回一行 JSON：窗口编号与内容像素尺寸。flip 翻完才回，并停在最后一页。
 import AppKit
 
 final class Chart: NSView {
   var offset = 0
+  /// 大于 0 时画密集的小字，每页内容都不同；码控最容易在这种画面上丢帧或变糊。
+  var page = 0
   override var isFlipped: Bool { true }
+
+  private func drawPage() {
+    NSColor.white.setFill()
+    bounds.fill()
+    let glyphs = Array("Il1O0rnm8B远程窗口清晰度核对微小文字龘齉0123456789#%&@")
+    let style: [NSAttributedString.Key: Any] = [
+      .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.black,
+    ]
+    var seed = UInt32(page) &* 2_654_435_761
+    for row in 0..<Int(bounds.height / 12) {
+      var line = "\(page).\(row) "
+      for _ in 0..<Int(bounds.width / 8) {
+        seed = seed &* 1_664_525 &+ 1_013_904_223
+        line.append(glyphs[Int(seed >> 16) % glyphs.count])
+      }
+      (line as NSString).draw(at: NSPoint(x: 8, y: CGFloat(row * 12)), withAttributes: style)
+    }
+    // 左下角八个方块是页码的二进制，低位在左，脚本从收到的画面里读回看到了哪些页。
+    for bit in 0..<8 {
+      (page >> bit & 1 == 1 ? NSColor.black : NSColor.white).setFill()
+      NSRect(x: CGFloat(40 + bit * 16), y: bounds.height - 16, width: 16, height: 16).fill()
+    }
+  }
 
   /// 固定测试图：从 9 到 14 磅的中英文、细线和色块；滚动时整体上移并显示帧号。
   override func draw(_ dirty: NSRect) {
+    if page > 0 { return drawPage() }
     NSColor.white.setFill()
     bounds.fill()
     var y = CGFloat(12 - offset % 400)
@@ -67,12 +93,17 @@ final class App: NSObject, NSApplicationDelegate {
     switch words.first {
     case "scroll":
       link?.invalidate()
+      chart.page = 0
       link = chart.displayLink(target: self, selector: #selector(step))
       link?.add(to: .main, forMode: .common)
     case "still":
       link?.invalidate()
       chart.offset = 0
+      chart.page = 0
       chart.needsDisplay = true
+    case "flip":
+      link?.invalidate()
+      return flip(Int(words[1])!, every: Double(words[2])! / 1000)
     case "resize":
       let size = NSSize(width: Double(words[1])!, height: Double(words[2])!)
       window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
@@ -94,6 +125,18 @@ final class App: NSObject, NSApplicationDelegate {
     default: break
     }
     report(words.first ?? "")
+  }
+
+  func flip(_ pages: Int, every seconds: Double) {
+    var left = pages
+    Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { timer in
+      self.chart.page += 1
+      self.chart.needsDisplay = true
+      left -= 1
+      guard left == 0 else { return }
+      timer.invalidate()
+      self.report("flip")
+    }
   }
 
   @objc func step() {

@@ -8,7 +8,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   /// H.264 硬件编码器的尺寸上限；更大的窗口按比例缩小。
   private static let limit = CGSize(width: 4096, height: 2304)
   private static let tick = DispatchTimeInterval.milliseconds(100)
-  private static let settle = 120.0
+  /// 画面停下多少毫秒后补清晰。先补两次；都被码控丢掉时才有后两次，那时额度已经缓过来。总数固定，不会一直重编。
+  private static let refineAfter = [120.0, 120.0, 600.0, 1800.0]
   /// 一直编不出画面时，先换一个编码器，还是不行就结束并说明，不让对方对着旧画面当成实时。
   private static let rebuildAfter = 500.0
   private static let giveUpAfter = 3000.0
@@ -34,6 +35,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
   private var dirty = false
   private var wantKey = true
   private var refinements = 0
+  /// 最近一份画面已经有一帧补清晰的送出。
+  private var sharp = false
   /// 从什么时候起一直没有编出画面；`rebuilt` 表示这期间已经换过一次编码器。
   private var failing: Double?
   private var rebuilt = false
@@ -211,9 +214,11 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     if Self.even(size) == Self.even(before) { dirty = latest != nil }
   }
 
-  /// 画面停下 0.12 秒后重编最后一份画面，补两次到清晰；连续变化时不会触发。
+  /// 画面停下后重编最后一份，补到清晰；连续变化时不会触发。
   private func settleDown() {
-    guard let latest, !dirty, refinements < 2, inFlight == 0, uptime() - latest.since > Self.settle else { return }
+    guard let latest, !dirty, inFlight == 0, refinements < (sharp ? 2 : Self.refineAfter.count),
+      uptime() - latest.since > Self.refineAfter[refinements]
+    else { return }
     refinements += 1
     encode(latest.image, at: latest.at, refine: true)
   }
@@ -222,6 +227,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     guard dirty, inFlight < Self.window, state == "live", let latest else { return }
     dirty = false
     refinements = 0
+    sharp = false
     encode(latest.image, at: latest.at, refine: false)
   }
 
@@ -241,6 +247,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         return
       }
       self?.deliver(frame, at, shown)
+      if refine { self?.queue.async { self?.sharpened(at) } }
     }
   }
 
@@ -266,14 +273,19 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     output.send(type: 1, body)
   }
 
-  /// 编码器没有产出：归还额度，由下一份画面或定时核对重试。补清晰的那一帧丢了就算了，画面内容已经送到。
+  private func sharpened(_ at: Double) {
+    if latest?.at == at { sharp = true }
+  }
+
+  /// 编码器没有产出：归还额度，由下一份画面或定时核对重试。
+  /// 补清晰的那一帧丢了不重送，画面内容已经送到；但码控丢过它之后会接着丢掉约一半的画面，所以下一帧要从关键帧开始。
   private func skipped(key: Bool, refine: Bool, _ result: Encoded) {
     guard !ended else { return }
     inFlight = max(0, inFlight - 1)
     var broken = false
     if case .failed = result { broken = true }
-    if key || broken { wantKey = true }
-    guard !refine || wantKey else { return }
+    if key || refine || broken { wantKey = true }
+    guard !refine || broken else { return }
     dirty = latest != nil
     let since = failing ?? uptime()
     if failing == nil { rebuilt = false }

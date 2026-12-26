@@ -28,6 +28,8 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
   let reason = 'off';
   let viewer;
   let closed = false;
+  /** 被停止过几次；开启途中它变了，这次开启就作废。到期不算：那是上一次开启自己结束。 */
+  let stops = 0;
 
   /**
    * 到期按墙上时钟判断：电脑睡眠期间计时器会停，醒来后不能多给时间。
@@ -62,6 +64,7 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
   }
 
   function disable(cause = 'stopped') {
+    if (cause !== 'expired') stops += 1;
     if (revoke(cause)) notify();
   }
 
@@ -72,6 +75,7 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
   async function enable({ hours, apps: chosen } = {}) {
     if (!SCREEN_HOURS.includes(hours) || !Array.isArray(chosen) || !chosen.length || chosen.length > MAX_APPS)
       return { error: 'invalid' };
+    const before = stops;
     let listed;
     let permitted;
     try {
@@ -80,6 +84,7 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
       return { error: 'unavailable' };
     }
     if (closed) return { error: 'unavailable' };
+    if (stops !== before) return { error: 'stopped' };
     const names = new Map(listed.map(({ id, name }) => [id, name]));
     if (!chosen.every(id => names.has(id))) return { error: 'invalid' };
     if (!permitted) return { error: 'permission' };

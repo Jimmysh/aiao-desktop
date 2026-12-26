@@ -124,15 +124,16 @@ node apps/gateway/operator-cli.mjs
 - **协议**：`src/core/screen-socket.mjs`。配对连接 `/chat` 上只能看状态、列窗口、换一次性票据；画面走独立的 `/screen`，除「已画完」和「需要关键帧」外的任何消息都会断开。
 - **积压**：采集端最多允许 6 帧没画完，超过就在编码之前跳过旧画面。桌面要求重来时，等已送出的画面全部离开本机才执行，期间重复的要求只算一次。
 - **编码失败**：丢掉的一帧每 0.1 秒重试，窗口静止时也一样。半秒编不出画面就换一个编码器，3 秒仍编不出就结束并说明原因。
+- **补清晰**：画面停下 0.12 秒后重编最后一份，补两次；两次都被码控丢掉时，在 0.6 秒和 1.8 秒再各试一次，之后不再试。码控丢过补清晰的帧以后，会接着丢掉约一半的画面，直到下一个关键帧，所以丢了就让下一帧从关键帧开始。
 - **签名**：安装包现在用临时签名，更新后要重新授权屏幕录制。提供给用户之前，必须用 Apple 开发者证书签名并公证（[D-36](../../requirements/decisions.md)）。
 
 ```bash
 pnpm nx run aiao-desktop:gateway-window-browser-test  # 正式桌面构建 + 替身采集端，gateway-browser-test 已包含
 pnpm nx run aiao-desktop:gateway-window-verify        # 真机验收：真实采集、测试窗口与本机 Chrome，不进 CI
-pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器丢帧或出错、刚打开就改尺寸，不进 CI
+pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器丢帧或出错、反复翻页再停下，不进 CI
 ```
 
-两项真机验收都要求运行它的终端有 macOS「屏幕录制」授权。过程中会弹出一个测试窗口，前一项还会打开一个 Chrome 窗口。截图与数字写到命令行给出的目录，默认是系统临时目录下的 `aiao-remote-window`。后一项把 `native/screen/verify/Faults.swift` 编译进采集程序的临时副本，安装包里没有它。
+两项真机验收都要求运行它的终端有 macOS「屏幕录制」授权。过程中会弹出一个测试窗口，前一项还会打开一个 Chrome 窗口；后一项只在后台用 Chrome 解码。截图与数字写到命令行给出的目录，默认是系统临时目录下的 `aiao-remote-window`。后一项把 `native/screen/verify/Faults.swift` 编译进采集程序的临时副本，安装包里没有它。副本会滤掉系统重送的相同画面，否则它们一直在替编码器补救，看不出画面有没有变糊。
 
 ### 远程文件
 

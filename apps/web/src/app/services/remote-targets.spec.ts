@@ -93,6 +93,15 @@ describe('远程目标登记', () => {
     expect(registry.entries().map(target => target.address)).toEqual([submission.address, 'https://third.lan']);
     expect(table.rows[0]).toMatchObject({ value: [newer, { address: 'https://third.lan' }] });
   });
+  it('改动其他偏好时，登记列表和其中的目标都不换新', async () => {
+    stubLocks();
+    configureServices([RemoteTargets, Preferences, { provide: DesktopData, useValue: new FakeDesktopData() }]);
+    const registry = TestBed.inject(RemoteTargets);
+    await registry.register(submission);
+    const before = registry.entries();
+    await TestBed.inject(Preferences).set('unrelated.v1', true);
+    expect(registry.entries()).toBe(before);
+  });
   it('删除时读取写锁内的最新列表，拒绝覆盖损坏的记录', async () => {
     stubLocks();
     const data = new FakeDesktopData();

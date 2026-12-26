@@ -97,7 +97,9 @@ const present = (value: unknown): value is unknown => value !== undefined;
 @Injectable()
 export class RemoteTargets {
   private readonly preferences = inject(Preferences);
-  readonly entries = computed(() => storedTargets(this.preferences.get(key, present)).map(known));
+  /* 单独一层：任何偏好变动都会重算它，但内容没变时返回同一个数组，`entries` 就不会跟着换新。 */
+  private readonly stored = computed(() => storedTargets(this.preferences.get(key, present)));
+  readonly entries = computed(() => this.stored().map(known));
 
   register(submission: Registration): Promise<void> {
     return this.preferences.update(key, present, previous => registerTarget(previous, submission));

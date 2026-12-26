@@ -50,7 +50,7 @@ test('退出码 1 才算没有授权；程序不存在或出错时报不可用�
 });
 
 test('先列应用、后授权时，换一个采集进程再取窗口；授权撤掉又给回来也一样', async t => {
-  const { path, granted } = await screenHelper(t, 'later');
+  const { path, granted, starts } = await screenHelper(t, 'later');
   const host = screenHost(path);
   t.after(() => host.close());
   assert.equal((await host.apps()).length, 2);
@@ -59,12 +59,14 @@ test('先列应用、后授权时，换一个采集进程再取窗口；授权�
   await writeFile(granted, '');
   assert.equal(await host.check(), true);
   assert.equal((await host.windows(['a'])).length, 1);
+  assert.equal(await starts(), 2);
 
   await rm(granted);
   assert.equal(await host.check(), false);
   await writeFile(granted, '');
   assert.equal(await host.check(), true);
   assert.equal((await host.windows(['a'])).length, 1);
+  assert.equal(await starts(), 3, '授权撤掉过，旧进程不能再用');
 });
 
 test('没查到授权变化、但采集进程一直失败时，下一次请求换一个进程', async t => {
@@ -77,6 +79,21 @@ test('没查到授权变化、但采集进程一直失败时，下一次请求�
   await assert.rejects(host.windows(['a']));
   await writeFile(granted, '');
   assert.equal((await host.windows(['a'])).length, 1);
+});
+
+test('采集以不可用结束、但进程还在时，下一次请求也换一个进程', async t => {
+  const { path, starts } = await screenHelper(t);
+  const host = screenHost(path);
+  t.after(() => host.close());
+  assert.equal(await host.check(), true);
+  assert.equal((await host.windows(['a'])).length, 1);
+  assert.equal((await host.windows(['a'])).length, 1);
+  assert.equal(await starts(), 1, '没有失败过就一直用同一个');
+  const record = recorder();
+  host.capture({ window: 500, app: 'a' }, record.sink);
+  assert.deepEqual(await record.next(), ['ended', 'unavailable']);
+  assert.equal((await host.windows(['a'])).length, 1);
+  assert.equal(await starts(), 2);
 });
 
 test('应用与窗口按请求对回；同时发出的请求互不串', async t => {

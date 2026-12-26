@@ -193,6 +193,49 @@ test('本人用 macOS 菜单栏停止共享时一并关闭；采集失败时再�
   assert.deepEqual(ended, ['stopped', 'unavailable', 'unavailable', 'unavailable']);
 });
 
+test('开启还在等应用列表和授权检查时，停止或撤销配对都让这次开启作废', async t => {
+  const stops = {
+    菜单栏停止: async ({ host }) => host.captures.at(-1).sink.ended('stopped'),
+    撤销配对或本人停止: async ({ share }) => share.disable()
+  };
+  for (const wait of ['apps', 'check'])
+    for (const [name, stop] of Object.entries(stops)) {
+      const context = await shared(t);
+      const { share, host } = context;
+      await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+      const { window } = await share.find(11);
+      share.view({ window, origin: 'http://127.0.0.1:4411' }, { ended: () => undefined });
+      const answer = await host[wait]();
+      const waiting = Promise.withResolvers();
+      host[wait] = () => waiting.promise;
+      const pending = share.enable({ hours: 8, apps: ['com.apple.Safari'] });
+      await stop(context);
+      waiting.resolve(answer);
+      assert.deepEqual(await pending, { error: 'stopped' }, `${name}（${wait}）`);
+      assert.equal(share.state().enabled, false, `${name}（${wait}）`);
+    }
+});
+
+test('还没有开启过时，等待中的开启也能被停止；之后可以照常再开启', async t => {
+  const { share } = await shared(t);
+  const pending = share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+  share.disable();
+  assert.deepEqual(await pending, { error: 'stopped' });
+  assert.deepEqual(share.state(), { enabled: false, reason: 'off' });
+  assert.deepEqual(await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] }), {});
+});
+
+test('上一次开启恰好到期，不影响正在进行的续期', async t => {
+  const { share, advance, pass } = await shared(t);
+  await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+  const pending = share.enable({ hours: 4, apps: ['com.apple.TextEdit'] });
+  advance(HOUR);
+  pass(HOUR);
+  assert.deepEqual(share.state(), { enabled: false, reason: 'expired' });
+  assert.deepEqual(await pending, {});
+  assert.equal(share.state().enabled, true);
+});
+
 test('关闭网关后不能再开启，等待中的开启请求也不生效', async t => {
   const { share, host } = await shared(t);
   const pending = share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });

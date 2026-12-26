@@ -9,7 +9,7 @@ export interface ScreenHost {
 export type ScreenState =
   | { enabled: true; mode: 'view'; expiresAt: number }
   | { enabled: false; reason: 'off' | 'stopped' | 'expired' | 'permission' | 'shutdown' };
-export type ScreenRefusal = 'invalid' | 'permission' | 'unavailable';
+export type ScreenRefusal = 'invalid' | 'permission' | 'stopped' | 'unavailable';
 export interface ScreenShare {
   state(): ScreenState;
   shared(): string[];

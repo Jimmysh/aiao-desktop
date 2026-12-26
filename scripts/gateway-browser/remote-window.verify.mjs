@@ -29,11 +29,31 @@ import {
 const BUDGET_MS = 100;
 const GROUPS = 12;
 const SLOW_MS = 30_000;
+/** AC#6 的几轮「快速翻页、停下」：页数与间隔毫秒。第一次停下总是清晰的，要看后面几次。 */
+const FLIPS = [
+  [20, 100],
+  [30, 33],
+  [20, 100],
+  [30, 33]
+];
+/** 每秒 10 页时至少要送到的比例；更快的那几轮只看停下后的清晰度。 */
+const ARRIVED = 0.8;
+/** 停下后网页画布与系统截图的最低接近程度；两者的颜色换算不同，完全清晰时约 39.8。 */
+const SHARP_DB = 39;
+const TITLE_BAR = 40;
 
 /** 在页面里旁听画面连接：记下每帧的取得时刻、画完（发出确认）与下一次绘制的时刻，不改产品代码。 */
 function instrument() {
   const frames = new Map();
   const log = (window.screenLog = { drawn: [], received: 0, open: 0, closed: 0, last: 0 });
+  /* 读回画布左下角的页码方块（见 TestWindow.swift 的 drawPage）。 */
+  const pageNumber = () => {
+    const canvas = document.querySelector('[data-remote-window-picture]');
+    const { data } = canvas.getContext('2d').getImageData(0, canvas.height - 8, 176, 1);
+    return Array.from({ length: 8 }, (_, bit) => Number(data[(48 + bit * 16) * 4] < 128) << bit).reduce(
+      (a, b) => a | b
+    );
+  };
   const Native = window.WebSocket;
   window.WebSocket = class extends Native {
     constructor(url, ...rest) {
@@ -56,6 +76,7 @@ function instrument() {
       if (message.kind !== 'screen_ack') return;
       const row = { capturedAt: frames.get(message.sequence), drawnAt: Date.now(), paintedAt: 0 };
       frames.delete(message.sequence);
+      if (log.reading) row.page = pageNumber();
       log.drawn.push(row);
       requestAnimationFrame(() => setTimeout(() => (row.paintedAt = Date.now())));
     }
@@ -70,6 +91,26 @@ const stats = values => {
 /** 静止画面补清晰度时会重发同一时刻的画面，只计每个时刻的第一次。 */
 const firstDraws = rows =>
   rows.filter((row, index) => row.paintedAt && (index === 0 || rows[index - 1].capturedAt !== row.capturedAt));
+
+/** 两张图去掉标题栏后的差异：系统会在标题栏加录屏标记，两边不一样。`psnr` 越高越接近。 */
+async function compare(...paths) {
+  const [canvas, native] = await Promise.all(
+    paths.map(path =>
+      sharp(path).flatten({ background: 'black' }).greyscale().raw().toBuffer({ resolveWithObject: true })
+    )
+  );
+  const skip = canvas.info.width * TITLE_BAR;
+  const difference = canvas.data.subarray(skip).map((value, index) => Math.abs(value - native.data[skip + index]));
+  const mean = difference.reduce((sum, value) => sum + value, 0) / difference.length;
+  const squared = difference.reduce((sum, value) => sum + value * value, 0) / difference.length;
+  return {
+    canvas: [canvas.info.width, canvas.info.height],
+    native: [native.info.width, native.info.height],
+    meanDifference: Number(mean.toFixed(2)),
+    over32: Number(((difference.filter(value => value > 32).length / difference.length) * 100).toFixed(3)),
+    psnr: Number((10 * Math.log10(255 ** 2 / squared)).toFixed(1))
+  };
+}
 
 async function main() {
   const output = resolve(process.argv[2] ?? join(tmpdir(), 'aiao-remote-window'));
@@ -205,24 +246,34 @@ async function main() {
   }
 
   /* AC#6：静止一秒后，画布与系统截图比较；两张图都留档。 */
+  const still = async (name = '') => {
+    const paths = ['canvas', 'native'].map(kind => join(output, `${kind}${name}.png`));
+    const png = await picture.evaluate(canvas => canvas.toDataURL('image/png'));
+    await writeFile(paths[0], Buffer.from(png.split(',')[1], 'base64'));
+    execFileSync('screencapture', ['-x', '-o', `-l${initial.window}`, paths[1]]);
+    return compare(...paths);
+  };
   await source.send('still');
   await delay(1_000);
-  const canvasPath = join(output, 'canvas.png');
-  const nativePath = join(output, 'native.png');
-  const png = await picture.evaluate(canvas => canvas.toDataURL('image/png'));
-  await writeFile(canvasPath, Buffer.from(png.split(',')[1], 'base64'));
-  execFileSync('screencapture', ['-x', '-o', `-l${initial.window}`, nativePath]);
+  result.still = await still();
   await picture.screenshot({ path: join(output, 'browser.png') });
-  const grey = path =>
-    sharp(path).flatten({ background: 'black' }).greyscale().raw().toBuffer({ resolveWithObject: true });
-  const [canvas, native] = await Promise.all([grey(canvasPath), grey(nativePath)]);
-  const difference = canvas.data.map((value, index) => Math.abs(value - native.data[index]));
-  result.still = {
-    canvas: [canvas.info.width, canvas.info.height],
-    native: [native.info.width, native.info.height],
-    meanDifference: Number((difference.reduce((sum, value) => sum + value, 0) / difference.length).toFixed(2)),
-    over32: Number(((difference.filter(value => value > 32).length / difference.length) * 100).toFixed(3))
-  };
+
+  /* 同一个编码器上快速翻页再停下，几轮之后仍要清晰，中间的页也要大部分送到。 */
+  const large = await source.send('resize 1440 900');
+  await expect.poll(size).toEqual([large.width, large.height]);
+  result.motion = [];
+  let last = 0;
+  for (const [index, [pages, every]] of FLIPS.entries()) {
+    await page.evaluate(() => (window.screenLog.reading = true));
+    const from = (await log()).drawn.length;
+    await source.send(`flip ${pages} ${every}`);
+    await delay(1_500);
+    const seen = new Set((await log()).drawn.slice(from).map(item => item.page));
+    await page.evaluate(() => (window.screenLog.reading = false));
+    last += pages;
+    const arrived = Array.from({ length: pages }, (_, back) => last - back).filter(number => seen.has(number)).length;
+    result.motion.push({ pages, every, arrived, ...(await still(`-flip-${index + 1}`)) });
+  }
 
   /* AC#8：主线程连续 30 秒每秒卡住 0.9 秒；恢复后看多久追上，期间文件能力照常。 */
   await source.send('scroll');
@@ -289,6 +340,8 @@ async function main() {
   result.passed =
     [...result.latency.drawnP95, ...result.latency.paintedP95].every(value => value <= BUDGET_MS) &&
     result.still.canvas.join() === result.still.native.join() &&
+    [result.still, ...result.motion].every(({ psnr }) => psnr >= SHARP_DB) &&
+    result.motion.every(({ pages, every, arrived }) => every < 100 || arrived >= ARRIVED * pages) &&
     result.slow.caughtUpMs !== null &&
     result.slow.caughtUpMs <= 1_000 &&
     result.framesAfterStop === 0 &&
