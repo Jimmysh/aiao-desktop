@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { attachChat } from './chat-socket.mjs';
 import { createHostTickets } from './host-tickets.mjs';
 import { createPairing } from './pairing.mjs';
+import { screenChannel } from './screen-socket.mjs';
 import { tlsServer } from './tls-listener.mjs';
 
 const hostPage = readFileSync(new URL('./overlay-host.html', import.meta.url), 'utf8');
@@ -70,11 +71,12 @@ export async function startGateway(origin, config, tls) {
   const options = { maxHeaderSize: 4096, requestTimeout: 5000 };
   const server = tls ? await tlsServer(origin, tls, options, handler) : createServer(options, handler);
   const tickets = createHostTickets();
+  const screen = config?.screen && screenChannel(config.screen, origin, allowed);
   const closeChat = attachChat(
     server,
     req => allowed(req) || (hostMatches(req) && req.headers.origin === endpoint().origin),
     token => pairing.lease(origin, token),
-    config && { ...config, hostTickets: tickets, authorizeHost: token => tickets.consume(token) }
+    config && { ...config, screen, hostTickets: tickets, authorizeHost: token => tickets.consume(token) }
   );
   server.listen(tls?.port ?? config?.loopbackPort ?? 0, host);
   await once(server, 'listening');
@@ -82,10 +84,18 @@ export async function startGateway(origin, config, tls) {
     url: endpoint().origin,
     pairingStatus: pairing.status,
     issue: pairing.issue,
-    revoke: pairing.revoke,
+    /** 撤销配对也关闭远程窗口（D-36）：之后配对的桌面不能沿用本人给上一台的授权。 */
+    revoke() {
+      pairing.revoke();
+      config?.screen?.disable();
+    },
     async close() {
+      /* 先结束远程窗口再撤销配对，正在看的桌面才收得到「服务已停止」，而不是「配对已撤销」。 */
+      const captured = config?.screen?.close();
       pairing.revoke();
       tickets.clear();
+      await captured;
+      screen?.close();
       await Promise.all([closeChat(), server[Symbol.asyncDispose]()]);
     }
   };

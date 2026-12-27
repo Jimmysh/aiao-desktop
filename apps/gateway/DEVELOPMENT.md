@@ -114,6 +114,27 @@ node apps/gateway/operator-cli.mjs
 
 运行 `pnpm nx run aiao-desktop:gateway-shell-browser-test` 验证正式构建。提供上述 Docker 变量后，该命令同时检验真实 PTY、尺寸、中断和本机时延，并通过 `docker` CLI 核对旧容器在网关重启时已经回收。`pnpm nx run aiao-desktop:gateway-shell-verify` 可直接检验网关与 Docker。
 
+### 远程窗口
+
+[ADESK-US-220](../../requirements/stories/application/ADESK-US-220-remote-window.md) 阶段 A 的网关侧（[D-36](../../requirements/decisions.md)）。只有图形版 Mica 提供，命令行版不开这项能力。
+
+- **采集程序**：`native/screen/*.swift` 编成 `Mica.app/Contents/MacOS/mica-screen`，由 `MICA_SCREEN_PATH` 告诉网关。没有这个变量时，网关不声明能力。它用 ScreenCaptureKit 采单个窗口，VideoToolbox 编 H.264，经标准输入输出与 `src/core/screen-host.mjs` 往来。
+- **授权**：`src/core/screen-share.mjs` 是唯一的授权点，状态只在内存里。开启、选应用和关闭只走 Mica 与网关之间的管道，配对连接上没有对应的命令。到期、撤销配对或停止服务都会关闭；电脑的时钟被往回拨时，不会多给时间。
+- **屏幕录制授权**：采集进程一直沿用启动那一刻的授权结果，所以每次检查都另起一个进程，授权变化后下一次请求会换一个采集进程。检查只有退出码 1 算没有授权，其他失败都报「不可用」。
+- **协议**：`src/core/screen-socket.mjs`。配对连接 `/chat` 上只能看状态、列窗口、换一次性票据；画面走独立的 `/screen`，除「已画完」和「需要关键帧」外的任何消息都会断开。
+- **积压**：采集端最多允许 6 帧没画完，超过就在编码之前跳过旧画面。桌面要求重来时，等已送出的画面全部离开本机才执行，期间重复的要求只算一次。
+- **编码失败**：丢掉的一帧每 0.1 秒重试，窗口静止时也一样。半秒编不出画面就换一个编码器，3 秒仍编不出就结束并说明原因。
+- **补清晰**：画面停下 0.12 秒后重编最后一份，补两次；两次都被码控丢掉时，在 0.6 秒和 1.8 秒再各试一次，之后不再试。码控丢过补清晰的帧以后，会接着丢掉约一半的画面，直到下一个关键帧，所以丢了就让下一帧从关键帧开始。
+- **签名**：安装包现在用临时签名，更新后要重新授权屏幕录制。提供给用户之前，必须用 Apple 开发者证书签名并公证（[D-36](../../requirements/decisions.md)）。
+
+```bash
+pnpm nx run aiao-desktop:gateway-window-browser-test  # 正式桌面构建 + 替身采集端，gateway-browser-test 已包含
+pnpm nx run aiao-desktop:gateway-window-verify        # 真机验收：真实采集、测试窗口与本机 Chrome，不进 CI
+pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器丢帧或出错、反复翻页再停下，不进 CI
+```
+
+两项真机验收都要求运行它的终端有 macOS「屏幕录制」授权。过程中会弹出一个测试窗口，前一项还会打开一个 Chrome 窗口；后一项只在后台用 Chrome 解码。截图与数字写到命令行给出的目录，默认是系统临时目录下的 `aiao-remote-window`。后一项把 `native/screen/verify/Faults.swift` 编译进采集程序的临时副本，安装包里没有它。副本会滤掉系统重送的相同画面，否则它们一直在替编码器补救，看不出画面有没有变糊。
+
 ### 远程文件
 
 [ADESK-US-219](../../requirements/stories/application/ADESK-US-219-remote-files.md) 的网关侧（[D-35](../../requirements/decisions.md#d-35远程文件管理的协议与授权边界)）。在目标机器设置 `AIAO_FILES_ROOTS` 为一个或多个逗号分隔的绝对目录；未设置时回退 `AIAO_CODING_WORKTREE`，再回退 `AIAO_OVERLAY_WORKTREE`，都没有就不开放。只开放远程文件时可以省略模型凭据，配对用网关显示的一次性配对码。启用后 `ready` 帧带 `files: true`。
