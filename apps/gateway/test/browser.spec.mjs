@@ -384,7 +384,7 @@ test(
     const requests = [];
     await page.exposeFunction('invoke', async (_, { request }) => {
       requests.push(request.action);
-      if (request.action === 'prepare') return { node: 'local', claude: 'local' };
+      if (request.action === 'prepare') return { node: 'local', screenAvailable: true };
       if (request.action === 'provider') return null;
       if (request.action === 'auth') return { login: 'none' };
       if (request.action === 'status' && !current) return {};
@@ -398,7 +398,11 @@ test(
       window.__TAURI__ = { core: { invoke: window.invoke }, event: { listen: async () => undefined } };
     });
     await page.goto(nativePage);
-    await page.getByLabel('模型 API Key').fill('fixture-secret');
+    assert.ok(await page.getByLabel('模型 API Key').isHidden());
+    assert.ok(await page.getByRole('checkbox', { name: '远程窗口' }).isChecked());
+    /* 来源默认是正式桌面；这一条走本人清空来源的路径。 */
+    await page.getByRole('button', { name: '高级设置', exact: true }).press('Space');
+    await page.getByLabel('允许配对的桌面来源').fill('');
     await page.getByRole('button', { name: '启动服务', exact: true }).press('Enter');
 
     const panel = page.getByRole('region', { name: '远程窗口' });
@@ -435,8 +439,11 @@ test(
     await panel.getByText('现在没有人在查看').waitFor();
     await panel.getByText('可以查看：TextEdit').waitFor();
     await panel.getByText(/^剩余 (4 小时 0 分|3 小时 59 分)$/u).waitFor();
-    const viewer = await watchWindow(t, current);
-    await panel.getByText(`${current.origin} 正在查看「com.apple.TextEdit」的窗口`).waitFor();
+    const viewerOrigin = 'http://127.0.0.1:4411';
+    assert.equal(current.auth, 'off');
+    assert.equal(current.origin, '');
+    const viewer = await watchWindow(t, { ...current, origin: viewerOrigin });
+    await panel.getByText(`${viewerOrigin} 正在查看「com.apple.TextEdit」的窗口`).waitFor();
     assert.deepEqual(
       (await new AxeBuilder({ page }).include('#screen').analyze()).violations.map(item => item.id),
       []
