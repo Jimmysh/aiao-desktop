@@ -31,15 +31,15 @@
 
 目标是在一台 Mac 上看到并操作另一台 Mac 的应用窗口。先收好两个未合并的分支，再做跨机配对和鼠标键盘。正式签名优先级低，放在最后。
 
-| 顺序 | 工作                                                                                                                                                       | 依赖                                                        |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| 1    | 合并 [#40](https://github.com/aiao-io/aiao-desktop/pull/40)：从顶栏连接 Mica。合并前把允许配对的来源默认值改回正式桌面                                     | 无                                                          |
-| 2    | 收尾 [#48](https://github.com/aiao-io/aiao-desktop/pull/48)：从 main 另开分支，只取日历聚焦测试和引擎检查的触发路径，然后关闭原 PR。属于工程维护，不立故事 | 无，可与第 1 项并行                                         |
-| 3    | US-220 的[菜单与输入法原型](stories/application/ADESK-US-220-remote-window.md#阶段-b-开工前的原型)，同时补测局域网延迟                                     | 菜单与输入法一台 Mac 即可；延迟要两台                       |
-| 4    | [ADESK-US-221 跨机配对](stories/application/ADESK-US-221-gateway-pairing-code.md)：可手抄的短配对码、次数限制与来源限制                                    | 第 1 项（改的是同一段配对代码）                             |
-| 5    | US-220 阶段 B：局域网连接、鼠标键盘、菜单与查看期间不熄屏                                                                                                  | 第 3、4 项；US-213 的异机连接；图形版 Mica 支持局域网 HTTPS |
-| 6    | [ADESK-US-222 画面信息与诊断复制](stories/application/ADESK-US-222-remote-window-diagnostics.md)                                                           | 第 1、5 项                                                  |
-| 7    | [ADESK-US-014 Mica 安装包的正式签名与发布检查](stories/platform/ADESK-US-014-mica-signed-release.md)                                                       | 第 5 项；Apple Developer Program 与证书                     |
+| 顺序 | 工作                                                                                                                           | 依赖                                                        |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| 1    | ✅ [#40](https://github.com/aiao-io/aiao-desktop/pull/40) 已合并：从顶栏连接 Mica，允许配对的来源默认仍是正式桌面              | 无                                                          |
+| 2    | ✅ [#48](https://github.com/aiao-io/aiao-desktop/pull/48) 已收尾：只留日历聚焦测试和引擎检查的触发路径。属于工程维护，不立故事 | 无                                                          |
+| 3    | US-220 的[菜单与输入法原型](stories/application/ADESK-US-220-remote-window.md#阶段-b-开工前的原型)，同时补测局域网延迟         | 菜单与输入法一台 Mac 即可；延迟要两台                       |
+| 4    | [ADESK-US-221 跨机配对](stories/application/ADESK-US-221-gateway-pairing-code.md)：可手抄的短配对码、次数限制与来源限制        | 第 1 项（改的是同一段配对代码）                             |
+| 5    | US-220 阶段 B：局域网连接、鼠标键盘、菜单与查看期间不熄屏                                                                      | 第 3、4 项；US-213 的异机连接；图形版 Mica 支持局域网 HTTPS |
+| 6    | [ADESK-US-222 画面信息与诊断复制](stories/application/ADESK-US-222-remote-window-diagnostics.md)                               | 第 1、5 项                                                  |
+| 7    | [ADESK-US-014 Mica 安装包的正式签名与发布检查](stories/platform/ADESK-US-014-mica-signed-release.md)                           | 第 5 项；Apple Developer Program 与证书                     |
 
 - 第 3 项的结论会决定第 5 项怎么采集画面，做不到时先改验收标准，不直接开工。
 - 第 3、4、5 项需要两台在同一局域网的 Mac；Apple 开发者证书到第 7 项才需要。
