@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { codingChoices, codingHistoryOptions, modelOptions } from './src/core/operator-config.mjs';
 import { operatorGateway } from './src/core/operator.mjs';
+import { sharedFromEnvironment } from './src/core/shared.mjs';
 import { tlsListenerOptions } from './src/core/tls-listener.mjs';
 
 /** 只在输入输出均为终端时启动，不把配对码写入重定向日志或 URL。 */
@@ -21,6 +22,7 @@ async function main() {
   const choices = model.apiKey || model.authToken ? codingChoices(process.env) : { models: [], efforts: [] };
   if ((model.apiKey || model.authToken) && !model.pairingCode)
     throw new Error('Set AIAO_GATEWAY_PAIRING_CODE in the operator environment or model environment file.');
+  const folders = await sharedFromEnvironment(process.env);
   const gateway = await operatorGateway(origin, model.apiKey, {
     baseUrl: model.baseUrl,
     authToken: model.authToken,
@@ -33,6 +35,7 @@ async function main() {
     filesRoots: process.env.AIAO_FILES_ROOTS?.split(',')
       .map(path => path.trim())
       .filter(Boolean),
+    folders,
     models: choices.models,
     efforts: choices.efforts,
     shell

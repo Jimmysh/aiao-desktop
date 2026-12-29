@@ -5,6 +5,7 @@ import { attachChat } from './chat-socket.mjs';
 import { createHostTickets } from './host-tickets.mjs';
 import { createPairing } from './pairing.mjs';
 import { screenChannel } from './screen-socket.mjs';
+import { SHARED_PREFIX } from './shared-http.mjs';
 import { tlsServer } from './tls-listener.mjs';
 
 const hostPage = readFileSync(new URL('./overlay-host.html', import.meta.url), 'utf8');
@@ -51,6 +52,10 @@ export async function startGateway(origin, config, tls) {
     const source = req.headers.origin;
     if (!hostMatches(req) || !pairing.allows(source)) return respond(res, 403);
     res.setHeader('Access-Control-Allow-Origin', source);
+    if (config?.folders && req.url.startsWith(SHARED_PREFIX)) {
+      const token = /^Bearer ([\w-]{43})$/u.exec(req.headers.authorization ?? '')?.[1];
+      return void config.folders.http(req, res, () => pairing.lease(source, token));
+    }
     if (req.url !== '/pair' && req.url !== '/session') return respond(res, 404);
     const method = req.url === '/pair' ? 'POST' : 'GET';
     if (req.method === 'OPTIONS') {
@@ -70,7 +75,11 @@ export async function startGateway(origin, config, tls) {
     const token = pairing.exchange(source, bearer);
     return token ? respond(res, 200, { token }) : respond(res, 401);
   };
-  const options = { maxHeaderSize: 4096, requestTimeout: 5000 };
+  /* 共享文件夹的路径写在网址里，中文名编码后很长；上传可能超过整个请求的时限，它自己按空档计时。 */
+  const options =
+    config?.folders ?
+      { maxHeaderSize: 16_384, headersTimeout: 5000, requestTimeout: 0 }
+    : { maxHeaderSize: 4096, requestTimeout: 5000 };
   const server = tls ? await tlsServer(origin, tls, options, handler) : createServer(options, handler);
   const tickets = createHostTickets();
   const screen = config?.screen && screenChannel(config.screen, allowed);

@@ -44,6 +44,7 @@ export async function operatorGateway(
     models,
     efforts,
     filesRoots,
+    folders,
     screen
   } = {}
 ) {
@@ -51,7 +52,7 @@ export async function operatorGateway(
   if (consoleProfile && (apiKey || authToken || baseUrl))
     throw new Error('Console login requires the default endpoint and no other credentials.');
   const coding = Boolean(apiKey || authToken || consoleProfile);
-  if (!coding && !shell && !filesRoots?.length && !screen)
+  if (!coding && !shell && !filesRoots?.length && !folders && !screen)
     throw new Error('Set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the operator terminal.');
   if (projectsRoot && (codingRoot || overlayRoot)) throw new Error('Select a projects root or a single worktree.');
   const endpoint = coding ? modelBase(baseUrl) : undefined;
@@ -73,6 +74,7 @@ export async function operatorGateway(
     loopbackPort,
     historyRetained: historyRoot !== undefined,
     files,
+    folders,
     screen
   };
   if (!coding) return withFiles(await startGateway(origin, { ...options, codingDisabled: true }, tls));

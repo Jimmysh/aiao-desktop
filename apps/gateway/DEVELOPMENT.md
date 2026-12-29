@@ -154,6 +154,14 @@ pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器
 - 拒绝：`.git`、`.ssh`、凭据与密钥文件等受保护或敏感的名字不出现在索引里；符号链接、硬链接与特殊文件标为不可操作；越界、链接或过期版本一律返回 `files_error { error: refused | missing | conflict }`，裁决在网关进行，不依赖界面。
 - 桌面侧：内置应用「远程文件」（`apps/web/src/app/apps/remote-files/`）。索引、传输任务与经手内容存在独立的本地库 `<桌面库名>-remote-files-v1`，不进 Finder 投影与桌面备份。`pnpm nx run aiao-desktop:gateway-files-browser-test` 对正式桌面构建跑 Chromium 回归：登记只授 Files 的目标、键盘浏览、预览占位、复制到「下载」并经 Finder 取回核对字节、同内容免传、确认卡拒绝与允许、增量更新、刷新后恢复与中断任务重试，冻结索引下的 conflict / refused / missing 原因、无授权目录与 zh-CN 文案，以及整理、上传、覆盖、删除与掐断连接后的重连补齐；含两次 axe 扫描，页面出现未捕获异常即失败。
 
+### 共享文件夹
+
+[ADESK-US-223](../../requirements/stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md) 的网关侧（[D-37](../../requirements/decisions.md#d-37远程文件夹与远程应用是核心功能)），将取代上面的「远程文件」协议。启动方式、接口和错误见[接口说明](SHARED-FOLDERS.md)，两套能力在 [ADESK-US-219](../../requirements/stories/application/ADESK-US-219-remote-files.md) 交付前并存，互不影响。
+
+- `shared-folders.mjs` 管共享清单，`shared-files.mjs` 核对范围、权限和版本并读写磁盘，`shared-http.mjs` 只管请求格式，`shared-watch.mjs` 发变化通知。以后加别的入口（如 WebDAV）时复用前两个，不另写一套核对。
+- 共享清单只能由本机的人改，网络侧没有对应的接口。移除或改成只读时，`set()` 会让正在进行的读写立刻中止。
+- 网关被强行结束时可能留下 `.aiao-part-` 开头的临时文件。接口里看不到它们，之后列出同一个文件夹时，超过 2 分钟没动过的会被清掉。
+
 ### 局域网延迟测量
 
 在采样窗口前后各请求八次已授权的 `GET /session`。浏览器记录发出和收到响应的 Unix 毫秒值，从响应头 `Aiao-Gateway-Time` 读取网关时间。用「网关时间减浏览器收到时间」与「网关时间减浏览器发出时间」作为偏差区间，每侧再留 1 ms 取整量，分别取前、后各八次的区间交集。前后区间不相交时，这轮样本需要重采。取前后两个上界中较大的值，修正网关事件到浏览器显示的时延，连续采集 30 次，按第 29 个排序值核对 P95 门槛。保留每次校时与事件时间戳，由同一浏览器采集终点。

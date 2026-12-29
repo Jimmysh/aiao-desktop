@@ -121,6 +121,10 @@ tarball 生成在 `dist/apps/`。`serve` 在前台运行，接收 `SIGTERM` 或 
 
 可用 `AIAO_GATEWAY_ADMIN_PORT` 和 `AIAO_GATEWAY_LOOPBACK_PORT` 设置端口。Git 工作树功能需要 `git`，并沿用现有网关对工作树的校验。
 
+## 共享文件夹给自己的桌面或脚本
+
+启动前设置 `AIAO_SHARED_FOLDERS`（只读）或 `AIAO_SHARED_FOLDERS_WRITABLE`（可读写），值是绝对路径，多个用 `:` 分隔。只共享文件夹时不需要模型密钥。安装版和仓库里的本机入口都支持；Mica 图形界面还没有这个设置，网页桌面的 Finder 也还没有接上，目前只能用脚本访问。用法见[接口说明](SHARED-FOLDERS.md)。
+
 ## 一个网关连接多个 Git 项目
 
 在管理页的「Git 项目根目录」填入绝对路径，例如 `/srv/projects`，清空「单个 Git 工作树」，保存并重启。也可以在首次启动时设置 `AIAO_CODING_PROJECTS_ROOT`。更新到支持项目选择的桌面版本后，在 cladue 配对并从窗口顶部选择项目。新增克隆后点「刷新 Git 项目」。

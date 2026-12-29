@@ -1,0 +1,140 @@
+# 共享文件夹接口（v1）
+
+用脚本列出、读取和修改另一台电脑上共享出来的文件夹。网页桌面用的是同一套接口。需求见 [ADESK-US-223](../../requirements/stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)，下面第 2～5 节的命令由 [shared-docs.spec.mjs](src/core/shared-docs.spec.mjs) 在每次测试时原样执行。
+
+## 1. 共享文件夹
+
+在存放文件的那台电脑上，从仓库根启动网关：
+
+```zsh
+AIAO_DESKTOP_ORIGIN=http://127.0.0.1:4411 \
+AIAO_SHARED_FOLDERS="$HOME/Documents/参考资料" \
+AIAO_SHARED_FOLDERS_WRITABLE="$HOME/Projects/app" \
+node apps/gateway/operator-cli.mjs
+```
+
+- `AIAO_SHARED_FOLDERS` 只读，`AIAO_SHARED_FOLDERS_WRITABLE` 可读写。多个文件夹用 `:` 分隔（Windows 用 `;`）。只设一个也可以，不需要模型密钥。
+- 可读写意味着对方能改这个文件夹里将来会运行的代码，只给自己用。
+- 磁盘根目录、主目录本身、资源库、系统目录和 `.git`、`.ssh` 这类文件夹不能共享，启动时会说明是哪一个。
+
+终端会显示端口和一次性配对码，配对码 60 秒内有效，按回车换新的。
+
+## 2. 配对
+
+```sh
+GATEWAY="http://127.0.0.1:${PORT:?填终端显示的端口}"
+ORIGIN="http://127.0.0.1:4411"
+HEADERS="$(mktemp)"
+printf 'Origin: %s\nAuthorization: Bearer %s\n' "$ORIGIN" "${CODE:?填终端显示的配对码}" > "$HEADERS"
+TOKEN="$(curl -fsS -X POST -H "@$HEADERS" "$GATEWAY/pair" | sed 's/.*"token":"\([^"]*\)".*/\1/')"
+printf 'Origin: %s\nAuthorization: Bearer %s\n' "$ORIGIN" "$TOKEN" > "$HEADERS"
+```
+
+- `Origin` 必须与启动时的 `AIAO_DESKTOP_ORIGIN` 完全一致，否则返回 403。
+- 凭据一小时后过期。放在请求头文件里，不要写进网址，也不要写在命令行参数里。
+- 一个网关同一时间只接受一个配对：脚本配对后，正在使用的桌面会断开，反过来也一样。
+
+## 3. 列出
+
+```sh
+API="$GATEWAY/files/v1"
+curl -fsS -H "@$HEADERS" "$API/shares"
+SHARE="$(curl -fsS -H "@$HEADERS" "$API/shares" | sed 's/.*"shares":\[{"id":"\([^"]*\)".*/\1/')"
+curl -fsS -G -H "@$HEADERS" --data-urlencode "share=$SHARE" --data-urlencode "path=" "$API/entries"
+```
+
+`SHARE` 取的是第一个共享。`path` 是共享里的相对路径，用 `/` 分隔，空串表示共享文件夹本身。每次只列一层，每个条目有这些字段：
+
+| 字段        | 说明                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| `id`        | 条目标识。同一路径换成另一个文件后会变                                                                           |
+| `path`      | 共享里的相对路径；`parent` 和 `name` 是它的两部分                                                                |
+| `kind`      | `file`、`directory` 或 `other`                                                                                   |
+| `size`      | 字节数                                                                                                           |
+| `modified`  | 修改时间，Unix 毫秒                                                                                              |
+| `updatedAt` | 内容或属性最后一次变化的时刻，用来判断要不要重新取；不受「保留旧修改时间」的复制影响                             |
+| `version`   | 版本，读写时核对用                                                                                               |
+| `link`      | 为 `true` 时是符号链接，其余字段描述它指向的内容                                                                 |
+| `blocked`   | 读不到内容的原因：`locked` 凭据文件或 `.git`，`outside` 指向共享之外，`missing` 链接失效，`special` 不是普通文件 |
+
+一次最多返回 10,000 条，可以用 `limit` 调小。还有更多时响应里带 `next`，把它作为 `after` 再请求一次。
+
+## 4. 写入和读取
+
+```sh
+put() { curl -sS -o "$BODY" -w '%{http_code}\n' -X PUT -H "@$HEADERS" "$@"; }
+BODY="$(mktemp)"
+FILE="$API/content?share=$SHARE&path=hello.txt"
+
+printf 'hello\n' | put -H 'If-None-Match: *' --data-binary @- "$FILE" # 201：新建
+VERSION="$(sed 's/.*"version":"\([^"]*\)".*/\1/' "$BODY")"
+printf 'hello again\n' | put -H "If-Match: \"$VERSION\"" --data-binary @- "$FILE" # 200：改好了
+curl -fsS -H "@$HEADERS" "$FILE"
+```
+
+- 写入必须带 `If-Match`（读到的版本，外面有双引号）或 `If-None-Match: *`（新建）。都不带返回 428。
+- 内容先写进同一文件夹里的临时文件，收全了才换上去。中途断开时原文件不变。权限位保留，另一处硬链接的内容不受影响。
+- 可以带 `Aiao-Content-Sha256`（内容的 SHA-256，十六进制小写），收到的内容不一致时返回 422，不写入。
+- 路径里有中文、空格或 `&` 时要先做网址编码。
+- 读取支持 `Range` 分段；带 `If-None-Match: "<版本>"` 时，没变就返回 304。
+
+## 5. 处理冲突
+
+用旧版本写入，得到 412 和 `{"error":"conflict"}`，远程内容不变：
+
+```sh
+printf 'stale\n' | put -H "If-Match: \"$VERSION\"" --data-binary @- "$FILE" # 412：远程已经改过
+cat "$BODY"
+```
+
+重新列出这个文件夹，拿到新的 `version`，看过远程的新内容，再决定覆盖还是另存一份。
+
+## 6. 全部接口
+
+前缀 `/files/v1/`。`POST` 的请求体是 JSON，都要带 `share`。`path` 和 `to` 都是同一个共享里的相对路径。
+
+| 请求               | 请求内容                             | 结果                                                               |
+| ------------------ | ------------------------------------ | ------------------------------------------------------------------ |
+| `GET shares`       | 无                                   | 共享的标识、名称、能不能写                                         |
+| `GET entries`      | `share`、`path`、`after`、`limit`    | 文件夹本身（`entry`）和里面的条目（`entries`）                     |
+| `GET summary`      | `share`、`path`                      | 条目数、总字节数、有没有锁定的内容；删除前给人看                   |
+| `GET content`      | `share`、`path`                      | 文件内容；`HEAD` 只返回大小和版本                                  |
+| `PUT content`      | `share`、`path`，请求体是内容        | 201 或 200，带新的条目说明                                         |
+| `POST metadata`    | `parent`、`after`、`limit`           | 每个条目只有 `id` 和 `updatedAt`，用来找出哪些变了                 |
+| `POST by-ids`      | `ids`，最多 1,000 个，不用带 `share` | 对应的条目；已经不在或换成别的文件的不返回，网关重启后要先重新列出 |
+| `POST directories` | `path`                               | 新建文件夹                                                         |
+| `POST move`        | `path`、`version`、`to`              | 改名或移动                                                         |
+| `POST copy`        | `path`、`version`、`to`              | 在那台电脑上复制，内容不经过网络                                   |
+| `POST delete`      | `path`、`version`                    | 204。立即删除，不进废纸篓                                          |
+| `POST search`      | `path`、`query`、`limit`             | 按名字查找，不看内容；最多找 5 秒，没找完时 `partial` 为 `true`    |
+
+- 移动、复制和删除文件必须带 `version`；文件夹不用带。
+- 任何操作都不覆盖同名条目。
+- 含有锁定内容的文件夹（例如带 `.git` 的项目）不能删除或复制，可以改名和移动。
+
+## 7. 错误
+
+响应体是 `{"error":"<原因>"}`：
+
+| 状态码 | 原因                                                      | 意思                                              |
+| ------ | --------------------------------------------------------- | ------------------------------------------------- |
+| 400    | `invalid`、`not_directory`、`is_directory`、`unsupported` | 参数不对，路径越界，或该用文件夹的地方给了文件    |
+| 401    | `unauthorized`                                            | 凭据无效、过期或已撤销，要重新配对                |
+| 403    | `read_only`、`locked`、`outside`、`special`、`permission` | 共享只读，内容锁定，指向共享之外，或系统没给权限  |
+| 403    | 没有响应体                                                | `Origin` 不对                                     |
+| 404    | `missing`                                                 | 共享或文件不在了                                  |
+| 404    | `unsupported_version`、`unsupported`                      | 网关没有这个版本或接口；`versions` 列出支持的版本 |
+| 409    | `exists`                                                  | 同名条目已存在                                    |
+| 412    | `conflict`                                                | 版本不符                                          |
+| 422    | `checksum`                                                | 收到的内容与摘要不一致                            |
+| 428    | `version_required`                                        | 写入没带版本                                      |
+| 507    | `full`                                                    | 磁盘满了                                          |
+
+## 8. 变化通知
+
+通知走网关已有的 WebSocket（`/chat`），第一帧 `{"kind":"auth","token":"…"}` 认证，`ready` 帧里有 `"folders":true` 表示可用。
+
+- 发送 `{"kind":"folders_watch","folders":[{"share":"…","path":"src"}]}`，说明正在看哪些文件夹，最多 64 个。每次都发完整的一份，新的一份替换旧的。
+- 收到 `folders_watching` 后再列出这个文件夹，之后的变化就不会漏。
+- `folders_changed` 只说哪个文件夹变了，内容自己再取。系统监听漏掉的变化，最迟约 5 秒由定时核对补上；特别大的文件夹会更久。
+- `folders_shares` 表示共享清单变了，带新的清单。

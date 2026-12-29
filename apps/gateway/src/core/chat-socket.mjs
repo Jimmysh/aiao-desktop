@@ -39,6 +39,7 @@ function connect(socket, source, authorize, config, writer, terminal) {
   let lease;
   let shell;
   let files;
+  let folders;
   let screen;
   let listener;
   let host;
@@ -169,6 +170,7 @@ function connect(socket, source, authorize, config, writer, terminal) {
     if (config.projects) pendingModels = codingModelSettings(config, codingLifetime.signal, send);
     shell = terminal.connect(send, lease);
     files = config.files && filesChannel(config.files, send);
+    folders = config.folders?.watch(send);
     screen = config.screen?.commands(send, lease, source);
     clearTimeout(timeout);
     socket.send(
@@ -180,6 +182,7 @@ function connect(socket, source, authorize, config, writer, terminal) {
         ...(config.historyRetained && { historyRetained: true }),
         ...(config.shellRuntime && { isolatedShell: true }),
         ...(config.files && { files: true }),
+        ...(config.folders && { folders: true }),
         ...(config.screen && { screen: true }),
         ...(config.codingDisabled && { codingDisabled: true }),
         settings: channel?.settings() ?? pendingModels?.settings(),
@@ -206,6 +209,11 @@ function connect(socket, source, authorize, config, writer, terminal) {
       if (frame.kind.startsWith('files_')) {
         if (!files) send({ kind: 'files_error', requestId: frame.requestId ?? null, error: 'disabled' });
         else files.command(frame);
+        return;
+      }
+      if (frame.kind.startsWith('folders_')) {
+        if (folders) folders.command(frame);
+        else send({ kind: 'folders_error', error: 'disabled' });
         return;
       }
       if (frame.kind.startsWith('screen_')) {
@@ -251,6 +259,7 @@ function connect(socket, source, authorize, config, writer, terminal) {
       clearTimeout(timeout);
       listener?.[Symbol.dispose]();
       files?.close();
+      folders?.close();
       screen?.close();
       if (host) return resolve();
       codingLifetime.abort();
