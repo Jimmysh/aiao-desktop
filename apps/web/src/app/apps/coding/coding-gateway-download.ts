@@ -3,9 +3,8 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@ui-sdk/angul
 import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/angular/field';
 import { Input } from '@ui-sdk/angular/input';
 import { useCodingI18n } from '../../i18n/coding-catalog';
+import { MICA_INSTALLERS } from '../../services/mica-installers';
 import { isLoopbackGatewayOrigin } from '../../services/remote-targets';
-
-const release = 'https://pub-f153483b54324e1690d86beab82831e2.r2.dev/v0.4.2/Mica-0.4.2-macos-';
 
 function configurationLink(value: string): string | null {
   const url = URL.parse(value);
@@ -160,7 +159,7 @@ export class CodingGatewayDownload {
   protected readonly baseUrl = signal('https://api.anthropic.com');
   protected readonly configuration = computed(() => configurationLink(this.baseUrl()));
   protected readonly installers = [
-    { arch: 'arm64', href: release + 'arm64.dmg', label: 'apps.coding.gatewayApple' },
-    { arch: 'x64', href: release + 'x64.dmg', label: 'apps.coding.gatewayIntel' }
+    { arch: 'arm64', href: MICA_INSTALLERS.arm64, label: 'apps.coding.gatewayApple' },
+    { arch: 'x64', href: MICA_INSTALLERS.x64, label: 'apps.coding.gatewayIntel' }
   ] as const;
 }

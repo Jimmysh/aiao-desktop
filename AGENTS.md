@@ -34,7 +34,7 @@ apps/web ──> 第三方库（@angular/*、rxjs、comlink、@xterm/*、@vivari
 apps/gateway/native/ui ──（native-ui 本地打包）──> @ui-sdk/web、@ui-sdk/core
 apps/tauri ──（打包时嵌入正式网页产物）──> apps/web
 apps/tauri ──（原生 SQLite 与文件体）──> aiao-rx-tauri crate（aiao-io/aiao 的 v0.0.31 tag，Cargo git 依赖）
-scripts/dev ──（本机开发导航）──> apps/gateway/src/core
+scripts/dev ──（本机开发导航）──> apps/gateway/src/core、apps/gateway/native/release.mjs（安装包的版本与路径）
 scripts/gateway-browser ──（仅测试）──> apps/gateway、apps/e2e 的测试工具
 产品根 ──（implicitDependencies）──> apps/web、apps/e2e、apps/tauri、apps/gateway
 ```
@@ -72,7 +72,7 @@ scripts/gateway-browser ──（仅测试）──> apps/gateway、apps/e2e 的
 在仓库根执行，先切 Node 26。CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）跑各项目的 `format` / `lint` / `typecheck` / `test` / `build`、默认的 Chromium 冒烟 `e2e` 与 fixtures 组、初始工作区校验、网关浏览器用例与 Docker 终端实测、Aiao Code 组和 Tauri 的 Rust 单测；要真机、GPU、真人操作或凭据的验收脚本，以及 Firefox / WebKit 冒烟，按需在本机跑，不进 CI，逐项原因见 ci.yml 头注释（浏览器范围的决定见 [D-19](requirements/decisions.md#d-19只验收桌面-chrome)）：
 
 ```bash
-pnpm nx dev aiao-desktop                    # 本地开发：开发服务器 http://localhost:4410 + 开发导航 http://127.0.0.1:4412/
+pnpm dev                                    # 本地开发（即 pnpm nx dev aiao-desktop）：开发服务器 http://localhost:4410 + 开发导航 http://127.0.0.1:4412/
 pnpm nx run aiao-desktop:verify             # 全部门禁：需求、门禁与开发脚本测试、lint、typecheck、build、冒烟、密钥扫描
 pnpm nx serve aiao-desktop-web              # 只起开发服务器 http://localhost:4410（带跨源隔离响应头）
 pnpm nx run aiao-desktop-web:serve-static   # 正式构建后在 http://127.0.0.1:4411 预览

@@ -35,6 +35,11 @@ test('正式构建预览是常驻服务：就绪不等于任务结束', async ()
   assert.equal(web.targets['serve-static'].options.readyWhen, undefined);
 });
 
+test('开发时网页下载 Mica 的地址指向开发导航', async () => {
+  const source = await readFile(path.join(product, 'apps/web/src/app/services/mica-installers.ts'), 'utf8');
+  assert.ok(source.includes(`${dashboardUrl}mica/\${arch}`));
+});
+
 test('三个入口互不冲突，导航与预览只监听本机回环地址', () => {
   const ports = Object.values(services).map(service => service.port);
   assert.equal(new Set(ports).size, ports.length);
