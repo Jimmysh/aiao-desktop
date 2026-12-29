@@ -1,0 +1,183 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { RemoteFolderClient, RemoteFolderError, problemOf } from './remote-folder-client';
+
+const ENTRY = {
+  id: 'id-1',
+  share: 's',
+  parent: '',
+  name: 'a.txt',
+  path: 'a.txt',
+  kind: 'file',
+  size: 3,
+  modified: 1,
+  updatedAt: '2026-12-30T00:00:00.000Z',
+  version: 'v2'
+};
+
+let headers: Record<string, string> | undefined;
+let client: RemoteFolderClient;
+const answer = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+const problem = (work: Promise<unknown>) =>
+  work.then(
+    () => 'ok',
+    (error: unknown) => (error instanceof RemoteFolderError ? error.problem : error)
+  );
+
+class FakeRequest {
+  static last: FakeRequest;
+  status = 0;
+  response: unknown = null;
+  responseType = '';
+  method = '';
+  url = '';
+  sent: unknown;
+  readonly headers: Record<string, string> = {};
+  readonly upload: { onprogress?: (event: { loaded: number }) => void } = {};
+  onload?: () => void;
+  onloadend?: () => void;
+  onerror?: () => void;
+  onabort?: () => void;
+
+  constructor() {
+    FakeRequest.last = this;
+  }
+  open(method: string, url: string): void {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name] = value;
+  }
+  send(data: unknown): void {
+    this.sent = data;
+  }
+  abort(): void {
+    this.onabort?.();
+    this.onloadend?.();
+  }
+  finish(status: number, response: unknown): void {
+    this.status = status;
+    this.response = response;
+    this.onload?.();
+    this.onloadend?.();
+  }
+}
+
+beforeEach(() => {
+  headers = { Authorization: 'Bearer token' };
+  client = new RemoteFolderClient({ origin: 'http://127.0.0.1:4400', headers: () => headers });
+  answer.mockReset();
+  vi.stubGlobal('fetch', answer);
+  vi.stubGlobal('XMLHttpRequest', FakeRequest);
+});
+
+describe('远程文件夹接口', () => {
+  it('列出共享，凭据只放在请求头里', async () => {
+    answer.mockResolvedValue(Response.json({ shares: [{ id: 's', name: 'App', writable: true }] }));
+    expect(await client.shares()).toEqual([{ id: 's', name: 'App', writable: true }]);
+    const [url, init] = answer.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:4400/files/v1/shares');
+    expect(init).toMatchObject({ method: 'GET', headers, credentials: 'omit', redirect: 'error' });
+  });
+
+  it('读取内容时带回版本，并报告进度', async () => {
+    answer.mockResolvedValue(new Response('hello', { headers: { ETag: '"v1"' } }));
+    const progress = vi.fn();
+    const { data, version } = await client.read('s', '目录/a b.txt', { progress });
+    expect(await data.text()).toBe('hello');
+    expect(version).toBe('v1');
+    expect(progress).toHaveBeenLastCalledWith(5);
+    expect(new URL(answer.mock.calls[0][0]).searchParams.get('path')).toBe('目录/a b.txt');
+  });
+
+  it('没有版本的内容不能用：之后保存会没有核对依据', async () => {
+    answer.mockResolvedValue(new Response('hello'));
+    expect(await problem(client.read('s', 'a.txt'))).toBe('unavailable');
+  });
+
+  it('读到一半断开，区分是自己取消还是断线', async () => {
+    const broken = () =>
+      new Response(new ReadableStream({ pull: controller => controller.error(new TypeError('network')) }), {
+        headers: { ETag: '"v1"' }
+      });
+    answer.mockResolvedValueOnce(broken());
+    expect(await problem(client.read('s', 'a.txt'))).toBe('offline');
+    answer.mockResolvedValueOnce(broken());
+    expect(await problem(client.read('s', 'a.txt', { signal: AbortSignal.abort() }))).toBe('cancelled');
+  });
+
+  it('覆盖时带上读到的版本，新建时声明不覆盖', async () => {
+    const progress = vi.fn();
+    const saved = client.write('s', 'a.txt', new Blob(['abc']), 'v1', { progress });
+    const request = FakeRequest.last;
+    request.upload.onprogress?.({ loaded: 3 });
+    request.finish(200, { entry: ENTRY });
+    expect((await saved).version).toBe('v2');
+    expect(request).toMatchObject({ method: 'PUT', headers: { Authorization: 'Bearer token', 'If-Match': '"v1"' } });
+    expect(progress).toHaveBeenCalledWith(3);
+
+    const created = client.write('s', 'a.txt', new Blob(['abc']), null);
+    expect(FakeRequest.last.headers['If-None-Match']).toBe('*');
+    FakeRequest.last.finish(201, { entry: ENTRY });
+    expect((await created).path).toBe('a.txt');
+  });
+
+  it('写入失败时说明原因', async () => {
+    const write = (signal?: AbortSignal) => problem(client.write('s', 'a.txt', new Blob(), 'v1', { signal }));
+    let result = write();
+    FakeRequest.last.finish(412, { error: 'conflict' });
+    expect(await result).toBe('conflict');
+    result = write();
+    FakeRequest.last.finish(200, {});
+    expect(await result).toBe('unavailable');
+    result = write();
+    FakeRequest.last.onerror?.();
+    expect(await result).toBe('offline');
+    const abort = new AbortController();
+    result = write(abort.signal);
+    abort.abort();
+    expect(await result).toBe('cancelled');
+    expect(await write(AbortSignal.abort())).toBe('cancelled');
+  });
+
+  it('新建、移动、复制、删除各发一次请求', async () => {
+    answer.mockImplementation(async () => Response.json({ entry: ENTRY }));
+    await client.makeDirectory('s', 'x');
+    await client.move('s', 'x', 'v1', 'y');
+    await client.copy('s', 'x', undefined, 'y');
+    await client.remove('s', 'x', 'v1');
+    expect(answer.mock.calls.map(([url, init]) => [url.split('/v1/')[1], JSON.parse(init.body as string)])).toEqual([
+      ['directories', { share: 's', path: 'x' }],
+      ['move', { share: 's', path: 'x', version: 'v1', to: 'y' }],
+      ['copy', { share: 's', path: 'x', to: 'y' }],
+      ['delete', { share: 's', path: 'x', version: 'v1' }]
+    ]);
+  });
+
+  it('统计文件夹里有多少东西', async () => {
+    answer.mockResolvedValueOnce(Response.json({ items: 3, bytes: 9, locked: false }));
+    expect(await client.summary('s', 'x')).toEqual({ items: 3, bytes: 9, locked: false });
+    answer.mockResolvedValueOnce(Response.json({ items: '3' }));
+    expect(await problem(client.summary('s', 'x'))).toBe('unavailable');
+  });
+
+  it('没连上时不发请求；连不上算断线', async () => {
+    headers = undefined;
+    expect(await problem(client.shares())).toBe('offline');
+    expect(await problem(client.write('s', 'a', new Blob(), null))).toBe('offline');
+    expect(answer).not.toHaveBeenCalled();
+    headers = {};
+    answer.mockRejectedValue(new TypeError('Failed to fetch'));
+    expect(await problem(client.shares())).toBe('offline');
+  });
+
+  it('把网关的原因码换成桌面能说明的原因', async () => {
+    answer.mockResolvedValue(Response.json({ error: 'read_only' }, { status: 403 }));
+    expect(await problem(client.makeDirectory('s', 'x'))).toBe('read_only');
+    expect(problemOf(401, null)).toBe('offline');
+    expect(problemOf(404, { error: 'unsupported_version' })).toBe('unsupported');
+    expect(problemOf(500, { error: 'surprise' })).toBe('unavailable');
+    expect(problemOf(502, '<html>')).toBe('unavailable');
+  });
+});

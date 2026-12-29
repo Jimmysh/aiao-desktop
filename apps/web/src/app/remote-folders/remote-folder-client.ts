@@ -1,0 +1,227 @@
+import { readEntry, readShares, type RemoteEntry, type RemoteShare } from './remote-folder-protocol';
+
+/** 网关的原因码；`offline` 与 `cancelled` 是桌面自己补的。 */
+export type RemoteFolderProblem =
+  | 'invalid'
+  | 'not_directory'
+  | 'is_directory'
+  | 'unsupported'
+  | 'locked'
+  | 'outside'
+  | 'special'
+  | 'read_only'
+  | 'permission'
+  | 'missing'
+  | 'exists'
+  | 'conflict'
+  | 'full'
+  | 'offline'
+  | 'cancelled'
+  | 'unavailable';
+
+const REASONS: ReadonlySet<string> = new Set<RemoteFolderProblem>([
+  'invalid',
+  'not_directory',
+  'is_directory',
+  'unsupported',
+  'locked',
+  'outside',
+  'special',
+  'read_only',
+  'permission',
+  'missing',
+  'exists',
+  'conflict',
+  'full'
+]);
+
+export class RemoteFolderError extends Error {
+  constructor(
+    readonly problem: RemoteFolderProblem,
+    options?: ErrorOptions
+  ) {
+    super(`Shared folder request failed: ${problem}`, options);
+    this.name = 'RemoteFolderError';
+  }
+}
+
+/** 网关回了错误码时换成原因；凭据失效等同于没连上，等重新配对。 */
+export function problemOf(status: number, body: unknown): RemoteFolderProblem {
+  if (status === 401) return 'offline';
+  const code = body && typeof body === 'object' && 'error' in body ? body.error : undefined;
+  if (code === 'unsupported_version') return 'unsupported';
+  return typeof code === 'string' && REASONS.has(code) ? (code as RemoteFolderProblem) : 'unavailable';
+}
+
+export interface RemoteContent {
+  readonly data: Blob;
+  readonly version: string;
+}
+
+export interface TransferOptions {
+  readonly signal?: AbortSignal;
+  /** 已传的字节数。 */
+  readonly progress?: (bytes: number) => void;
+}
+
+export interface RemoteSummary {
+  readonly items: number;
+  readonly bytes: number;
+  readonly locked: boolean;
+}
+
+export interface RemoteFolderAccess {
+  /** 网关地址，不带结尾的 `/`。 */
+  readonly origin: string;
+  /** 现在能用的会话凭据；断开时返回空。 */
+  headers(): Record<string, string> | undefined;
+}
+
+type Changed = RemoteEntry & { readonly updatedAt: string };
+
+const cancelled = (signal: AbortSignal | undefined): RemoteFolderProblem => (signal?.aborted ? 'cancelled' : 'offline');
+
+/** 直接调用网关共享文件夹接口（ADESK-US-223）。列出文件夹走 QueryCache，不在这里。 */
+export class RemoteFolderClient {
+  constructor(private readonly access: RemoteFolderAccess) {}
+
+  async shares(): Promise<readonly RemoteShare[]> {
+    const { shares } = (await this.json('GET', 'shares')) as { shares?: unknown };
+    return readShares(shares) ?? this.broken();
+  }
+
+  /** 内容留在 Blob 里，大文件由浏览器放到磁盘上，不占网页内存。 */
+  async read(share: string, path: string, { signal, progress }: TransferOptions = {}): Promise<RemoteContent> {
+    const response = await this.request('GET', 'content', { query: { share, path }, signal });
+    const version = /^"([\w-]{1,128})"$/u.exec(response.headers.get('etag') ?? '')?.[1] ?? this.broken();
+    let received = 0;
+    const counted = response.body?.pipeThrough(
+      new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+        transform(chunk, controller) {
+          received += chunk.length;
+          progress?.(received);
+          controller.enqueue(chunk);
+        }
+      })
+    );
+    try {
+      return { data: await new Response(counted).blob(), version };
+    } catch (error) {
+      throw new RemoteFolderError(cancelled(signal), { cause: error });
+    }
+  }
+
+  /** `version` 是读到的版本；`null` 表示新建，同名已存在时不覆盖。 */
+  write(
+    share: string,
+    path: string,
+    data: Blob,
+    version: string | null,
+    { signal, progress }: TransferOptions = {}
+  ): Promise<Changed> {
+    const headers = this.access.headers();
+    if (!headers) return Promise.reject(new RemoteFolderError('offline'));
+    /* fetch 不报上传进度，这里用 XMLHttpRequest。 */
+    const request = new XMLHttpRequest();
+    return new Promise<Changed>((resolve, reject) => {
+      const fail = (problem: RemoteFolderProblem) => reject(new RemoteFolderError(problem));
+      if (signal?.aborted) return fail('cancelled');
+      const abort = () => request.abort();
+      signal?.addEventListener('abort', abort, { once: true });
+      request.onloadend = () => signal?.removeEventListener('abort', abort);
+      request.onabort = () => fail('cancelled');
+      request.onerror = () => fail('offline');
+      request.upload.onprogress = event => progress?.(event.loaded);
+      request.onload = () => {
+        const body: unknown = request.response;
+        if (request.status !== 200 && request.status !== 201) return fail(problemOf(request.status, body));
+        const entry = readEntry((body as { entry?: unknown } | null)?.entry);
+        return entry ? resolve(entry) : fail('unavailable');
+      };
+      request.open('PUT', this.url('content', { share, path }));
+      request.responseType = 'json';
+      for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+      if (version === null) request.setRequestHeader('If-None-Match', '*');
+      else request.setRequestHeader('If-Match', `"${version}"`);
+      request.send(data);
+    });
+  }
+
+  makeDirectory(share: string, path: string): Promise<Changed> {
+    return this.changed('directories', { share, path });
+  }
+
+  /** 文件要带读到的版本；文件夹的版本随内容变，不用带。 */
+  move(share: string, path: string, version: string | undefined, to: string): Promise<Changed> {
+    return this.changed('move', { share, path, version, to });
+  }
+
+  copy(
+    share: string,
+    path: string,
+    version: string | undefined,
+    to: string,
+    { signal }: TransferOptions = {}
+  ): Promise<Changed> {
+    return this.changed('copy', { share, path, version, to }, signal);
+  }
+
+  async remove(share: string, path: string, version: string | undefined): Promise<void> {
+    await this.request('POST', 'delete', { body: { share, path, version } });
+  }
+
+  async summary(share: string, path: string): Promise<RemoteSummary> {
+    const { items, bytes, locked } = (await this.json('GET', 'summary', { query: { share, path } })) as Record<
+      string,
+      unknown
+    >;
+    if (typeof items !== 'number' || typeof bytes !== 'number' || typeof locked !== 'boolean') return this.broken();
+    return { items, bytes, locked };
+  }
+
+  private async changed(name: string, body: object, signal?: AbortSignal): Promise<Changed> {
+    const { entry } = (await this.json('POST', name, { body, signal })) as { entry?: unknown };
+    return readEntry(entry) ?? this.broken();
+  }
+
+  private broken(): never {
+    throw new RemoteFolderError('unavailable');
+  }
+
+  private url(name: string, query: Readonly<Record<string, string>> = {}): string {
+    const search = new URLSearchParams(query).toString();
+    return `${this.access.origin}/files/v1/${name}${search && `?${search}`}`;
+  }
+
+  private async json(method: string, name: string, options: Parameters<RemoteFolderClient['request']>[2] = {}) {
+    const response = await this.request(method, name, options);
+    const body: unknown = await response.json().catch(() => null);
+    return body && typeof body === 'object' ? body : this.broken();
+  }
+
+  private async request(
+    method: string,
+    name: string,
+    { query, body, signal }: { query?: Record<string, string>; body?: object; signal?: AbortSignal } = {}
+  ): Promise<Response> {
+    const headers = this.access.headers();
+    if (!headers) throw new RemoteFolderError('offline');
+    let response: Response;
+    try {
+      response = await fetch(this.url(name, query), {
+        method,
+        headers: { ...headers, ...(body && { 'Content-Type': 'application/json' }) },
+        ...(body && { body: JSON.stringify(body) }),
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+        signal
+      });
+    } catch (error) {
+      throw new RemoteFolderError(cancelled(signal), { cause: error });
+    }
+    if (response.ok) return response;
+    throw new RemoteFolderError(problemOf(response.status, await response.json().catch(() => null)));
+  }
+}
