@@ -412,6 +412,8 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'apps.finder.remote.discardAndEject': 'Discard and Eject',
   'apps.finder.remote.dismiss': 'Dismiss',
   'apps.finder.remote.eject': 'Eject',
+  'apps.finder.remote.git': 'Git: {branch}',
+  'apps.finder.remote.gitInit': 'Initialize Git Repository',
   'apps.finder.remote.ejectMessage':
     'Some changes saved here haven’t been uploaded yet. If you eject now, they are lost. Files on the remote computer don’t change.',
   'apps.finder.remote.ejectTitle': 'Eject “{name}” and discard changes?',

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { reasonOf } from './shared-files.mjs';
 import { failure } from './shared-folders.mjs';
+import { GIT_STATUS } from './shared-git.mjs';
 
 /** 接口版本写在路径里；不兼容的改动换新的版本号。 */
 export const SHARED_PREFIX = '/files/';
@@ -33,7 +34,8 @@ const STATUS = {
   version_required: 428,
   cancelled: 499,
   unavailable: 500,
-  full: 507
+  full: 507,
+  ...GIT_STATUS
 };
 
 const etag = version => `"${version}"`;

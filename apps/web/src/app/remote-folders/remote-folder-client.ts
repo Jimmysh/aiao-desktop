@@ -1,7 +1,31 @@
 import { readEntry, readShares, type RemoteEntry, type RemoteShare } from './remote-folder-protocol';
 
+/** 在远程电脑上执行 Git 操作时才有的原因码（ADESK-US-225）。 */
+export const GIT_PROBLEMS = [
+  'git_missing',
+  'git_outdated',
+  'git_elsewhere',
+  'git_config_shared',
+  'not_repository',
+  'identity',
+  'filtered',
+  'busy',
+  'unfinished',
+  'nothing',
+  'dirty',
+  'diverged',
+  'rejected',
+  'no_remote',
+  'upstream_name',
+  'auth',
+  'unreachable',
+  'timeout',
+  'too_large'
+] as const;
+
 /** 网关的原因码；`offline` 与 `cancelled` 是桌面自己补的。 */
 export type RemoteFolderProblem =
+  | (typeof GIT_PROBLEMS)[number]
   | 'invalid'
   | 'not_directory'
   | 'is_directory'
@@ -32,7 +56,8 @@ const REASONS: ReadonlySet<string> = new Set<RemoteFolderProblem>([
   'missing',
   'exists',
   'conflict',
-  'full'
+  'full',
+  ...GIT_PROBLEMS
 ]);
 
 export class RemoteFolderError extends Error {
@@ -230,6 +255,11 @@ export class RemoteFolderClient {
     >;
     if (typeof items !== 'number' || typeof bytes !== 'number' || typeof locked !== 'boolean') return this.broken();
     return { items, bytes, locked };
+  }
+
+  /** 在远程电脑上执行一个固定的 Git 操作；结果由 `RemoteGit` 核对。 */
+  git(operation: string, share: string, path: string, body?: object, signal?: AbortSignal): Promise<object> {
+    return this.json('POST', `git/${operation}`, { body: { share, path, ...body }, signal });
   }
 
   private async changed(name: string, body: object, signal?: AbortSignal): Promise<Changed> {

@@ -38,7 +38,7 @@
 | 2    | [ADESK-US-226 暂停 Claude 编码](stories/application/ADESK-US-226-park-claude-coding.md)                                                                    | 第 0 项；与其他各项互不影响                  |
 | 3    | [ADESK-US-223 共享、接口与增量同步](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)阶段 A、B：网关与桌面已完成，还差 Mica 里的共享入口 | 第 1 项                                      |
 | 4    | ✅ [ADESK-US-219 Finder「网络」](stories/application/ADESK-US-219-remote-files.md)阶段 A，同时移除「远程文件」应用                                         | 第 3 项                                      |
-| 5    | [ADESK-US-225 远程文件夹的 Git](stories/application/ADESK-US-225-remote-folder-git.md)阶段 A                                                               | 第 4 项                                      |
+| 5    | ✅ [ADESK-US-225 远程文件夹的 Git](stories/application/ADESK-US-225-remote-folder-git.md)阶段 A                                                            | 第 4 项                                      |
 | 6    | [ADESK-US-224 用 Aiao Code 开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)阶段 A                                                     | 第 5 项                                      |
 | 7    | 以上四个故事的局域网档                                                                                                                                     | 两台电脑；US-210 阶段 B；US-221              |
 | 8    | US-224 阶段 B：大项目按需载入、远程改动自动出现                                                                                                            | 第 6 项；Orbit 与 Aiao Code 各自的故事先发布 |

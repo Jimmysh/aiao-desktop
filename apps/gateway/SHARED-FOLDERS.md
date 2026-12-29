@@ -138,3 +138,58 @@ cat "$BODY"
 - 收到 `folders_watching` 后再列出这个文件夹，之后的变化就不会漏。
 - `folders_changed` 只说哪个文件夹变了，内容自己再取。系统监听漏掉的变化，最迟约 5 秒由定时核对补上；特别大的文件夹会更久。
 - `folders_shares` 表示共享清单变了，带新的清单。
+
+## 9. Git
+
+在存放文件的那台电脑上，用它自己的 Git、提交身份和凭据执行几种固定的操作（[ADESK-US-225](../../requirements/stories/application/ADESK-US-225-remote-folder-git.md)）。需要 Git 2.40 或更高版本。
+
+全部是 `POST git/<操作>`，请求体是 JSON，都要带 `share` 和 `path`。`path` 是共享里的任意文件夹，网关往上找它所在的仓库。不认识的字段一律返回 400。
+
+| 操作         | 另外要带的字段                                    | 结果                                                             |
+| ------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `repository` | 无                                                | `repository` 是仓库的位置和分支；不在仓库里时为 `null`           |
+| `init`       | 无                                                | 201。新建仓库，默认分支名按那台电脑的设置                        |
+| `status`     | 无                                                | 分支、领先和落后几次提交、改过的文件                             |
+| `diff`       | `file`、`staged`、`context`                       | `patch` 与 `git diff` 的输出相同；`context` 是上下文行数，默认 3 |
+| `log`        | `limit`、`skip`                                   | `commits`，新的在前；还有更早的时 `more` 为 `true`               |
+| `branches`   | 无                                                | 本地分支                                                         |
+| `stage`      | `files`，路径数组                                 | 暂存                                                             |
+| `unstage`    | `files`，路径数组                                 | 取消暂存                                                         |
+| `discard`    | `files`，每项有 `path` 和 `status` 里的 `version` | 丢掉没暂存的改动，新文件直接删除，无法恢复                       |
+| `commit`     | `message`、`status` 里的 `staged`                 | 提交已暂存的内容                                                 |
+| `switch`     | `branch`、`create`                                | 切换本地分支；`create` 为 `true` 时新建                          |
+| `fetch`      | 无                                                | 抓取                                                             |
+| `pull`       | `branch`，当前分支                                | 只做快进，不合并                                                 |
+| `push`       | `branch`，当前分支                                | 推送当前分支，第一次推送时登记对应的远端分支；不提供强制推送     |
+
+- `init` 和会改动仓库的操作都返回新的 `status`。只读共享只能用 `repository`、`status`、`diff`、`log` 和 `branches`。
+- 文件路径相对仓库，不是相对共享。`index` 是已暂存的部分，`worktree` 是没暂存的部分，字母与 `git status` 相同，`.` 表示没有改动，`?` 表示新文件。
+- `status` 最多列 5,000 个文件，`total` 是总数。`stage` 等一次最多 2,000 个文件。`patch` 最大 2 MiB。
+- 带 `blocked` 的文件不能查看差异、暂存或放弃：`locked` 是凭据文件，`filtered` 要经过 Git LFS 这类过滤程序，`repository` 里面是另一个仓库。
+- 仓库里指定的程序一律不运行，包括提交钩子、过滤程序、外部差异和签名。远端只支持 HTTPS、HTTP 和 SSH。
+- 抓取、拉取和推送最多 50 秒，凭据从那台电脑上取，不会要求输入。
+
+除了第 7 节的原因，还有这些：
+
+| 状态码 | 原因                | 意思                                                       |
+| ------ | ------------------- | ---------------------------------------------------------- |
+| 409    | `not_repository`    | 不在仓库里                                                 |
+| 409    | `git_elsewhere`     | 仓库在共享之外，或 `.git` 指向别处（工作树、子模块）       |
+| 409    | `git_config_shared` | 仓库的 Git 设置引用了共享文件夹里的文件                    |
+| 409    | `identity`          | 那台电脑没有设置提交用的姓名和邮箱                         |
+| 409    | `filtered`          | 其中有要经过过滤程序的文件                                 |
+| 409    | `busy`              | 另一个 Git 正在使用这个仓库                                |
+| 409    | `unfinished`        | 有没做完的合并或变基，要到那台电脑上完成                   |
+| 409    | `nothing`           | 没有可提交或推送的内容                                     |
+| 409    | `dirty`             | 会覆盖没提交的改动                                         |
+| 409    | `diverged`          | 两边都有新的提交                                           |
+| 409    | `rejected`          | 服务器拒绝了推送，例如分支受保护                           |
+| 409    | `no_remote`         | 没有可用的远端                                             |
+| 409    | `upstream_name`     | 对应的远端分支名字不同                                     |
+| 412    | `conflict`          | 仓库已经变了，和请求里带的内容对不上，重新取 `status` 再试 |
+| 413    | `too_large`         | 差异太大                                                   |
+| 501    | `git_missing`       | 没有装 Git                                                 |
+| 501    | `git_outdated`      | Git 版本低于 2.40                                          |
+| 502    | `auth`              | 远端要登录，或没有权限                                     |
+| 502    | `unreachable`       | 连不上远端                                                 |
+| 504    | `timeout`           | 没有按时完成                                               |

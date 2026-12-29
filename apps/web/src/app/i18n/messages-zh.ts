@@ -405,6 +405,8 @@ export const DESKTOP_MESSAGES_ZH: Readonly<Record<string, string>> = {
   'apps.finder.remote.discardAndEject': '丢弃并推出',
   'apps.finder.remote.dismiss': '关闭',
   'apps.finder.remote.eject': '推出',
+  'apps.finder.remote.git': 'Git：{branch}',
+  'apps.finder.remote.gitInit': '初始化 Git 仓库',
   'apps.finder.remote.ejectMessage': '这里还有没上传的更改，现在推出会丢失。远程电脑上的文件不变。',
   'apps.finder.remote.ejectTitle': '推出“{name}”并丢弃更改？',
   'apps.finder.remote.loading': '正在载入…',

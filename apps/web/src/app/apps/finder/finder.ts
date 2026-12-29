@@ -29,6 +29,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   resource,
   signal,
   viewChild,
@@ -59,6 +60,7 @@ import {
 import { DiskError } from '../../disk/disk-store';
 import type { TagColor } from '../../disk/tags';
 import type { RemoteSummary } from '../../remote-folders/remote-folder-client';
+import type { GitRepository } from '../../remote-folders/remote-git';
 import { RemoteVolumes } from '../../remote-folders/remote-volumes';
 import { ApplicationCatalog } from '../../services/application-catalog';
 import { DesktopMenus, FinderCommands, FinderView } from '../../services/desktop-menus';
@@ -96,6 +98,7 @@ import {
   pasteEach
 } from './finder-clipboard';
 import { setFinderDrag } from './finder-drag-registry';
+import { FinderGit } from './finder-git';
 import {
   ItemRect,
   gridTarget,
@@ -188,6 +191,18 @@ interface DeletePrompt {
   readonly summary?: RemoteSummary;
 }
 
+interface GitLookup {
+  readonly path: DiskPath;
+  readonly result?: { readonly path: DiskPath; readonly found: GitRepository | null };
+  readonly loading: boolean;
+}
+
+/** 仓库文件夹在桌面上的位置。`path` 是仓库里（或就是仓库）的一个远程位置。 */
+const repositoryRoot = (path: DiskPath, { path: inside }: GitRepository): DiskPath => [
+  ...path.slice(0, 2),
+  ...(inside ? inside.split('/') : [])
+];
+
 const isRemote = (node: FsNode): boolean => node.path !== null && isRemotePath(node.path);
 
 /**
@@ -209,6 +224,7 @@ const isRemote = (node: FsNode): boolean => node.path !== null && isRemotePath(n
     FileThumbnail,
     TrafficLights,
     FileOperationDialog,
+    FinderGit,
     FinderRemoteBar,
     FinderTransfers,
     EmptyTrashDialog,
@@ -321,6 +337,18 @@ export class FinderApp implements FinderCommands {
       return abortSignal.aborted ? [] : this.fs.remoteFiles.search(path, query, abortSignal);
     }
   });
+  /** 远程文件夹在不在 Git 仓库里：决定显示 Git 面板的按钮，还是「初始化」命令（ADESK-US-225）。 */
+  private readonly repositoryOf = resource({
+    params: () => {
+      const path = this.path();
+      const volume = isRemotePath(path) && this.volumes.volumes().find(({ name }) => name === path[1]);
+      return volume && volume.online ? { path } : undefined;
+    },
+    loader: async ({ params: { path }, abortSignal }) => ({
+      path,
+      found: await this.volumes.git(path).repository(abortSignal)
+    })
+  });
   protected readonly i18n = useI18n();
   protected readonly views = [
     { id: 'icon', label: 'apps.finder.viewIcons', icon: 'g-grid' },
@@ -382,6 +410,22 @@ export class FinderApp implements FinderCommands {
   /** 在「网络」或远程文件夹里，上方显示连接情况。 */
   protected readonly remotePlace = computed(() => this.path()[0] === 'Network' || isRemotePath(this.path()));
   /** 正在看的远程文件夹不能更改。 */
+  /** 换到仓库里的另一层时，结果回来之前先沿用上一层的，免得按钮闪一下。 */
+  protected readonly repository = linkedSignal<GitLookup, GitRepository | null>({
+    source: () => ({
+      path: this.path(),
+      result: this.repositoryOf.hasValue() ? this.repositoryOf.value() : undefined,
+      loading: this.repositoryOf.isLoading()
+    }),
+    computation: ({ path, result, loading }, previous) => {
+      if (result && samePath(result.path, path)) return result.found;
+      const last = loading ? previous?.value : null;
+      return last && isWithin(path, repositoryRoot(path, last)) ? last : null;
+    }
+  });
+  /** Git 面板正在显示的仓库；为空时显示文件。 */
+  protected readonly gitRoot = signal<DiskPath | null>(null);
+  protected readonly gitInit = signal(false);
   protected readonly readOnly = computed(() => isRemotePath(this.path()) && this.fs.isLocked(this.path()));
   /** 状态栏文字。不做成实时区域：剩余空间在窗口打开后才算出来，一更新就会盖掉读屏正在念的窗口标题或条目。 */
   protected readonly statusText = computed(() => {
@@ -600,7 +644,15 @@ export class FinderApp implements FinderCommands {
     else this.finishEject(name);
   }
 
+  /** 打开或收起 Git 面板。 */
+  toggleGit(): void {
+    const repository = this.repository();
+    this.gitInit.set(false);
+    this.gitRoot.update(open => (open || !repository ? null : repositoryRoot(this.path(), repository)));
+  }
+
   setView(view: FinderView): void {
+    this.gitRoot.set(null);
     if (view === this.view()) return;
     if (view === 'column') {
       this.setColumnNames(0, []);
@@ -886,6 +938,17 @@ export class FinderApp implements FinderCommands {
     return node.path && isRemotePath(node.path) ?
         this.folderProblem(node.path)
       : this.i18n.t('apps.finder.emptyColumn');
+  }
+
+  protected closeGit(): void {
+    this.gitRoot.set(null);
+    this.focusContent();
+  }
+
+  /** 初始化、切换分支之后，按钮上的分支名跟着变。 */
+  protected gitChanged(repository: GitRepository): void {
+    this.gitInit.set(false);
+    this.repository.set(repository);
   }
 
   protected dropSidebarPlace(event: CdkDragDrop<FinderSidebarGroup, FinderSidebarGroup, string>): void {
@@ -1249,6 +1312,7 @@ export class FinderApp implements FinderCommands {
           disabled: this.readOnly(),
           run: () => this.newFolder()
         },
+        ...this.gitInitItem(),
         {
           id: 'import',
           label: this.i18n.t('apps.finder.importFiles'),
@@ -1360,6 +1424,7 @@ export class FinderApp implements FinderCommands {
           disabled: this.readOnly(),
           run: () => this.newFolder()
         },
+        ...this.gitInitItem(),
         { id: 'gi', label: this.i18n.t('shell.menu.getInfo'), run: () => this.showFolderInfo() },
         '-',
         {
@@ -2462,7 +2527,30 @@ export class FinderApp implements FinderCommands {
     showInfoPanel(this.popover, node, point ?? undefined);
   }
 
+  /** 能在当前文件夹初始化仓库时才有这一项：远程、可读写、连着，而且确认不在任何仓库里。 */
+  private gitInitItem(): MenuEntry[] {
+    const available = this.repositoryOf.hasValue() && !this.repository() && !this.readOnly();
+    if (!available || this.gitRoot()) return [];
+    return [
+      {
+        id: 'git-init',
+        label: this.i18n.t('apps.finder.remote.gitInit'),
+        run: () => {
+          this.gitInit.set(true);
+          this.gitRoot.set(this.path());
+        }
+      }
+    ];
+  }
+
+  /** 离开仓库就收起面板；在仓库里换文件夹时留着。 */
+  private leaveGit(path: DiskPath): void {
+    const root = this.gitRoot();
+    if (root && !isWithin(path, root)) this.gitRoot.set(null);
+  }
+
   private nav(path: readonly string[]): void {
+    this.leaveGit(path);
     this.clearSpringFolder();
     this.renaming.set(null);
     this.pendingReveal = null;
@@ -2487,6 +2575,7 @@ export class FinderApp implements FinderCommands {
     this.pendingReveal = null;
     this.keepFocus();
     this.history.set({ entries, index: target });
+    this.leaveGit(entries[target]);
     this.path.set(entries[target]);
     this.setSelection([]);
     this.columnSelection.set([]);

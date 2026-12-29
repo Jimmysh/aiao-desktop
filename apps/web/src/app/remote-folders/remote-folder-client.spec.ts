@@ -192,6 +192,17 @@ describe('远程文件夹接口', () => {
     expect(await problem(client.summary('s', 'x'))).toBe('unavailable');
   });
 
+  it('Git 操作带上文件夹位置，失败时说明原因', async () => {
+    answer.mockResolvedValueOnce(Response.json({ repository: null }));
+    expect(await client.git('repository', 's', 'x')).toEqual({ repository: null });
+    answer.mockResolvedValueOnce(Response.json({ error: 'git_missing' }, { status: 503 }));
+    expect(await problem(client.git('stage', 's', 'x', { files: ['a'] }))).toBe('git_missing');
+    expect(answer.mock.calls.map(([url, init]) => [url.split('/v1/')[1], JSON.parse(init.body as string)])).toEqual([
+      ['git/repository', { share: 's', path: 'x' }],
+      ['git/stage', { share: 's', path: 'x', files: ['a'] }]
+    ]);
+  });
+
   it('没连上时不发请求；连不上算断线', async () => {
     headers = undefined;
     expect(await problem(client.shares())).toBe('offline');

@@ -4,6 +4,7 @@ import { Component, ElementRef, computed, effect, inject, input, output, signal,
 import { formatSize } from '../../disk/disk-kinds';
 import { VOLUMES } from '../../disk/disk-path';
 import { RemoteFiles } from '../../remote-folders/remote-files';
+import type { GitRepository } from '../../remote-folders/remote-git';
 import { RemoteVolumes } from '../../remote-folders/remote-volumes';
 import { GatewayConnections } from '../../services/gateway-connections';
 import { WindowManager } from '../../services/window-manager';
@@ -28,6 +29,15 @@ import { WindowManager } from '../../services/window-manager';
     p {
       flex: 1 1 200px;
       margin: 0;
+    }
+    .git span {
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .git[aria-pressed='true'] {
+      background: var(--sel-soft);
     }
     form {
       display: flex;
@@ -61,6 +71,18 @@ import { WindowManager } from '../../services/window-manager';
     @if (!computer() || computer()?.state === 'denied') {
       <button class="btn" (click)="register()" data-remote-register tabindex="0" type="button">
         {{ i18n.t(computer() ? 'apps.finder.remote.openSettings' : 'apps.finder.remote.addComputer') }}
+      </button>
+    }
+    @if (gitLabel(); as label) {
+      <button
+        class="btn git"
+        [attr.aria-pressed]="gitOpen()"
+        (click)="git.emit()"
+        data-remote-git
+        tabindex="0"
+        type="button"
+      >
+        <span>{{ label }}</span>
       </button>
     }
     @if (volume()) {
@@ -124,6 +146,11 @@ export class FinderRemoteBar {
     const conflicts = files.filter(({ state }) => state === 'conflict').length;
     return { waiting: files.length - conflicts, conflicts };
   });
+  protected readonly gitLabel = computed(() => {
+    const repository = this.repository();
+    if (!repository) return '';
+    return repository.branch ? this.i18n.t('apps.finder.remote.git', { branch: repository.branch }) : 'Git';
+  });
   protected readonly status = computed(() => {
     const computer = this.computer();
     if (!computer) {
@@ -151,7 +178,12 @@ export class FinderRemoteBar {
   });
 
   readonly path = input.required<readonly string[]>();
+  /** 这个文件夹所在的 Git 仓库；不在仓库里时为空。 */
+  readonly repository = input<GitRepository | null>(null);
+  readonly gitOpen = input(false);
   readonly eject = output<void>();
+  /** 打开或收起 Git 面板。 */
+  readonly git = output<void>();
   /** 在这里连上了，键盘焦点还在马上要收起的表单里。 */
   readonly connected = output<void>();
   /** 从这里去登记的电脑登记好了。 */

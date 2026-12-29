@@ -1,0 +1,333 @@
+@let repo = state();
+@let working = task() !== null;
+@if (!online()) {
+  <p class="notice">{{ i18n.t('apps.finder.git.offline') }}</p>
+}
+@if (repo) {
+  <div class="bar" [attr.aria-label]="i18n.t('apps.finder.git.panel')" role="toolbar">
+    <button
+      class="btn branch"
+      #branchButton
+      [attr.aria-disabled]="working || null"
+      [attr.aria-label]="
+        repo.branch ? i18n.t('apps.finder.git.branch', { branch: repo.branch }) : i18n.t('apps.finder.git.detached')
+      "
+      (click)="branchMenu(branchButton, $event)"
+      aria-haspopup="menu"
+      data-git-branch
+      tabindex="0"
+      type="button"
+    >
+      <span>{{ repo.branch ?? i18n.t('apps.finder.git.detached') }}</span>
+      <span aria-hidden="true">▾</span>
+    </button>
+    <div class="seg" [attr.aria-label]="i18n.t('apps.finder.git.view')" role="group">
+      <button
+        [attr.aria-pressed]="tab() === 'changes'"
+        [class.on]="tab() === 'changes'"
+        (click)="tab.set('changes')"
+        data-git-tab="changes"
+        tabindex="0"
+        type="button"
+      >
+        {{ i18n.t('apps.finder.git.changes') }}
+      </button>
+      <button
+        [attr.aria-pressed]="tab() === 'history'"
+        [class.on]="tab() === 'history'"
+        (click)="tab.set('history')"
+        data-git-tab="history"
+        tabindex="0"
+        type="button"
+      >
+        {{ i18n.t('apps.finder.git.history') }}
+      </button>
+    </div>
+    <span class="grow"></span>
+    @if (writable()) {
+      @if (repo.remote) {
+        <button
+          class="btn"
+          [attr.aria-disabled]="working || null"
+          (click)="fetch()"
+          data-git-fetch
+          tabindex="0"
+          type="button"
+        >
+          {{ i18n.t('apps.finder.git.fetch') }}
+        </button>
+        @if (repo.branch && repo.upstream) {
+          <button
+            class="btn"
+            [attr.aria-disabled]="working || null"
+            (click)="pull()"
+            data-git-pull
+            tabindex="0"
+            type="button"
+          >
+            {{
+              repo.behind ? i18n.t('apps.finder.git.pullCount', { count: repo.behind }) : i18n.t('apps.finder.git.pull')
+            }}
+          </button>
+        }
+        @if (repo.branch && repo.head) {
+          <button
+            class="btn"
+            [attr.aria-disabled]="working || null"
+            (click)="push()"
+            data-git-push
+            tabindex="0"
+            type="button"
+          >
+            {{
+              repo.ahead ? i18n.t('apps.finder.git.pushCount', { count: repo.ahead }) : i18n.t('apps.finder.git.push')
+            }}
+          </button>
+        }
+      } @else {
+        <span class="remark">{{ i18n.t('apps.finder.git.noRemote') }}</span>
+      }
+    }
+    <button class="btn" (click)="refresh()" data-git-refresh tabindex="0" type="button">
+      {{ i18n.t('apps.finder.git.refresh') }}
+    </button>
+  </div>
+  @if (creating()) {
+    <form
+      class="new-branch"
+      (keydown.escape)="$event.stopPropagation(); closeBranch()"
+      (submit)="$event.preventDefault(); createBranch(branchName)"
+    >
+      <input
+        #branchName
+        [attr.aria-label]="i18n.t('apps.finder.git.branchName')"
+        [placeholder]="i18n.t('apps.finder.git.branchName')"
+        autocapitalize="off"
+        autocomplete="off"
+        data-git-branch-name
+        maxlength="200"
+        spellcheck="false"
+      />
+      <button class="btn pri" [attr.aria-disabled]="working || null" tabindex="0" type="submit">
+        {{ i18n.t('apps.finder.git.create') }}
+      </button>
+      <button class="btn" (click)="closeBranch()" tabindex="0" type="button">
+        {{ i18n.t('apps.finder.git.cancel') }}
+      </button>
+    </form>
+  }
+}
+@if (problem(); as text) {
+  <div class="problem" data-git-problem>
+    <p role="alert">{{ text }}</p>
+    @if (!repo) {
+      <button class="btn" (click)="retry()" tabindex="0" type="button">{{ i18n.t('apps.finder.git.retry') }}</button>
+      <button class="btn" (click)="closed.emit()" tabindex="0" type="button">
+        {{ i18n.t('apps.finder.git.showFiles') }}
+      </button>
+    }
+  </div>
+}
+@if (repo?.unfinished) {
+  <p class="notice">{{ i18n.t('apps.finder.git.unfinished') }}</p>
+}
+@if (!repo) {
+  @if (online() && !problem()) {
+    <p class="empty">{{ notice() || i18n.t('apps.finder.git.loading') }}</p>
+  }
+} @else if (tab() === 'history') {
+  @if (commits(); as found) {
+    @if (found.length) {
+      <ol class="commits" [attr.aria-label]="i18n.t('apps.finder.git.history')" data-git-commits tabindex="0">
+        @for (commit of found; track commit.id) {
+          <li>
+            {{ commit.subject }}
+            <small>{{ commit.author }} · {{ dateOf(commit) }} · {{ commit.id.slice(0, 7) }}</small>
+          </li>
+        }
+        @if (moreCommits()) {
+          <li>
+            <button class="btn" (click)="loadCommits(false)" tabindex="0" type="button">
+              {{ i18n.t('apps.finder.git.loadMore') }}
+            </button>
+          </li>
+        }
+      </ol>
+    } @else {
+      <p class="empty">{{ i18n.t('apps.finder.git.noCommits') }}</p>
+    }
+  }
+} @else {
+  <div class="main">
+    <div class="list">
+      @if (writable()) {
+        <form (submit)="$event.preventDefault(); commit()">
+          <textarea
+            #messageInput
+            [attr.aria-label]="i18n.t('apps.finder.git.message')"
+            [placeholder]="i18n.t('apps.finder.git.message')"
+            [value]="message()"
+            (input)="setMessage(messageInput.value)"
+            (keydown)="messageKey($event)"
+            data-git-message
+            rows="3"
+          ></textarea>
+          <button
+            class="btn pri"
+            [attr.aria-disabled]="canCommit() ? null : 'true'"
+            data-git-commit
+            tabindex="0"
+            type="submit"
+          >
+            {{
+              stagedCount() ?
+                i18n.t('apps.finder.git.commitCount', { count: stagedCount() })
+              : i18n.t('apps.finder.git.commit')
+            }}
+          </button>
+          <p class="remark">{{ i18n.t('apps.finder.git.commitNote') }}</p>
+        </form>
+        @if (stageable().length) {
+          <label class="all">
+            <input
+              [attr.aria-disabled]="working || null"
+              [checked]="allStaged()"
+              [indeterminate]="!allStaged() && stagedCount() > 0"
+              (click)="toggleAll($event)"
+              data-git-all
+              tabindex="0"
+              type="checkbox"
+            />
+            {{ i18n.t('apps.finder.git.stageAll', { count: stageable().length }) }}
+          </label>
+        }
+      }
+      @if (repo.changes.length) {
+        <ul class="rows" [attr.aria-label]="i18n.t('apps.finder.git.changes')" data-git-changes>
+          @for (item of shown(); track item.path) {
+            <li class="row" [attr.data-file]="item.path" [class.on]="item.path === selected()">
+              <input
+                [attr.aria-disabled]="working || null"
+                [attr.aria-label]="i18n.t('apps.finder.git.stageFile', { name: item.path })"
+                [checked]="checked(item)"
+                [disabled]="fixed(item)"
+                [indeterminate]="partial(item)"
+                (click)="toggle($event, item)"
+                tabindex="0"
+                type="checkbox"
+              />
+              <button
+                [attr.aria-current]="item.path === selected() || null"
+                [title]="item.path + ' · ' + describe(item)"
+                (click)="selected.set(item.path)"
+                tabindex="0"
+                type="button"
+              >
+                <span class="nm">{{ nameOf(item.path) }}</span>
+                <span class="dir">{{ folderOf(item.path) }}</span>
+                <span class="mark" aria-hidden="true">{{ mark(item) }}</span>
+                <span class="spoken">{{ describe(item) }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+        @if (hiddenCount() > 0) {
+          <p class="all">{{ i18n.t('apps.finder.git.moreChanges', { count: hiddenCount() }) }}</p>
+        }
+      } @else {
+        <p class="empty" data-git-clean>{{ i18n.t('apps.finder.git.noChanges') }}</p>
+      }
+    </div>
+    @if (change(); as item) {
+      <div
+        class="diff"
+        [attr.aria-label]="i18n.t('apps.finder.git.diff', { name: item.path })"
+        data-git-diff
+        role="region"
+        tabindex="0"
+      >
+        <div class="head">
+          <h3>{{ item.path }}</h3>
+          @if (canDiscard(item)) {
+            <button
+              class="btn"
+              [attr.aria-disabled]="working || null"
+              (click)="discarding.set(item)"
+              data-git-discard
+              tabindex="0"
+              type="button"
+            >
+              {{ i18n.t('apps.finder.git.discard') }}
+            </button>
+          }
+        </div>
+        @if (item.blocked) {
+          <p class="remark">{{ blockedText(item) }}</p>
+        } @else if (diff.error()) {
+          <p class="remark">{{ diffProblem() }}</p>
+        } @else {
+          @for (side of diff.value(); track side.staged) {
+            <h4>{{ i18n.t(side.staged ? 'apps.finder.git.staged' : 'apps.finder.git.unstaged') }}</h4>
+            @if (side.binary) {
+              <p class="remark">{{ i18n.t('apps.finder.git.binary') }}</p>
+            } @else if (!side.rows.length) {
+              <p class="remark">{{ i18n.t('apps.finder.git.noLines') }}</p>
+            } @else {
+              <div class="lines">
+                @for (row of side.rows; track $index) {
+                  <div class="line" [class]="row.kind">
+                    <span>{{ row.old }}</span>
+                    <span>{{ row.now }}</span>
+                    <span class="sign">{{ { add: '+', delete: '−', hunk: '', meta: '', same: '' }[row.kind] }}</span>
+                    <code>{{ row.text }}</code>
+                  </div>
+                }
+              </div>
+              @if (side.omitted) {
+                <p class="remark">{{ i18n.t('apps.finder.git.moreLines', { count: side.omitted }) }}</p>
+              }
+            }
+          }
+        }
+      </div>
+    } @else {
+      <p class="empty">{{ i18n.t('apps.finder.git.selectChange') }}</p>
+    }
+  </div>
+}
+<p class="notice" [hidden]="!repo" data-git-notice role="status">{{ repo ? notice() : '' }}</p>
+
+@if (discarding(); as target) {
+  <div class="finder-confirm mac-dialog-backdrop">
+    <div
+      class="mac-dialog mac-alert"
+      [attr.aria-describedby]="alertId + '-message'"
+      [attr.aria-labelledby]="alertId + '-title'"
+      (keydown.escape)="finishDiscard(false, $event)"
+      appFocusTrap
+      aria-modal="true"
+      role="alertdialog"
+    >
+      <h2 class="mac-dialog-title" [id]="alertId + '-title'">
+        {{ i18n.t('apps.finder.git.discardTitle', { name: nameOf(target.path) }) }}
+      </h2>
+      <p class="mac-dialog-message" [id]="alertId + '-message'">
+        {{ i18n.t(target.worktree === '?' ? 'apps.finder.git.discardNewMessage' : 'apps.finder.git.discardMessage') }}
+      </p>
+      <div class="mac-dialog-actions">
+        <button class="mac-dialog-button" (click)="finishDiscard(false)" data-autofocus tabindex="0" type="button">
+          {{ i18n.t('apps.finder.git.cancel') }}
+        </button>
+        <button
+          class="mac-dialog-button mac-dialog-button--destructive"
+          (click)="finishDiscard(true)"
+          data-git-discard-confirm
+          tabindex="0"
+          type="button"
+        >
+          {{ i18n.t('apps.finder.git.discardConfirm') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

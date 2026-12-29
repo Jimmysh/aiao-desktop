@@ -253,11 +253,25 @@
     }
     @if (remotePlace()) {
       <app-finder-remote-bar
+        [gitOpen]="gitRoot() !== null"
         [path]="path()"
+        [repository]="repository()"
         (added)="openComputer($event)"
         (connected)="focusContent()"
         (eject)="eject()"
+        (git)="toggleGit()"
       />
+    }
+    @defer (when gitRoot()) {
+      @if (gitRoot(); as root) {
+        <app-finder-git
+          [initialize]="gitInit()"
+          [path]="path()"
+          [root]="root"
+          (closed)="closeGit()"
+          (repository)="gitChanged($event)"
+        />
+      }
     }
     <div
       class="fx-body"
@@ -271,6 +285,7 @@
       [style.--finder-grid-gap]="gridSpacing() + 'px 6px'"
       [style.--finder-icon-size.px]="iconSize()"
       [style.--finder-text-size.px]="textSize()"
+      [style.display]="gitRoot() ? 'none' : ''"
       [style.overflow]="view() === 'column' ? 'hidden' : ''"
       (appContextMenu)="bodyMenu($event)"
       (cdkDropListDropped)="dropFile($event)"

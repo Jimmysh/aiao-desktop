@@ -6,7 +6,7 @@ import { DesktopData } from '../data/desktop-data';
 import type { DiskPath } from '../disk/disk-path';
 import { configureServices } from '../testing/angular';
 import { REMOTE_TARGET, fakePreferences, useFakeRemote } from '../testing/fake-remote-folder';
-import { RemoteFolderError } from './remote-folder-client';
+import { RemoteFolderClient, RemoteFolderError } from './remote-folder-client';
 import { REMOTE_VOLUMES_KEY, RemoteDiskError, RemoteVolumes } from './remote-volumes';
 
 vi.mock('./remote-folder-store', () => import('../testing/fake-remote-folder'));
@@ -240,6 +240,14 @@ describe('推出和删除登记', () => {
     await settle();
     expect(`${remote.opened[0]}@0_1.sqlite`.length).toBeLessThanOrEqual(56);
   });
+});
+
+it('Git 操作发给文件夹所在的电脑', async () => {
+  const { volumes } = await setup([MOUNT]);
+  const git = vi.spyOn(RemoteFolderClient.prototype, 'git').mockResolvedValue({ repository: null });
+  expect(await volumes.git([...ROOT, 'src']).repository()).toBeNull();
+  expect(git.mock.calls[0].slice(0, 3)).toEqual(['repository', 's', 'src']);
+  expect(() => volumes.git(['Volumes', 'gone'])).toThrow(RemoteDiskError);
 });
 
 it('位置和错误说明', async () => {

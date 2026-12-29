@@ -14,6 +14,7 @@ import { RemoteComputer, type RemoteComputerState } from './remote-computer';
 import { RemoteFolderError, type RemoteFolderAccess, type RemoteFolderProblem } from './remote-folder-client';
 import type { RemoteShare } from './remote-folder-protocol';
 import type { RemoteFolderStore, RemoteFolderView } from './remote-folder-store';
+import { RemoteGit } from './remote-git';
 import { computerNode, expectedFile, folderNodes, plainFolder, volumeNode, type UnsentFile } from './remote-nodes';
 
 export const REMOTE_VOLUMES_KEY = 'remote.volumes.v1';
@@ -43,7 +44,7 @@ export interface RemoteVolume extends Mount {
 }
 
 /** 网关和桌面给的原因，加上只在桌面这边出现的几种。 */
-export type RemoteProblem = RemoteFolderProblem | 'unsent' | 'linked' | 'trash' | 'too_large';
+export type RemoteProblem = RemoteFolderProblem | 'unsent' | 'linked' | 'trash';
 
 const CODES: Partial<Record<RemoteProblem, DiskErrorCode>> = {
   missing: 'ENOENT',
@@ -323,6 +324,12 @@ export class RemoteVolumes {
     const machine = volume && untracked(this.machines).get(volume.target);
     if (path[0] !== VOLUMES || !volume || !machine) throw this.error('missing', path);
     return { volume, machine, share: volume.share, path: path.slice(2).join('/') };
+  }
+
+  /** 对这个文件夹所在的仓库执行 Git 操作。 */
+  git(path: DiskPath): RemoteGit {
+    const at = this.locate(path);
+    return new RemoteGit(at.machine.client, at.share, at.path);
   }
 
   /** 读一遍这台电脑还没传过去的内容，让列表标出来。 */

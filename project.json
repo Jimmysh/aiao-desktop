@@ -104,7 +104,7 @@
       "dependsOn": [{ "projects": ["aiao-desktop-web"], "target": "build" }],
       "options": {
         "cwd": ".",
-        "command": "node --test --test-concurrency=1 scripts/gateway-browser/remote-folders.spec.mjs"
+        "command": "node --test --test-concurrency=1 scripts/gateway-browser/remote-folders.spec.mjs scripts/gateway-browser/remote-git.spec.mjs"
       }
     },
     "gateway-window-browser-test": {

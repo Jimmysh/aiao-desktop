@@ -17,6 +17,7 @@ import { CALCULATOR_EN, CALCULATOR_ZH } from './calculator-catalog';
 import { CODING_EN, CODING_ZH } from './coding-catalog';
 import { DISK_UTILITY_EN, DISK_UTILITY_ZH } from './disk-utility-catalog';
 import { EXTERNAL_CONTENT_EN, EXTERNAL_CONTENT_ZH } from './external-content-catalog';
+import { FINDER_GIT_EN, FINDER_GIT_ZH } from './finder-git-catalog';
 import { HELP_EN, HELP_ZH } from './help-catalog';
 import { DESKTOP_MESSAGES_EN } from './messages-en';
 import { DESKTOP_MESSAGES_ZH } from './messages-zh';
@@ -116,6 +117,7 @@ describe('desktop 目录覆盖门禁', () => {
     ...Object.keys(PODCASTS_EN),
     ...Object.keys(REMOTE_TERMINAL_EN),
     ...Object.keys(REMOTE_WINDOW_EN),
+    ...Object.keys(FINDER_GIT_EN),
     ...Object.keys(SETTINGS_EN),
     ...Object.keys(SHELF_EN),
     ...Object.keys(APP_STORE_EN),
@@ -140,6 +142,7 @@ describe('desktop 目录覆盖门禁', () => {
     ...Object.keys(PODCASTS_ZH),
     ...Object.keys(REMOTE_TERMINAL_ZH),
     ...Object.keys(REMOTE_WINDOW_ZH),
+    ...Object.keys(FINDER_GIT_ZH),
     ...Object.keys(SETTINGS_ZH),
     ...Object.keys(SHELF_ZH),
     ...Object.keys(APP_STORE_ZH),
