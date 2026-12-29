@@ -1,9 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { cp, mkdir, readFile, readdir, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { expect } from 'playwright/test';
 import { inspectFolder } from '../../apps/gateway/src/core/shared-folders.mjs';
 import { createShared } from '../../apps/gateway/src/core/shared.mjs';
@@ -14,6 +16,18 @@ const present = path =>
     () => true,
     () => false
   );
+
+/** 让网关慢慢收上传的内容。本机不到一秒就传完 200 MB，来不及在中途断开。 */
+function slowUpload({ request }) {
+  if (request.method !== 'PUT') return;
+  const read = request.iterator;
+  request.iterator = async function* (options) {
+    for await (const chunk of read.call(request, options)) {
+      yield chunk;
+      await wait(5);
+    }
+  };
+}
 
 test('在「网络」里连上电脑，打开共享文件夹，浏览、编辑、整理和删除都作用在那台电脑上', async t => {
   const fixture = await desktopFixture(t);
@@ -324,10 +338,12 @@ test('大文件显示进度并能取消；远程没有响应时本地操作照�
   /* 传到一半配对被撤销：说明原因、不留半个文件；重新连上后点重试，内容完整。 */
   const part = join(site, '..', 'part.bin');
   await writeFile(part, randomBytes(200 * 1024 * 1024));
+  subscribe('http.server.request.start', slowUpload);
   await finder.locator('input[type="file"]').setInputFiles(part);
   await expect.poll(() => transfer.getByRole('progressbar').evaluate(node => node.value)).toBeGreaterThan(0);
   gateway.revoke();
   await expect(transfer.getByRole('alert')).toBeVisible();
+  unsubscribe('http.server.request.start', slowUpload);
   await expect.poll(async () => (await readdir(site)).sort()).toEqual(['.env', 'credentials.json', 'notes.txt', 'src']);
   await fixture.pair();
   await expect(fixture.bar).toHaveText(`Connected to ${COMPUTER}`);
