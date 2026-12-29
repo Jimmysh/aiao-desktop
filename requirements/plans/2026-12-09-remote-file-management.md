@@ -7,7 +7,7 @@ related: [ADESK-US-210, ADESK-US-213, ADESK-US-214, ADESK-US-215, ADESK-US-111, 
 
 # 远程文件管理设计：浏览、操作与复制
 
-> 2026-12-30 起由[远程文件夹设计](2026-12-30-remote-folder-design.md)取代。本文只说明现有「远程文件」应用是怎么来的，不再指导实现。
+> 2026-12-30 起由[远程文件夹设计](2026-12-30-remote-folder-design.md)取代。本文只说明已移除的「远程文件」应用当时的设计，不再指导实现。
 
 ## 1. 背景与目标
 
@@ -91,7 +91,7 @@ related: [ADESK-US-210, ADESK-US-213, ADESK-US-214, ADESK-US-215, ADESK-US-111, 
 | `files_delete` | `{ path, version }`                                                    | 确认卡强调不可逆                                                                                                                              |
 | `files_copy`   | `{ source, destination, version }`                                     | 网关本地复制；大文件推 `files_progress` 帧                                                                                                    |
 
-**实现对照（2026-12-14）**：上传没有单独的 `files_write`，与分块上传合成一个帧族——`files_upload`（带大小、摘要与可选的覆盖版本，先协商、再确认）→ `files_upload_ready` → `files_upload_chunk` / `files_upload_ack` → `files_uploaded { deduped }`；整理操作完成统一回 `files_done`。删除前网关数清条目，子树里有受保护或敏感的名字就拒绝。细节见 [网关说明](../../apps/gateway/DEVELOPMENT.md#远程文件)。
+**实现对照（2026-12-14）**：上传没有单独的 `files_write`，与分块上传合成一个帧族——`files_upload`（带大小、摘要与可选的覆盖版本，先协商、再确认）→ `files_upload_ready` → `files_upload_chunk` / `files_upload_ack` → `files_uploaded { deduped }`；整理操作完成统一回 `files_done`。删除前网关数清条目，子树里有受保护或敏感的名字就拒绝。细节见 [网关说明](../../apps/gateway/DEVELOPMENT.md#共享文件夹)。
 
 **确认族**：写族请求到达后，网关发 `files_confirm { id, operation, path, destination?, size? }` 到桌面窗口，用户回答 `files_decision { id, allow, name? }`。超时（60 s，沿用现有口径）视为拒绝。删除与覆盖的确认卡文案单独强调不可逆。
 

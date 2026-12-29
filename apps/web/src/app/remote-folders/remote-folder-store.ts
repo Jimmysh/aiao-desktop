@@ -300,8 +300,10 @@ export async function openRemoteFolderStore({
 
   const changed = new Subject<void>();
   /* 活查询出错后就不再更新，这里等下一次变化重新查。 */
+  /* 每台电脑各有一个库，用的是同一个实体类，所以要指明查的是哪个库。 */
+  const listed = rx.entityManager.getRepository(RemoteFolderEntry);
   const watch = (share: string, path: string): Observable<RemoteFolderView> =>
-    RemoteFolderEntry.find({ where: folderWhere(share, path), limit: MAX_ENTRIES, offlineFallback: true }).pipe(
+    listed.find({ where: folderWhere(share, path), limit: MAX_ENTRIES, offlineFallback: true }).pipe(
       map((entries): RemoteFolderView => ({ entries })),
       catchError((error: unknown) =>
         concat(

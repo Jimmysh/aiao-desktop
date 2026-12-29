@@ -142,23 +142,12 @@ pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器
 
 三项真机验收都要求运行它的终端有 macOS「屏幕录制」授权，`control` 还要「辅助功能」授权。终端没有授权时，`control` 可以用 `MICA_SCREEN_PATH` 指向已获授权的采集程序。过程中会弹出测试窗口，第一项还会打开一个 Chrome 窗口；另两项的 Chrome 不显示界面。截图与数字写到命令行给出的目录，默认是系统临时目录下的 `aiao-remote-window`（`control` 是 `aiao-remote-window-control`）。`faults` 把 `native/screen/verify/Faults.swift` 编译进采集程序的临时副本，安装包里没有它。副本会滤掉系统重送的相同画面，否则它们一直在替编码器补救，看不出画面有没有变糊。
 
-### 远程文件
-
-[ADESK-US-219](../../requirements/stories/application/ADESK-US-219-remote-files.md) 的网关侧（[D-35](../../requirements/decisions.md#d-35远程文件管理的协议与授权边界)）。在目标机器设置 `AIAO_FILES_ROOTS` 为一个或多个逗号分隔的绝对目录；未设置时回退 `AIAO_CODING_WORKTREE`，再回退 `AIAO_OVERLAY_WORKTREE`，都没有就不开放。只开放远程文件时可以省略模型凭据，配对用网关显示的一次性配对码。启用后 `ready` 帧带 `files: true`。
-
-- 索引：`files_index { requestId, since?, limit? }` 返回 `{ cursor, reset, more, truncated, roots, upserts, removals }`。不带游标或游标来自别的网关进程时 `reset: true`，桌面应先清掉这个网关的旧索引。目录变化后网关推送 `files_changed { cursor }`；监听漏掉的变化按 10 秒一次的快照比对补上。推送以游标是否前进为准：某个客户端先拉增量、变化已记进快照时，其余已连接的客户端仍会收到推送。
-- 读：`files_stat { root, path }` 返回大小、修改时间、版本与 SHA-256；`files_read { root, path, version, offset, length }` 单次不超过 64 KiB，按版本校验。读族不经确认。
-- 写：`files_copy { root, path, version, destination }` 先推送 `files_confirm`，桌面回 `files_decision { id, allow }`，60 秒没有回答视为拒绝；允许后推送 `files_progress`，完成时回 `files_copied { path }`，重名按 Finder 规则追加序号，绝不覆盖。`files_cancel { requestId }` 取消挂起的确认或进行中的复制。
-- 整理：`files_mkdir { root, parent, name }`、`files_rename { root, path, version?, name }`、`files_move { root, path, version?, destination }`、`files_delete { root, path, version? }` 先核对（文件要带 `files_stat` 读到的版本，目录不带；版本不符回 `conflict`，名字已被占用回 `exists`），再推送确认卡，完成回 `files_done { path }`。删除确认卡带 `entry` 与文件大小或文件夹条目数；文件夹子树里有受保护或敏感的名字时整个拒绝。网关不建回收站。
-- 上传：`files_upload { root, destination, name, size, hash, replace? }`（不超过 256 MiB）先核对目标并按大小与 SHA-256 在授权目录里找同内容文件，再推送确认卡；命中时直接复制并回 `files_uploaded { path, deduped: true }`，否则回 `files_upload_ready`，桌面按偏移顺序发 `files_upload_chunk { offset, data }`（解码后单块不超过 24 KiB），网关逐块回 `files_upload_ack { written }`，收满后校验长度与摘要才落盘。`replace` 为读到的版本时原子替换同名文件，否则重名按 Finder 规则改名。取消、乱序块或 60 秒收不到新块都放弃并删掉临时文件。
-- 拒绝：`.git`、`.ssh`、凭据与密钥文件等受保护或敏感的名字不出现在索引里；符号链接、硬链接与特殊文件标为不可操作；越界、链接或过期版本一律返回 `files_error { error: refused | missing | conflict }`，裁决在网关进行，不依赖界面。
-- 桌面侧：内置应用「远程文件」（`apps/web/src/app/apps/remote-files/`）。索引、传输任务与经手内容存在独立的本地库 `<桌面库名>-remote-files-v1`，不进 Finder 投影与桌面备份。`pnpm nx run aiao-desktop:gateway-files-browser-test` 对正式桌面构建跑 Chromium 回归：登记只授 Files 的目标、键盘浏览、预览占位、复制到「下载」并经 Finder 取回核对字节、同内容免传、确认卡拒绝与允许、增量更新、刷新后恢复与中断任务重试，冻结索引下的 conflict / refused / missing 原因、无授权目录与 zh-CN 文案，以及整理、上传、覆盖、删除与掐断连接后的重连补齐；含两次 axe 扫描，页面出现未捕获异常即失败。
-
 ### 共享文件夹
 
-[ADESK-US-223](../../requirements/stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md) 的网关侧（[D-37](../../requirements/decisions.md#d-37远程文件夹与远程应用是核心功能)），将取代上面的「远程文件」协议。启动方式、接口和错误见[接口说明](SHARED-FOLDERS.md)，两套能力在 [ADESK-US-219](../../requirements/stories/application/ADESK-US-219-remote-files.md) 交付前并存，互不影响。
+[ADESK-US-223](../../requirements/stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md) 的网关侧（[D-37](../../requirements/decisions.md#d-37远程文件夹与远程应用是核心功能)）。启动方式、接口和错误见[接口说明](SHARED-FOLDERS.md)。桌面一侧在 Finder「网络」里（[ADESK-US-219](../../requirements/stories/application/ADESK-US-219-remote-files.md)），浏览器用例用 `pnpm nx run aiao-desktop:gateway-folders-browser-test` 单独跑。
 
 - `shared-folders.mjs` 管共享清单，`shared-files.mjs` 核对范围、权限和版本并读写磁盘，`shared-http.mjs` 只管请求格式，`shared-watch.mjs` 发变化通知。以后加别的入口（如 WebDAV）时复用前两个，不另写一套核对。
+- 原来的「远程文件」协议（`files_` 开头的帧和 `AIAO_FILES_ROOTS`）已移除。
 - 共享清单只能由本机的人改，网络侧没有对应的接口。移除或改成只读时，`set()` 会让正在进行的读写立刻中止。
 - 网关被强行结束时可能留下 `.aiao-part-` 开头的临时文件。接口里看不到它们，之后列出同一个文件夹时，超过 2 分钟没动过的会被清掉。
 

@@ -6,7 +6,7 @@ import { openLanDesktop } from './lan-desktop.mjs';
 import { DESKTOP, latencySamples, overBudget, p95, subscribeEvents } from './lan-support.mjs';
 
 /**
- * A 机局域网验收采样（US-213 AC#14/16、US-215 AC#7、US-214 AC#12、US-219 AC#14）。
+ * A 机局域网验收采样（US-213 AC#14/16、US-215 AC#7、US-214 AC#12）。
  * 环境变量：
  *   LAN_GATEWAY_URL  B 机网关 https 地址（必填）
  *   LAN_TS_URL       B 机时间戳端点（必填，lan-instrument.mjs 的 /events）
@@ -16,7 +16,7 @@ import { DESKTOP, latencySamples, overBudget, p95, subscribeEvents } from './lan
  * 桌面在本机以生产来源 https://desktop.aiao.io 顶替（路由拦截 + 生产响应头）：
  * 工作台握手只信任该来源的宿主，且 TLS 网关要求 https 桌面来源。
  * 用法：
- *   LAN_GATEWAY_URL=... LAN_TS_URL=... LAN_CERT=... node scripts/gateway-browser/lan-latency.mjs [--skip text,permission,terminal,overlay,files]
+ *   LAN_GATEWAY_URL=... LAN_TS_URL=... LAN_CERT=... node scripts/gateway-browser/lan-latency.mjs [--skip text,permission,terminal,overlay]
  */
 
 const env = name => {
@@ -46,11 +46,11 @@ function main() {
       const certPath = env('LAN_CERT');
       let codes = process.env.LAN_PAIR_CODE?.trim() ?? '';
       if (!codes && !process.stdin.isTTY) throw new Error('Set LAN_PAIR_CODE when running non-interactively');
-      const segments = ['text', 'permission', 'terminal', 'overlay', 'files'];
+      const segments = ['text', 'permission', 'terminal', 'overlay'];
       if ([...skip].some(segment => !segments.includes(segment)) || segments.every(segment => skip.has(segment)))
-        throw new Error('Select at least one of text, permission, terminal, overlay, files');
+        throw new Error('Select at least one of text, permission, terminal, overlay');
       const codingEnabled = ['text', 'permission', 'overlay'].some(segment => !skip.has(segment));
-      const kinds = ['text-delta', 'file-permission', 'pty-input', 'pty-output', 'overlay-captured', 'files-confirm'];
+      const kinds = ['text-delta', 'file-permission', 'pty-input', 'pty-output', 'overlay-captured'];
       events = subscribeEvents(tsUrl, kinds);
       await events.ready;
       /* 桌面以生产来源顶替（见文件头注释）。 */
@@ -84,7 +84,7 @@ function main() {
 
       const capabilities = [];
       if (codingEnabled) capabilities.push('coding');
-      for (const capability of ['overlay', 'terminal', 'files']) {
+      for (const capability of ['overlay', 'terminal']) {
         if (!skip.has(capability)) capabilities.push(capability);
       }
       const row = await registerTarget({ launch, win }, gatewayUrl, 'LAN node', capabilities);
@@ -272,64 +272,6 @@ function main() {
           identify: event => event.capturedAt,
           measurement: 'lan-overlay-capture-to-row',
           thresholdMs: 1000
-        };
-      }
-
-      if (!skip.has('files')) {
-        /* US-219 AC#14：网关发出确认卡（B 机时间戳）到卡上的「允许」按钮整个可见（A 机）。
-           操作选远程内复制并一律拒绝，不在 B 机留下副本；卡按出现顺序与起算点一一对应。 */
-        await launch('Remote Files');
-        const app = win('remote-files');
-        await app
-          .getByRole('combobox', { name: 'Target', exact: true })
-          .selectOption({ label: `LAN node · ${gatewayUrl}` });
-        if (token) await app.getByRole('button', { name: 'Connect', exact: true }).click();
-        else token = await connectTarget(page, app, gatewayUrl, await nextCode('远程文件配对'));
-        await expect(app.locator('[data-remote-files-status]')).toHaveText(
-          'Connected. Showing the authorized folders.'
-        );
-        beforeClock ??= await sampleGatewayClock(page, gatewayUrl, token);
-        const editFile = process.env.LAN_EDIT_FILE ?? 'edit.txt';
-        await app.getByRole('searchbox', { name: 'Filter by name' }).fill(editFile);
-        await app.getByRole('treeitem', { name: editFile, exact: true }).click();
-        await app.evaluate(element => {
-          window.__lanFileCards = [];
-          const seen = new WeakSet();
-          const visible = new IntersectionObserver(
-            entries => {
-              for (const entry of entries) {
-                if (entry.intersectionRatio < 1) continue;
-                window.__lanFileCards.push(performance.timeOrigin + entry.time);
-                visible.unobserve(entry.target);
-              }
-            },
-            { threshold: 1 }
-          );
-          new MutationObserver(() => {
-            for (const allow of element.querySelectorAll('[data-remote-files-confirm] button[type="submit"]')) {
-              if (seen.has(allow)) continue;
-              seen.add(allow);
-              visible.observe(allow);
-            }
-          }).observe(element, { subtree: true, childList: true });
-        });
-        const card = app.locator('[data-remote-files-confirm]');
-        for (let index = 0; index < 30; index++) {
-          await app.getByRole('button', { name: 'Duplicate', exact: true }).click();
-          await expect
-            .poll(() => page.evaluate(() => window.__lanFileCards.length), { timeout: 60_000 })
-            .toBe(index + 1);
-          await card.getByRole('button', { name: 'Deny', exact: true }).click();
-          await expect(card).toHaveCount(0);
-          await expect(app.locator('[data-remote-transfer]').first()).toHaveAttribute('data-status', 'failed');
-        }
-        const rendered = await page.evaluate(() => window.__lanFileCards);
-        await expect.poll(() => events['files-confirm'].length, { timeout: 60_000 }).toBe(30);
-        samples.files = {
-          started: () => events['files-confirm'],
-          rendered,
-          measurement: 'lan-files-confirm-to-visible-card',
-          thresholdMs: 300
         };
       }
 

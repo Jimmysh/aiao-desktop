@@ -688,7 +688,7 @@ export const a11y = {
         ['Enter', 'Recents'],
         ['Space', 'Recents'],
         ['ArrowDown', 'Recents'],
-        ['ArrowUp', 'Go to Folder…']
+        ['ArrowUp', 'Connect to Server…']
       ]) {
         await focusGo();
         await press(key);
@@ -720,9 +720,9 @@ export const a11y = {
         'Documents',
         'Desktop',
         'Documents',
-        'Go to Folder…',
+        'Connect to Server…',
         'Recents',
-        'Go to Folder…',
+        'Connect to Server…',
         'Recents'
       ]);
       const typed = [];

@@ -2,7 +2,7 @@ import { Injectable, computed, signal } from '@angular/core';
 
 export type GatewayFrame = Record<string, unknown> & { kind: string };
 export type GatewayLoss = 'rejected' | 'unreachable' | 'disconnected' | 'failed';
-type Channel = 'coding' | 'terminal' | 'files' | 'folders' | 'screen' | 'desktop';
+type Channel = 'coding' | 'terminal' | 'folders' | 'screen' | 'desktop';
 export interface GatewayApp {
   readonly id: string;
   readonly name: string;
@@ -21,10 +21,9 @@ export interface GatewayConnection {
   headers(): Record<string, string> | undefined;
 }
 
-/** 帧按前缀分派：`shell_` 给终端，`files_` 给远程文件（ADESK-US-219），`folders_` 给远程文件夹（ADESK-US-223），`screen_` 给远程窗口（ADESK-US-220），其余给编码会话。 */
+/** 帧按前缀分派：`shell_` 给终端，`folders_` 给远程文件夹（ADESK-US-223），`screen_` 给远程窗口（ADESK-US-220），其余给编码会话。 */
 export function channelOf(kind: string): Channel {
   if (kind.startsWith('shell_')) return 'terminal';
-  if (kind.startsWith('files_')) return 'files';
   if (kind.startsWith('folders_')) return 'folders';
   if (kind.startsWith('screen_')) return 'screen';
   return 'coding';

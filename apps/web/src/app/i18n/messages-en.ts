@@ -10,7 +10,6 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'shell.update.restart': 'Restart',
   'apps.coding.name': 'cladue',
   'apps.localChat.name': 'Local Chat',
-  'apps.remoteFiles.name': 'Remote Files',
   'apps.remoteWindow.name': 'Remote Window',
   'apps.remoteWechat.name': 'Remote WeChat',
   'apps.about.done': 'Done',

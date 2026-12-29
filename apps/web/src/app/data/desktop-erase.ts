@@ -101,12 +101,24 @@ export async function forceDesktopErase(host: DesktopEraseHost): Promise<void> {
   await eraseDesktopData(host, null);
 }
 
-/** 各种桌面条目的名字，第一个分组是代际（默认库没有）。 */
+/**
+ * 各种桌面条目的名字，第一个分组是代际（默认库没有）。
+ * 桌面库旁边还有单独的库：远程编码的回显、每台远程电脑的缓存（库和文件内容），以及已移除的「远程文件」应用的索引。
+ */
+const LIBRARY = String.raw`aiao-desktop(?:-([a-f0-9]{12}))?(?:-(?:overlay-v1|remote-files-v1|remote-[a-f0-9]{8}))?(?:@\d+_\d+)?\.sqlite`;
 const DESKTOP_FILES = [
-  /^aiao-desktop(?:-([a-f0-9]{12}))?(?:@\d+_\d+)?\.sqlite(?:-journal|-wal|-shm)?$/,
-  /^aiao-desktop-files(?:-([a-f0-9]{12}))?$/
+  new RegExp(`^${LIBRARY}(?:-journal|-wal|-shm)?$`),
+  /^aiao-desktop-files(?:-([a-f0-9]{12}))?$/,
+  /^aiao-desktop(?:-([a-f0-9]{12}))?-remote-[a-f0-9]{8}-content$/
 ];
-const DESKTOP_DATABASES = [/^aiao-desktop(?:-([a-f0-9]{12}))?(?:@\d+_\d+)?\.sqlite\.db$/];
+const DESKTOP_DATABASES = [new RegExp(`^${LIBRARY}\\.db$`)];
+
+/** 删掉已移除的「远程文件」应用（US-219）留下的索引库；别的标签页还开着旧版时删不掉，下次启动再试。 */
+export async function removeRetiredLibraries(host: DesktopEraseHost): Promise<void> {
+  const retired = (name: string) => /^aiao-desktop(?:-[a-f0-9]{12})?-remote-files-v1[@.]/.test(name);
+  for (const name of (await host.listFiles()).filter(retired)) await host.removeFile(name);
+  for (const name of (await host.listDatabases()).filter(retired)) await host.removeDatabase(name);
+}
 
 /**
  * `kept` 是抹除后要用的新代际，`null` 表示一个不留。意图删掉了却没写盘时，重开会把做完的抹除再做一遍，

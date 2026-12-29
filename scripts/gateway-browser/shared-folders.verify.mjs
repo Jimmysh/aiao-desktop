@@ -4,17 +4,21 @@ import { createHash, randomBytes } from 'node:crypto';
 import { on, once } from 'node:events';
 import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { cpus, release, tmpdir, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expect } from 'playwright/test';
 import WebSocket from 'ws';
 import { startLoopback } from '../../apps/gateway/src/core/loopback.mjs';
 import { inspectFolder } from '../../apps/gateway/src/core/shared-folders.mjs';
 import { createShared } from '../../apps/gateway/src/core/shared.mjs';
+import { p95 } from './lan-support.mjs';
+import { desktopFixture } from './remote-folders-support.mjs';
 
 /**
  * 共享文件夹的实测（ADESK-US-223）：1 GiB 传输与内存、强行结束网关、十万文件的目录树、变化通知的延迟。
- * 网关在单独的进程里跑，内存和处理器时间只算它自己的。要约 3 GB 空闲磁盘，不进 CI：
- *   node scripts/gateway-browser/shared-folders.verify.mjs [transfer|browse]   不写就两项都跑，约 50 秒
+ * 网关在单独的进程里跑，内存和处理器时间只算它自己的。`finder` 在正式构建的 Finder 里看同一棵目录树，要先构建 web。
+ * 要约 3 GB 空闲磁盘，不进 CI：
+ *   node scripts/gateway-browser/shared-folders.verify.mjs [transfer|browse|finder]   不写就都跑，约 1 分半
  */
 const origin = 'http://127.0.0.1:4411';
 const MiB = 1024 * 1024;
@@ -224,16 +228,100 @@ async function browse(root) {
   };
 }
 
+/** 从远程写完到 Finder 显示（AC#12），以及大文件夹里只取变化的条目（AC#11、AC#15）。 */
+async function finder(root) {
+  await tree(root);
+  const cleanup = [];
+  try {
+    const folders = createShared();
+    folders.set([{ ...(await inspectFolder(root)), writable: true }]);
+    const { page, finder, item, openShare, errors } = await desktopFixture(
+      { after: task => cleanup.unshift(task) },
+      { folders }
+    );
+    const rows = [];
+    let contents = 0;
+    page.on('request', request => {
+      if (request.url().endsWith('/by-ids')) rows.push(request.postDataJSON().ids.length);
+      if (request.url().includes('/files/v1/content')) contents++;
+    });
+    await openShare(basename(root));
+    const status = finder.locator('[data-status]');
+    const open = async (name, count) => {
+      const started = performance.now();
+      await item(name).dblclick();
+      await expect(status).toContainText(`${count} items`, { timeout: 30_000 });
+      return Math.round(performance.now() - started);
+    };
+    const home = () => finder.locator('[data-path] [data-i="1"]').click();
+    const opened = { 'node_modules（1,000 条）': await open('node_modules', 1000) };
+    await item('pkg-0').dblclick();
+    opened['经链接进入包（95 条）'] = await open('lib', 95);
+    /* 不再看着的文件夹：离开后在远程改，回来时内容仍正确。 */
+    await home();
+    await expect(item('src')).toBeVisible();
+    await writeFile(join(root, 'node_modules/pkg-0/lib/0.js'), 'x'.repeat(4321));
+    opened['src（5,000 条）'] = await open('src', 5000);
+
+    await finder.locator('[data-view="list"]').click();
+    rows.length = 0;
+    await writeFile(join(root, 'src/0.ts'), 'changed');
+    await writeFile(join(root, 'src/00-new.ts'), '');
+    await rm(join(root, 'src/1.ts'));
+    await expect(item('00-new.ts')).toBeVisible();
+    await expect(item('1.ts')).toHaveCount(0);
+    await expect(item('0.ts')).toContainText('7 bytes');
+    const refetched = rows.reduce((sum, count) => sum + count, 0);
+
+    const samples = [];
+    for (let index = 0; index < 30; index++) {
+      const size = 100 + index;
+      const shown = item('0.ts').evaluate(
+        (row, text) =>
+          new Promise(resolve => {
+            const check = () => row.textContent.includes(text) && resolve(Date.now());
+            new MutationObserver(check).observe(row, { subtree: true, childList: true, characterData: true });
+          }),
+        `${size} bytes`
+      );
+      await writeFile(join(root, 'src/0.ts'), 'x'.repeat(size));
+      const written = Date.now();
+      samples.push((await shown) - written);
+    }
+    await home();
+    await item('node_modules').dblclick();
+    await item('pkg-0').dblclick();
+    await item('lib').dblclick();
+    await finder.locator('[data-view="list"]').click();
+    await expect(item('0.js')).toContainText('4 KB');
+    assert.equal(contents, 0);
+    assert.deepEqual(errors, []);
+    const sorted = samples.toSorted((a, b) => a - b);
+    return {
+      browser: page.context().browser().version(),
+      openedMs: opened,
+      changedEntries: 3,
+      refetchedEntries: refetched,
+      contentRequests: contents,
+      changeToDisplayMs: { p50: sorted[14], p95: p95(samples), max: sorted[29], samples }
+    };
+  } finally {
+    for (const task of cleanup) await task();
+  }
+}
+
 async function main(only) {
   const temporary = await realpath(await mkdtemp(join(tmpdir(), 'aiao-shared-verify-')));
   try {
-    const [transferRoot, browseRoot] = [join(temporary, 'transfer'), join(temporary, 'browse')];
-    await mkdir(transferRoot);
-    await mkdir(browseRoot);
     const machine = `${cpus()[0].model}，${Math.round(totalmem() / GiB)} GB，${process.platform} ${release()}`;
     const result = { date: new Date().toISOString(), machine, node: process.version };
-    if (only !== 'browse') result.transfer = await transfer(transferRoot);
-    if (only !== 'transfer') result.browse = await browse(browseRoot);
+    for (const [name, run] of Object.entries({ transfer, browse, finder })) {
+      if (only && only !== name) continue;
+      const root = join(temporary, name);
+      await mkdir(root);
+      result[name] = await run(root);
+      await rm(root, { recursive: true });
+    }
     console.log(JSON.stringify(result, null, 2));
   } finally {
     await rm(temporary, { recursive: true, force: true });

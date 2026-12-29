@@ -1,136 +1,19 @@
 import AxeBuilder from '@axe-core/playwright';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, truncate, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { cp, mkdir, readFile, readdir, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { startLoopback } from '../../apps/gateway/src/core/loopback.mjs';
+import { expect } from 'playwright/test';
 import { inspectFolder } from '../../apps/gateway/src/core/shared-folders.mjs';
 import { createShared } from '../../apps/gateway/src/core/shared.mjs';
-
-const COMPUTER = 'Office Mac';
+import { COMPUTER, desktopFixture } from './remote-folders-support.mjs';
 
 const present = path =>
   readFile(path).then(
     () => true,
     () => false
   );
-
-/** 两个共享文件夹：Site 可读写，Archive 只读。 */
-async function sharedFolders(t) {
-  const root = await mkdtemp(join(tmpdir(), 'aiao-remote-folders-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const site = join(root, 'Site');
-  const archive = join(root, 'Archive');
-  await mkdir(join(site, 'src', 'deep'), { recursive: true });
-  await mkdir(archive);
-  await writeFile(join(site, 'notes.txt'), 'first line');
-  await writeFile(join(site, '.env'), 'TOKEN=1');
-  await writeFile(join(site, 'credentials.json'), '{}');
-  await writeFile(join(site, 'src', 'main.ts'), 'export const answer = 42;\n');
-  await writeFile(join(site, 'src', 'deep', 'leaf.txt'), 'leaf');
-  await writeFile(join(archive, 'old.txt'), 'old');
-  const folders = createShared();
-  folders.set([
-    { ...(await inspectFolder(site)), writable: true },
-    { ...(await inspectFolder(archive)), writable: false }
-  ]);
-  return { site, archive, folders };
-}
-
-/** 正式桌面构建 + 回环网关；登记好电脑，停在 Finder 的「网络」。`cut()` 之后桌面连不上网关，`mend()` 恢复。 */
-async function desktopFixture(t) {
-  const shared = await sharedFolders(t);
-  const desktop = await startDesktopServer();
-  t.after(() => desktop.close());
-  const gateway = await startLoopback(desktop.origin, { cwd: '.', env: {}, folders: shared.folders });
-  t.after(() => gateway.close());
-  const browser = await chromium.launch({ args: ['--disable-gpu'] });
-  t.after(() => browser.close());
-  const context = await browser.newContext({
-    locale: 'en-US',
-    serviceWorkers: 'block',
-    viewport: { width: 1320, height: 900 }
-  });
-  const page = await context.newPage();
-  page.setDefaultTimeout(10_000);
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => {
-    if (message.type() === 'error' && message.text().startsWith('ERROR')) errors.push(message.text());
-  });
-  let reachable = true;
-  const sockets = [];
-  await page.routeWebSocket(`${gateway.url.replace(/^http/u, 'ws')}/chat`, socket => {
-    if (!reachable) return void socket.close({ code: 1001 });
-    sockets.push({ socket, server: socket.connectToServer() });
-  });
-  await page.route('**/*', route => {
-    const { origin } = new URL(route.request().url());
-    const allowed = origin === desktop.origin || (origin === gateway.url && reachable);
-    return allowed ? route.continue() : route.abort();
-  });
-  const helpers = createHelpers(page);
-  await page.goto(`${desktop.origin}/?boot=0`);
-  const finder = helpers.win('finder');
-  await finder.waitFor({ timeout: 30_000 });
-
-  await finder.locator('[data-place="Network"]').click();
-  await expect(finder.locator('[data-remote-status]')).toHaveText(
-    'No computers yet. Add one that runs Mica to open its shared folders.'
-  );
-  const settings = helpers.win('settings');
-  const pane = settings.getByRole('region', { name: 'Remote targets' });
-  await finder.getByRole('button', { name: 'Add Computer…' }).click();
-  await pane.getByRole('button', { name: 'Add target', exact: true }).click();
-  await pane.getByLabel('Target name').fill(COMPUTER);
-  await pane.getByLabel('Operating system').fill('macOS');
-  await pane.getByLabel('Gateway address').fill(gateway.url);
-  await pane.getByRole('checkbox', { name: 'Files', exact: true }).check();
-  await pane.getByLabel('I authorize this target and the selected capabilities').check();
-  await pane.getByRole('button', { name: 'Register target' }).click();
-  await expect(pane.locator('[data-target-id]')).toContainText(COMPUTER);
-  await settings.locator('.tl .c').click();
-
-  const item = name => finder.locator(`[role="option"][data-name=${JSON.stringify(name)}]`);
-  return {
-    ...shared,
-    page,
-    helpers,
-    finder,
-    gateway,
-    errors,
-    item,
-    bar: finder.locator('[data-remote-status]'),
-    names: () => finder.locator('.fitem .nm').allInnerTexts(),
-    toast: page.locator('#toast, .toast'),
-    menu: name => page.getByRole('menuitem', { name, exact: true }),
-    async pair() {
-      await finder.locator('[data-remote-code]').fill(gateway.issue());
-      await finder.locator('[data-remote-connect]').click();
-    },
-    async openShare(name) {
-      await item(COMPUTER).dblclick();
-      await this.pair();
-      await expect(this.bar).toHaveText(`Connected to ${COMPUTER}`);
-      await item(name).dblclick();
-      await expect(finder.locator(`[data-place="Volumes/${name}"]`)).toHaveAttribute('aria-current', 'true');
-    },
-    cut() {
-      reachable = false;
-      for (const { socket, server } of sockets.splice(0)) {
-        server.close();
-        socket.close({ code: 1001, reason: 'cut by test' });
-      }
-    },
-    mend() {
-      reachable = true;
-    }
-  };
-}
 
 test('在「网络」里连上电脑，打开共享文件夹，浏览、编辑、整理和删除都作用在那台电脑上', async t => {
   const fixture = await desktopFixture(t);
@@ -362,6 +245,10 @@ test('列表自动更新时选中和滚动不变；读不到的文件说明原�
     )
   );
   await cp(new URL('../../apps/web/public/icons/apple-touch-icon.png', import.meta.url), join(site, 'logo.png'));
+  const sheet = await page.context().newPage();
+  await sheet.setContent('<p>Remote PDF</p>');
+  await writeFile(join(site, 'guide.pdf'), await sheet.pdf());
+  await sheet.close();
   await writeFile(join(site, 'huge.txt'), '');
   await truncate(join(site, 'huge.txt'), 65 * 1024 * 1024);
   await fixture.openShare('Site');
@@ -372,6 +259,10 @@ test('列表自动更新时选中和滚动不变；读不到的文件说明原�
   await item('logo.png').press(' ');
   await expect(page.locator('app-quick-look img')).toHaveJSProperty('naturalWidth', 180);
   await page.keyboard.press('Escape');
+  await item('guide.pdf').dblclick();
+  await expect(preview).toContainText('Page 1 of 1');
+  await expect(preview.locator('[data-pv-canvas]')).toBeVisible();
+  await preview.locator('.tl .c').click();
   await item('credentials.json').dblclick();
   await expect(toast).toContainText('This item is locked');
   await item('huge.txt').dblclick();
@@ -394,6 +285,24 @@ test('列表自动更新时选中和滚动不变；读不到的文件说明原�
   await expect(finder.locator('[data-status]')).toContainText('302 items');
   await expect(chosen).toHaveAttribute('aria-selected', 'true');
   assert.equal(await list.evaluate(node => node.scrollTop), before);
+
+  /* 排序、后退和前进，以及空文件夹。 */
+  await list.evaluate(node => node.scrollTo(0, 0));
+  /* 文件夹排在前面，最大的文件跟在后面。 */
+  const largest = finder.locator('[role="option"]').nth(1);
+  const bySize = finder.getByRole('button', { name: 'Sort by Size' });
+  await bySize.click();
+  await expect(bySize).toHaveAttribute('aria-sort', 'descending');
+  await expect(largest).toHaveAttribute('data-name', 'main.ts');
+  await mkdir(join(site, 'empty'));
+  const back = finder.getByRole('button', { name: 'Back', exact: true });
+  await back.click();
+  await item('empty').dblclick();
+  await expect(finder.locator('[data-body]')).toContainText('Empty folder');
+  await back.click();
+  await expect(item('src')).toBeVisible();
+  await finder.getByRole('button', { name: 'Forward', exact: true }).click();
+  await expect(finder.locator('[data-title]')).toHaveText('empty');
   assert.deepEqual(errors, []);
 });
 
@@ -412,6 +321,21 @@ test('大文件显示进度并能取消；远程没有响应时本地操作照�
   await expect(transfer).toHaveCount(0);
   await expect.poll(async () => (await readdir(site)).sort()).toEqual(['.env', 'credentials.json', 'notes.txt', 'src']);
 
+  /* 传到一半配对被撤销：说明原因、不留半个文件；重新连上后点重试，内容完整。 */
+  const part = join(site, '..', 'part.bin');
+  await writeFile(part, randomBytes(200 * 1024 * 1024));
+  await finder.locator('input[type="file"]').setInputFiles(part);
+  await expect.poll(() => transfer.getByRole('progressbar').evaluate(node => node.value)).toBeGreaterThan(0);
+  gateway.revoke();
+  await expect(transfer.getByRole('alert')).toBeVisible();
+  await expect.poll(async () => (await readdir(site)).sort()).toEqual(['.env', 'credentials.json', 'notes.txt', 'src']);
+  await fixture.pair();
+  await expect(fixture.bar).toHaveText(`Connected to ${COMPUTER}`);
+  await transfer.getByRole('button', { name: 'Try Again' }).click();
+  await expect(transfer).toHaveCount(0, { timeout: 20_000 });
+  await expect(item('part.bin')).toBeVisible();
+  assert.ok((await readFile(part)).equals(await readFile(join(site, 'part.bin'))));
+
   const waiting = [];
   await page.route(`${gateway.url}/files/v1/**`, route => void waiting.push(route));
   await item('src').dblclick();
@@ -429,5 +353,282 @@ test('大文件显示进度并能取消；远程没有响应时本地操作照�
   await expect(results.filter({ hasText: /^\s*notes\.txt/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await Promise.all(waiting.map(route => route.continue().catch(() => undefined)));
+  assert.deepEqual(errors, []);
+});
+
+test('「网络」里每台电脑说明自己的情况；同名的共享文件夹各有位置；登记完回到「网络」', async t => {
+  const fixture = await desktopFixture(t, { locale: 'zh-CN' });
+  const { page, helpers, finder, site, item, bar, words, settings, addComputer, startGateway, errors } = fixture;
+  const twin = join(site, '..', 'other', 'Site');
+  await mkdir(twin, { recursive: true });
+  await writeFile(join(twin, 'twin.txt'), 'twin');
+  const folders = createShared();
+  folders.set([{ ...(await inspectFolder(twin)), writable: false }]);
+  const [studio, empty, old] = await Promise.all([
+    startGateway({ folders }),
+    startGateway({ folders: createShared() }),
+    startGateway({})
+  ]);
+  await finder.locator('[data-body]').click({ position: { x: 560, y: 380 } });
+  await helpers.launch(words.settings);
+  await settings.locator('[data-sec="remote-targets"]').click();
+  await addComputer('工作室', studio.url);
+  await addComputer('空电脑', empty.url);
+  await addComputer('旧版本', old.url);
+  await addComputer('只有终端', 'http://127.0.0.1:9', words.terminal);
+  await addComputer('关机了', 'http://127.0.0.1:10');
+  await settings.locator('.tl .c').click();
+  await expect(finder.locator('[data-place="Network"]')).toHaveAttribute('aria-current', 'true');
+  await expect(bar).toHaveText('打开一台电脑，查看它共享的文件夹。');
+  await expect(finder.locator('.fitem')).toHaveCount(6);
+
+  const look = async (name, gateway) => {
+    await finder.locator('[data-place="Network"]').click();
+    await item(name).dblclick();
+    if (gateway) await fixture.pair(gateway);
+  };
+  await look('只有终端');
+  await expect(bar).toHaveText('登记 只有终端 时没有允许访问文件，可以在设置里打开。');
+  await expect(finder.getByRole('button', { name: '打开设置…' })).toBeVisible();
+  await look('旧版本', old);
+  await expect(bar).toHaveText('旧版本 上的 Mica 还不能共享文件夹，请更新后再试。');
+  await look('空电脑', empty);
+  await expect(finder.locator('[data-body]')).toContainText('空电脑 没有共享文件夹。');
+  await look('关机了', studio);
+  await expect(finder.getByRole('status')).toContainText(['无法连接网关。']);
+
+  await look(COMPUTER, fixture.gateway);
+  await item('Site').dblclick();
+  await expect(item('notes.txt')).toBeVisible();
+  await look('工作室', studio);
+  await item('Site').dblclick();
+  await expect(item('twin.txt')).toBeVisible();
+  await expect(bar).toHaveText('已连接到 工作室 · 只读');
+  await expect(finder.locator('[data-place="Volumes/Site 2"]')).toHaveAttribute('aria-current', 'true');
+  await expect(finder.locator('[data-place="Volumes/Site"]')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(finder.locator('[data-place="Network"]')).toHaveAttribute('aria-current', 'true');
+  assert.deepEqual(errors, []);
+});
+
+test('编辑期间远程也改了：保存时不覆盖，只用键盘就能另存副本、放弃或替换', async t => {
+  const fixture = await desktopFixture(t);
+  const { page, helpers, site, item, errors } = fixture;
+  const { keyboard } = page;
+  await fixture.openShare('Site');
+  await item('notes.txt').dblclick();
+  const editor = helpers.win('textedit');
+  const text = editor.getByRole('textbox').first();
+  const status = editor.getByRole('status').first();
+  const dialog = editor.getByRole('alertdialog');
+  const remote = () => readFile(join(site, 'notes.txt'), 'utf8');
+  /** 先在窗口里留下没保存的更改，再让远程变，然后保存。 */
+  const collide = async (mine, theirs) => {
+    await text.press('ControlOrMeta+a');
+    await keyboard.type(mine);
+    await writeFile(join(site, 'notes.txt'), theirs);
+    await keyboard.press('ControlOrMeta+s');
+    await expect(dialog).toContainText('Which version do you want to keep?');
+    assert.equal(await remote(), theirs);
+  };
+  const choose = async name => {
+    const button = dialog.getByRole('button', { name, exact: true });
+    for (let step = 0; step < 4 && !(await button.evaluate(node => node === document.activeElement)); step++)
+      await keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await keyboard.press('Enter');
+  };
+  await expect(text).toHaveText('first line');
+
+  await collide('mine 1', 'theirs 1');
+  await keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(text).toHaveText('mine 1');
+  assert.equal(await remote(), 'theirs 1');
+  await keyboard.press('ControlOrMeta+s');
+  await choose('Discard Mine');
+  await expect(text).toHaveText('theirs 1');
+  assert.equal(await remote(), 'theirs 1');
+
+  await collide('mine 2', 'theirs 2');
+  await choose('Replace with Mine');
+  await expect(status).toHaveText('Saved');
+  assert.equal(await remote(), 'mine 2');
+
+  await collide('mine 3', 'theirs 3');
+  await choose('Save Mine as a Copy…');
+  await page.locator('[data-file-panel] [data-fp-name]').fill('mine.txt');
+  await keyboard.press('Enter');
+  await expect(status).toHaveText('Saved');
+  assert.equal(await remote(), 'theirs 3');
+  assert.equal(await readFile(join(site, 'mine.txt'), 'utf8'), 'mine 3');
+  assert.deepEqual(errors, []);
+});
+
+test('拖放、改名、同名处理和拒绝删除：同一共享里移动，跨磁盘复制，不覆盖已有的文件', async t => {
+  const fixture = await desktopFixture(t);
+  const { page, finder, site, item, toast, menu, errors } = fixture;
+  await fixture.openShare('Site');
+  await item('notes.txt').dragTo(item('src'));
+  await expect(item('notes.txt')).toHaveCount(0);
+  assert.equal(await readFile(join(site, 'src', 'notes.txt'), 'utf8'), 'first line');
+
+  await item('src').dragTo(finder.locator('[data-place="Documents"]'));
+  await finder.locator('[data-place="Documents"]').click();
+  await expect(item('src')).toBeVisible();
+  await expect(item('src 2')).toHaveCount(0);
+  assert.equal(await present(join(site, 'src', 'main.ts')), true);
+  await finder.locator('[data-place="Volumes/Site"]').click();
+
+  await item('src').dblclick();
+  await writeFile(join(site, 'src', 'taken.txt'), 'taken');
+  await expect(item('taken.txt')).toBeVisible();
+  const rename = async (from, to) => {
+    await item(from).click({ button: 'right' });
+    await menu('Rename').click();
+    await page.locator('[data-rename-input]').fill(to);
+    await page.keyboard.press('Enter');
+  };
+  await rename('notes.txt', 'renamed.txt');
+  await expect(item('renamed.txt')).toBeVisible();
+  await rename('renamed.txt', 'taken.txt');
+  await expect(page.getByRole('alertdialog')).toContainText(/already/);
+  /* 第一次关掉提示、回到改名，第二次放弃改名。 */
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-rename-input]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-rename-input]')).toHaveCount(0);
+  await expect(toast).toHaveText('');
+  assert.equal(await readFile(join(site, 'src', 'taken.txt'), 'utf8'), 'taken');
+  assert.equal(await readFile(join(site, 'src', 'renamed.txt'), 'utf8'), 'first line');
+
+  /* 里面有已锁定的文件时，整个文件夹都不删。 */
+  await finder.locator('[data-place="Volumes/Site"]').click();
+  await mkdir(join(site, 'config'));
+  await writeFile(join(site, 'config', '.env'), 'TOKEN=1');
+  await writeFile(join(site, 'config', 'plain.txt'), 'plain');
+  await item('config').click({ button: 'right' });
+  await menu('Delete…').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(toast).toContainText('locked');
+  await expect(item('config')).toBeVisible();
+  assert.deepEqual((await readdir(join(site, 'config'))).sort(), ['.env', 'plain.txt']);
+
+  /* 正看着的时候，那台电脑改成只读、撤销配对、移除共享：桌面跟着变，并说明原因。 */
+  const { folders, gateway, bar } = fixture;
+  const share = await inspectFolder(site);
+  folders.set([{ ...share, writable: false }]);
+  await expect(bar).toHaveText(`Connected to ${COMPUTER} · Read-only`);
+  gateway.revoke();
+  await expect(bar).toContainText('Enter the pairing code shown in Mica.');
+  await expect(item('config')).toBeVisible();
+  folders.set([]);
+  await fixture.pair();
+  await expect(finder.locator('[data-body]')).toContainText('no longer on the remote computer');
+  assert.deepEqual(errors, []);
+});
+
+test('断线后看过的照常能看，没看过的说明要连接；断线时补齐远程的变化，两个标签页只上传一次', async t => {
+  const fixture = await desktopFixture(t);
+  const { page, helpers, finder, gateway, site, item, bar, errors } = fixture;
+  const tokens = [];
+  page.context().on('response', async response => {
+    if (response.url() === `${gateway.url}/pair` && response.ok()) tokens.push((await response.json()).token);
+  });
+  const same = join(site, 'src', 'same.txt');
+  await writeFile(same, 'aaaa');
+  const { atime, mtime } = await stat(same);
+  await fixture.openShare('Site');
+  await item('src').dblclick();
+  await expect(item('deep')).toBeVisible();
+  await finder.locator('[data-place="Volumes/Site"]').click();
+  await item('src').dblclick();
+  await item('same.txt').dblclick();
+  const editor = helpers.win('textedit');
+  const text = editor.getByRole('textbox').first();
+  await expect(text).toHaveText('aaaa');
+  await editor.locator('.tl .c').click();
+  await finder.locator('[data-place="Volumes/Site"]').click();
+  await item('notes.txt').dblclick();
+  await expect(text).toHaveText('first line');
+
+  fixture.cut();
+  await expect(bar).toContainText('Trying again… Showing files as of');
+  await text.press('ControlOrMeta+a');
+  await page.keyboard.type('written offline');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(editor.getByRole('status').first()).toHaveText('Waiting to upload');
+  await editor.locator('.tl .c').click();
+  await item('src').dblclick();
+  await expect(item('deep')).toBeVisible();
+  await item('deep').click();
+  await page.keyboard.press('ControlOrMeta+Backspace');
+  await expect(fixture.toast).toContainText('Not connected');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await item('deep').dblclick();
+  await expect(finder.locator('[data-body]')).toContainText('Not connected to the remote computer.');
+
+  /* 断线期间远程新增、修改、改名、删除，还有保留旧时间的覆盖和换成同名的另一个文件夹。 */
+  await writeFile(join(site, 'src', 'added.txt'), 'added');
+  await rm(join(site, 'src', 'main.ts'));
+  await writeFile(same, 'bbbb');
+  await utimes(same, atime, mtime);
+  await rm(join(site, 'src', 'deep'), { recursive: true });
+  await mkdir(join(site, 'src', 'swap'));
+  await writeFile(join(site, 'src', 'swap', 'second.txt'), 'second');
+  await rename(join(site, 'src', 'swap'), join(site, 'src', 'deep'));
+
+  const uploads = [];
+  page.context().on('request', request => {
+    if (request.method() === 'PUT' && request.url().startsWith(gateway.url)) uploads.push(request.url());
+  });
+  await page.reload();
+  await helpers.restored();
+  const other = await fixture.openPage();
+  await expect(other.finder.locator('[data-place="Volumes/Site"]')).toBeVisible();
+  fixture.mend();
+  await finder.locator('[data-place="Volumes/Site"]').click();
+  await expect(bar).toContainText('1 waiting to upload');
+  await fixture.pair();
+  await expect(bar).toHaveText(`Connected to ${COMPUTER}`);
+  await expect.poll(() => readFile(join(site, 'notes.txt'), 'utf8')).toBe('written offline');
+  await other.finder.locator('[data-place="Volumes/Site"]').click();
+  await other.pair();
+  await expect(other.bar).toHaveText(`Connected to ${COMPUTER}`);
+  assert.equal(uploads.length, 1);
+  await other.item('src').dblclick();
+  await expect(other.item('added.txt')).toBeVisible();
+  assert.deepEqual(await other.names(), ['deep', 'added.txt', 'same.txt']);
+  await other.item('same.txt').dblclick();
+  await expect(other.helpers.win('textedit').getByRole('textbox').first()).toHaveText('bbbb');
+  await other.helpers.win('textedit').locator('.tl .c').click();
+  await other.item('deep').dblclick();
+  await expect(other.item('second.txt')).toBeVisible();
+
+  /* 远程的内容只在单独的缓存里，桌面的库（备份的来源）里没有；配对凭据哪里都不存。推出后缓存清空。 */
+  const holds = text =>
+    other.page.evaluate(async wanted => {
+      const found = { cache: false, desktop: false, storage: JSON.stringify({ ...localStorage }).includes(wanted) };
+      for await (const [name, handle] of await navigator.storage.getDirectory())
+        if (/\.sqlite(-wal|-journal)?$/.test(name))
+          found[name.includes('-remote-') ? 'cache' : 'desktop'] ||= new TextDecoder('latin1')
+            .decode(await (await handle.getFile()).arrayBuffer())
+            .includes(wanted);
+      return found;
+    }, text);
+  const kept = () =>
+    other.page.evaluate(async () => {
+      let count = 0;
+      for await (const [name, handle] of await navigator.storage.getDirectory())
+        if (name.endsWith('-content')) count += (await Array.fromAsync(handle.keys())).length;
+      return count;
+    });
+  assert.deepEqual(await holds('credentials.json'), { cache: true, desktop: false, storage: false });
+  assert.equal(tokens.length, 3);
+  for (const token of tokens) assert.deepEqual(await holds(token), { cache: false, desktop: false, storage: false });
+  assert.ok((await kept()) > 0);
+  await other.finder.locator('[data-remote-eject]').click();
+  await expect(other.finder.locator('[data-place="Volumes/Site"]')).toHaveCount(0);
+  await expect.poll(kept).toBe(0);
   assert.deepEqual(errors, []);
 });

@@ -2,7 +2,6 @@ import { channel as diagnosticChannel } from 'node:diagnostics_channel';
 import { addAbortListener } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { codingModelSettings } from './coding-models.mjs';
-import { filesChannel } from './files-channel.mjs';
 import { overlayChannel } from './overlay-channel.mjs';
 import { SCREEN_PATH } from './screen-socket.mjs';
 import { shellChannel } from './shell-channel.mjs';
@@ -38,7 +37,6 @@ function codingCapabilities(config) {
 function connect(socket, source, authorize, config, writer, terminal) {
   let lease;
   let shell;
-  let files;
   let folders;
   let screen;
   let listener;
@@ -169,7 +167,6 @@ function connect(socket, source, authorize, config, writer, terminal) {
     channel = !config.codingDisabled && context ? createChannel(context) : undefined;
     if (config.projects) pendingModels = codingModelSettings(config, codingLifetime.signal, send);
     shell = terminal.connect(send, lease);
-    files = config.files && filesChannel(config.files, send);
     folders = config.folders?.watch(send);
     screen = config.screen?.commands(send, lease, source);
     clearTimeout(timeout);
@@ -181,7 +178,6 @@ function connect(socket, source, authorize, config, writer, terminal) {
         ...(config.projects && { projectSelection: true }),
         ...(config.historyRetained && { historyRetained: true }),
         ...(config.shellRuntime && { isolatedShell: true }),
-        ...(config.files && { files: true }),
         ...(config.folders && { folders: true }),
         ...(config.screen && { screen: true }),
         ...(config.codingDisabled && { codingDisabled: true }),
@@ -206,11 +202,6 @@ function connect(socket, source, authorize, config, writer, terminal) {
     }
     if (lease) {
       if (shell.command(frame)) return;
-      if (frame.kind.startsWith('files_')) {
-        if (!files) send({ kind: 'files_error', requestId: frame.requestId ?? null, error: 'disabled' });
-        else files.command(frame);
-        return;
-      }
       if (frame.kind.startsWith('folders_')) {
         if (folders) folders.command(frame);
         else send({ kind: 'folders_error', error: 'disabled' });
@@ -258,7 +249,6 @@ function connect(socket, source, authorize, config, writer, terminal) {
     socket.once('close', async code => {
       clearTimeout(timeout);
       listener?.[Symbol.dispose]();
-      files?.close();
       folders?.close();
       screen?.close();
       if (host) return resolve();

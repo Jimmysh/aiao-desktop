@@ -385,6 +385,8 @@ export class FinderApp implements FinderCommands {
   protected readonly readOnly = computed(() => isRemotePath(this.path()) && this.fs.isLocked(this.path()));
   /** 状态栏文字。不做成实时区域：剩余空间在窗口打开后才算出来，一更新就会盖掉读屏正在念的窗口标题或条目。 */
   protected readonly statusText = computed(() => {
+    /* 还没读到时不能说「0 个项目」。 */
+    if (this.remotePlace() && this.volumes.status(this.path()) === 'loading') return '';
     const count = this.items().length;
     const available = this.remotePlace() ? null : this.diskAvailable();
     return (
@@ -845,6 +847,13 @@ export class FinderApp implements FinderCommands {
   protected focusContent(): void {
     this.refocus = true;
     afterNextRender(() => this.takeFocus(), { injector: this.injector });
+  }
+
+  /** 从这里去登记的电脑登记好了：回到这个窗口，打开它。 */
+  protected openComputer(name: string): void {
+    this.windows.focus(this.win.id);
+    this.nav(['Network', name]);
+    this.focusContent();
   }
 
   /** 推出确认框：Cancel / 丢弃并推出。 */

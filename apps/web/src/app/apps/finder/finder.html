@@ -252,7 +252,12 @@
       </div>
     }
     @if (remotePlace()) {
-      <app-finder-remote-bar [path]="path()" (connected)="focusContent()" (eject)="eject()" />
+      <app-finder-remote-bar
+        [path]="path()"
+        (added)="openComputer($event)"
+        (connected)="focusContent()"
+        (eject)="eject()"
+      />
     }
     <div
       class="fx-body"

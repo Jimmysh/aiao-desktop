@@ -5,12 +5,14 @@ import { useCodingI18n } from '../../../i18n/coding-catalog';
 import { useTargetCatalog } from '../../../i18n/targets-catalog';
 import { RemoteVolumes } from '../../../remote-folders/remote-volumes';
 import { CladuePairing } from '../../../services/cladue-pairing';
+import { DesktopWindow } from '../../../services/desktop-window';
 import {
   isLoopbackGatewayOrigin,
   type RemoteTarget,
   RemoteTargets,
   TARGET_CAPABILITIES
 } from '../../../services/remote-targets';
+import { WindowManager } from '../../../services/window-manager';
 import { Icon } from '../../../shared/icon';
 import { CODING_SESSION } from '../../coding/coding-session';
 
@@ -23,6 +25,8 @@ import { CODING_SESSION } from '../../coding/coding-session';
 })
 export class RemoteTargetPane {
   private readonly injector = inject(Injector);
+  private readonly windows = inject(WindowManager);
+  private readonly win = inject(DesktopWindow);
   private readonly targetName = viewChild<ElementRef<HTMLInputElement>>('targetName');
   private readonly pairCode = viewChild<ElementRef<HTMLInputElement>>('pairCode');
   private readonly cancelDelete = viewChild<ElementRef<HTMLButtonElement>>('cancelDelete');
@@ -136,6 +140,12 @@ export class RemoteTargetPane {
   }
 
   private focusAfterRender(ref: () => ElementRef<HTMLElement> | undefined): void {
-    afterNextRender(() => ref()?.nativeElement.focus(), { injector: this.injector });
+    afterNextRender(
+      () => {
+        /* 从 Finder 来登记的，登记好就回到 Finder 了，不把焦点抢回来。 */
+        if (this.windows.focused() === this.win) ref()?.nativeElement.focus();
+      },
+      { injector: this.injector }
+    );
   }
 }

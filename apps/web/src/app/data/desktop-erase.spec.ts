@@ -6,6 +6,7 @@ import {
   beginDesktopErase,
   forceDesktopErase,
   pendingEraseGeneration,
+  removeRetiredLibraries,
   resumeDesktopErase,
   tolerantStorage
 } from './desktop-erase';
@@ -190,6 +191,53 @@ describe('forceDesktopErase：记不了意图时的兜底删除', () => {
     const io = host();
     io.removeFile.mockRejectedValueOnce(new Error('busy'));
     await expect(forceDesktopErase(io)).rejects.toThrow('busy');
+  });
+});
+
+describe('桌面库旁边单独的库', () => {
+  const remote = [
+    'aiao-desktop-remote-1f2e3d4c@0_1.sqlite',
+    'aiao-desktop-remote-1f2e3d4c-content',
+    'aiao-desktop-abcdef123456-remote-1f2e3d4c@0_1.sqlite-journal',
+    'aiao-desktop-abcdef123456-remote-1f2e3d4c-content',
+    'aiao-desktop-abcdef123456-overlay-v1@0_1.sqlite'
+  ];
+  const retired = ['aiao-desktop-remote-files-v1@0_1.sqlite', 'aiao-desktop-abcdef123456-remote-files-v1@0_1.sqlite'];
+
+  it('抹掉本地数据时，远程文件夹的缓存和远程编码的回显一起删掉', async () => {
+    const io = host();
+    [...remote, ...retired].forEach(name => io.entries.add(name));
+    io.databases.add('aiao-desktop-remote-1f2e3d4c@0_1.sqlite.db');
+    await forceDesktopErase(io);
+    expect([...io.entries]).toEqual(['aiao-desktop-other', LOCATION_RECORD_FILE, 'game', 'terminal']);
+    expect([...io.databases]).toEqual(['game']);
+  });
+
+  it('重做抹除时不动新代际里的远程缓存', async () => {
+    const saved = storage();
+    const io = host();
+    const kept = [
+      `aiao-desktop-${generation}-remote-1f2e3d4c@0_1.sqlite`,
+      `aiao-desktop-${generation}-remote-1f2e3d4c-content`
+    ];
+    [...remote, ...kept].forEach(name => io.entries.add(name));
+    beginDesktopErase(saved, generation);
+    expect(await resumeDesktopErase(saved, io)).toBe(true);
+    expect([...io.entries]).toEqual(['aiao-desktop-other', LOCATION_RECORD_FILE, 'game', 'terminal', ...kept]);
+  });
+
+  it('平时只清理已移除的「远程文件」应用留下的库', async () => {
+    const io = host();
+    const before = [...io.entries, ...remote];
+    [...remote, ...retired].forEach(name => io.entries.add(name));
+    io.databases.add('aiao-desktop-remote-files-v1@0_1.sqlite.db');
+    await removeRetiredLibraries(io);
+    expect([...io.entries]).toEqual(before);
+    expect([...io.databases]).toEqual([
+      'aiao-desktop@0_1.sqlite.db',
+      'aiao-desktop-abcdef123456@0_1.sqlite.db',
+      'game'
+    ]);
   });
 });
 

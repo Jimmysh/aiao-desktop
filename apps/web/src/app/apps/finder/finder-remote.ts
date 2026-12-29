@@ -96,6 +96,8 @@ export class FinderRemoteBar {
   private readonly gateways = inject(GatewayConnections);
   private readonly windows = inject(WindowManager);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  /** 从这里去登记时已经有的电脑；多出来的那一台就是刚登记的。 */
+  private known: ReadonlySet<string> | null = null;
   /** 在这里提交过配对码：说明失败的原因，成功后表单留到共享文件夹列出来。 */
   protected readonly tried = signal(false);
   protected readonly i18n = useI18n();
@@ -152,6 +154,8 @@ export class FinderRemoteBar {
   readonly eject = output<void>();
   /** 在这里连上了，键盘焦点还在马上要收起的表单里。 */
   readonly connected = output<void>();
+  /** 从这里去登记的电脑登记好了。 */
+  readonly added = output<string>();
 
   constructor() {
     /* 在表单从页面上拿掉之前执行。 */
@@ -159,6 +163,12 @@ export class FinderRemoteBar {
       if (this.needsCode()) return;
       untracked(() => this.tried.set(false));
       if (this.host.querySelector('form')?.contains(this.host.ownerDocument.activeElement)) this.connected.emit();
+    });
+    effect(() => {
+      const added = this.volumes.computers().find(({ target }) => this.known && !this.known.has(target.id));
+      if (!added) return;
+      this.known = null;
+      this.added.emit(added.name);
     });
   }
 
@@ -170,6 +180,7 @@ export class FinderRemoteBar {
   }
 
   protected register(): void {
+    if (!this.computer()) this.known = new Set(this.volumes.computers().map(({ target }) => target.id));
     this.windows.open('settings', { section: 'remote-targets' });
   }
 }

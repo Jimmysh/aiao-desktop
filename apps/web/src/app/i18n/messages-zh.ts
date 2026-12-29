@@ -10,7 +10,6 @@ export const DESKTOP_MESSAGES_ZH: Readonly<Record<string, string>> = {
   'shell.update.restart': '重新启动',
   'apps.coding.name': 'cladue',
   'apps.localChat.name': '本地聊天',
-  'apps.remoteFiles.name': '远程文件',
   'apps.remoteWindow.name': '远程窗口',
   'apps.remoteWechat.name': '远程微信',
   'apps.about.done': '完成',

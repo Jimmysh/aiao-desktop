@@ -123,7 +123,9 @@ tarball 生成在 `dist/apps/`。`serve` 在前台运行，接收 `SIGTERM` 或 
 
 ## 共享文件夹给自己的桌面或脚本
 
-启动前设置 `AIAO_SHARED_FOLDERS`（只读）或 `AIAO_SHARED_FOLDERS_WRITABLE`（可读写），值是绝对路径，多个用 `:` 分隔。只共享文件夹时不需要模型密钥。安装版和仓库里的本机入口都支持；Mica 图形界面还没有这个设置，网页桌面的 Finder 也还没有接上，目前只能用脚本访问。用法见[接口说明](SHARED-FOLDERS.md)。
+启动前设置 `AIAO_SHARED_FOLDERS`（只读）或 `AIAO_SHARED_FOLDERS_WRITABLE`（可读写），值是绝对路径，多个用 `:` 分隔。只共享文件夹时不需要模型密钥。安装版和仓库里的本机入口都支持；Mica 图形界面还没有这个设置。
+
+在网页桌面里使用：Finder 侧栏打开「网络」（⌘K），添加这台电脑并勾选「文件管理」，输入配对码，就能看到共享的文件夹。也可以用脚本访问，见[接口说明](SHARED-FOLDERS.md)。
 
 ## 一个网关连接多个 Git 项目
 

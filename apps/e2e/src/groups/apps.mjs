@@ -27,7 +27,6 @@ export const OPENED_APPS = [
   'terminal',
   'coding',
   'local-chat',
-  'remote-files',
   'remote-window',
   'remote-wechat',
   'activity',
