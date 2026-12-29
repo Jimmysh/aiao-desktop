@@ -32,7 +32,7 @@ import { Injector, Service, Signal, computed, effect, inject, signal, untracked 
 import { ApplicationRegistry } from './application-registry';
 
 import { mimeTypeOf } from '../disk/disk-kinds';
-import type { DiskPath } from '../disk/disk-path';
+import { isRemotePath, type DiskPath } from '../disk/disk-path';
 import { AppContextFiles, FileStamp, appFilesOver, parseVersion, versionOf } from './app-files';
 import { AppNotifications, NotificationContent, NotificationPost, NotificationSource } from './app-notifications';
 import { supportedAppCapabilities } from './browser-app-support';
@@ -210,6 +210,7 @@ export class DesktopAppContext implements DesktopHost {
   private readonly handles = new Map<string, FileGrant>();
   private bound = true;
   private openedWorkspace = false;
+  private workspaceProblem: string | undefined;
   private menusRegistered = false;
   private lastWindow = '';
   private lastAppearance = '';
@@ -275,11 +276,16 @@ export class DesktopAppContext implements DesktopHost {
 
   /** 工作区能力：只允许当前窗口绑定的 projectId。 */
   readonly workspace: DesktopWorkspaceHost = {
-    call: request =>
+    call: (request, interaction) =>
       this.callAsync('workspace.call', request, async value => {
-        const result = await this.callWorkspace(value);
-        if (value.operation === 'open') this.openedWorkspace = true;
-        return result;
+        try {
+          const result = await this.callWorkspace(value, interaction);
+          if (value.operation === 'open') this.openedWorkspace = true;
+          return result;
+        } catch (error) {
+          if (value.operation === 'open') this.workspaceProblem = error instanceof Error ? error.message : undefined;
+          throw error;
+        }
       })
   };
 
@@ -324,6 +330,11 @@ export class DesktopAppContext implements DesktopHost {
   /** 当前实例是否真正读取了指定的工作区，而不是启动到最近项目。 */
   hasOpenedWorkspace(): boolean {
     return this.openedWorkspace;
+  }
+
+  /** 一次都没读到工作区时，最近一次读取失败的原因。 */
+  workspaceFailure(): string | undefined {
+    return this.openedWorkspace ? undefined : this.workspaceProblem;
   }
 
   /** 把当前窗口状态推给订阅者；状态没变不推。由绑定它的 effect 调用。 */
@@ -548,12 +559,12 @@ export class DesktopAppContext implements DesktopHost {
     return parseDesktopArguments('clipboard.writeText', text);
   }
 
-  private callWorkspace(request: DesktopWorkspaceRequest): Promise<OrbitValue> {
+  private callWorkspace(request: DesktopWorkspaceRequest, interaction?: DesktopInteraction): Promise<OrbitValue> {
     const projectId = this.options.win.options.projectId;
     if (!projectId || projectId !== request.projectId)
       throw new DesktopError('INVALID_ARGUMENT', '工作区请求必须使用当前窗口绑定的 projectId');
     if (!this.options.workspace) throw new DesktopError('CAPABILITY_DENIED', '桌面没有提供 Git 工作区');
-    return Promise.resolve(this.options.workspace.call(request));
+    return Promise.resolve(this.options.workspace.call(request, interaction));
   }
 
   /** 剪贴板写入需要宿主页面中的有效用户手势。 */
@@ -761,7 +772,7 @@ export class DesktopAppContexts {
       files: this.files,
       refocus: options.refocus,
       workspace: {
-        call: request => this.callWorkspace(win, request)
+        call: (request, interaction) => this.callWorkspace(win, request, interaction)
       }
     });
     const refs = [
@@ -786,9 +797,17 @@ export class DesktopAppContexts {
     return context;
   }
 
-  private async callWorkspace(win: DesktopWindow, request: DesktopWorkspaceRequest): Promise<OrbitValue> {
+  private async callWorkspace(
+    win: DesktopWindow,
+    request: DesktopWorkspaceRequest,
+    interaction?: DesktopInteraction
+  ): Promise<OrbitValue> {
     const services = this.injector.get(DesktopAppServices);
     const path = win.options.workspacePath;
+    if (path && isRemotePath(path)) {
+      const { RemoteWorkspaces } = await import('../remote-folders/remote-workspaces');
+      return services.get(RemoteWorkspaces).call(win.options, request, interaction);
+    }
     if (path)
       return services.get((await import('./desktop-folder-workspace')).DesktopFolderWorkspace).call(path, request);
     return services.get((await import('./github-workspace')).GithubWorkspace).call(request);

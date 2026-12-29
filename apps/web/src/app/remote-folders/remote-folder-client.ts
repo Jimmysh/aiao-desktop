@@ -1,4 +1,11 @@
-import { readEntry, readShares, type RemoteEntry, type RemoteShare } from './remote-folder-protocol';
+import {
+  readEntry,
+  readShares,
+  readTree,
+  type RemoteEntry,
+  type RemoteShare,
+  type RemoteTree
+} from './remote-folder-protocol';
 
 /** 在远程电脑上执行 Git 操作时才有的原因码（ADESK-US-225）。 */
 export const GIT_PROBLEMS = [
@@ -155,6 +162,11 @@ export class RemoteFolderClient {
       entries?: unknown;
     };
     return this.entries(found.entries);
+  }
+
+  /** 一次列出里面的全部文件，多于 `limit` 个时只有数目。 */
+  async tree(share: string, path: string, limit: number, signal?: AbortSignal): Promise<RemoteTree> {
+    return readTree(await this.json('POST', 'tree', { body: { share, path, limit }, signal })) ?? this.broken();
   }
 
   /** 内容留在 Blob 里，大文件由浏览器放到磁盘上，不占网页内存。`known` 仍是最新时返回 `null`。 */

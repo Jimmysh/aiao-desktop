@@ -472,9 +472,46 @@ export function sharedFiles(folders) {
     return { entries: entries.filter(Boolean), partial: false };
   }
 
+  /**
+   * 编辑器一次要载入的全部文件（ADESK-US-224）。`listed` 是 Git 给出的清单，没有时走遍整个文件夹。
+   * 链接和读不到的只数个数。多于 `limit` 个时不带清单，只说明实际有多少、多大。
+   */
+  async function inventory(shareId, path, { listed, limit, timeoutMs = 20_000, signal }) {
+    const absolute = await directoryAt(share(shareId), path);
+    const deadline = Date.now() + timeoutMs;
+    const total = { count: 0, bytes: 0, largest: null, skipped: 0, partial: false };
+    const late = () => {
+      if (signal?.aborted) throw failure('cancelled');
+      return (total.partial ||= Date.now() > deadline);
+    };
+    const names = listed ?? [];
+    if (!listed)
+      for await (const { path: name, item, locked } of walk(absolute, { tolerant: true })) {
+        if (late()) break;
+        if (item.name !== '.git' && (locked || !item.isDirectory())) names.push(name);
+      }
+    const rows = await mapLimit(names, async name => {
+      if (late()) return null;
+      const place = join(absolute, ...name.split('/'));
+      const info = await lstat(place, BIG).catch(() => null);
+      /* 暂存区里还有、磁盘上已经删掉的。 */
+      if (!info) return null;
+      const locked = name.split('/').some(lockedName) || (maybeKeyFile(name) && (await isPrivateKey(place)));
+      if (locked || !info.isFile()) return void total.skipped++;
+      const size = Number(info.size);
+      total.count++;
+      total.bytes += size;
+      if (!total.largest || size > total.largest.size) total.largest = { path: name, size };
+      return { path: name, size, version: versionOf(info) };
+    });
+    const files = total.partial || total.count > limit ? [] : rows.filter(Boolean);
+    return { ...total, files };
+  }
+
   return {
     entry,
     list,
+    inventory,
     openFile,
     writeFile,
     makeDirectory,

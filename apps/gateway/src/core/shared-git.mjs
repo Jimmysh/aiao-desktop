@@ -12,6 +12,8 @@ const DIFF_FILE_LIMIT = 16 * 1024 * 1024;
 const MESSAGE_LIMIT = 64 * 1024;
 const MAX_CHANGES = 5000;
 const MAX_FILES = 2000;
+/** 编辑器一次最多载入这么多个文件；再多就只说明一共有多少。 */
+const MAX_TREE = 10_000;
 const MAX_CONTEXT = 1_000_000;
 const READ_MS = 30_000;
 /** 切换分支等会改文件的操作，中途停下会留下一半新一半旧，所以给足时间，也不随桌面断开而停。 */
@@ -195,7 +197,7 @@ export function sharedGit({ folders, files }, { env = process.env, networkMs = N
       if (gitDir === 'elsewhere' || (gitDir && !inside(at, folder.path))) throw failure('git_elsewhere');
       if (gitDir) {
         await assertWhole(gitDir);
-        return { folder, share, root: at, gitDir, path: relative(folder.path, at).split(sep).join('/') };
+        return { folder, share, absolute, root: at, gitDir, path: relative(folder.path, at).split(sep).join('/') };
       }
       if (dirname(at) === at) return { folder, share, absolute, gitDir: null };
     }
@@ -367,7 +369,15 @@ export function sharedGit({ folders, files }, { env = process.env, networkMs = N
     const { code, stdout, stderr } = await repo.git(['diff', ...flags, ...target], { signal, limit: PATCH_LIMIT });
     /* `--no-index` 有差异时退出码是 1。 */
     if (code > 1 || (code === 1 && row.worktree !== '?')) throw failure(explain(stderr));
-    return { patch: stdout, binary: /^Binary files .* differ$/mu.test(stdout) };
+    if (!/^Binary files .* differ$/mu.test(stdout)) return { patch: stdout, binary: false };
+    /* 看不到内容，至少说明两边各有多大；没有这一边时为 `null`。 */
+    const sizeOf = async object => {
+      const size = await repo.git(['cat-file', '-s', object], { signal });
+      return size.code === 0 ? Number(size.stdout) : null;
+    };
+    const before = row.worktree === '?' ? null : await sizeOf(staged ? `HEAD:${row.from ?? file}` : `:${file}`);
+    const after = staged ? await sizeOf(`:${file}`) : (info?.size ?? null);
+    return { patch: stdout, binary: true, sizes: [before, after] };
   }
 
   async function log(repo, { limit = 50, skip = 0 }, signal) {
@@ -572,6 +582,34 @@ export function sharedGit({ folders, files }, { env = process.env, networkMs = N
     return status(await open(body));
   }
 
+  /**
+   * 编辑器要载入的文件（ADESK-US-224）：在仓库里时不含 Git 忽略的。
+   * 那台电脑上的 Git 用不了时列出全部文件，`problem` 说明原因。
+   */
+  async function tree({ share, path, limit = MAX_TREE }, signal) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_TREE) throw failure('invalid');
+    const plain = async problem => ({
+      repository: null,
+      ...(problem && { problem }),
+      ...(await files.inventory(share, path, { limit, signal }))
+    });
+    const usable = await open({ share, path }).catch(error => {
+      if (GIT_STATUS[error.code]) return error.code;
+      throw error;
+    });
+    if (typeof usable === 'string') return plain(usable === 'not_repository' ? undefined : usable);
+    /* 按真实路径算：请求里的大小写可能和磁盘上的不同，Git 会找不到。 */
+    const prefix = relative(usable.root, usable.absolute).split(sep).join('/');
+    const flags = ['-z', '--cached', '--others', '--exclude-standard'];
+    const text = await usable.read(['ls-files', ...flags, '--', ...(prefix ? [prefix] : [])], { signal });
+    /* 有冲突的文件在暂存区里有几份。 */
+    const listed = [...new Set(text.split('\0'))]
+      .filter(name => name && !name.split('/').some(part => part.startsWith(TEMPORARY)))
+      .map(name => name.slice(prefix ? prefix.length + 1 : 0));
+    const { repository: found } = await repository({ share, path });
+    return { repository: found, ...(await files.inventory(share, path, { listed, limit, signal })) };
+  }
+
   const fields = (body, ...allowed) => {
     const known = new Set(['share', 'path', ...allowed]);
     if (typeof body.path !== 'string' || !Object.keys(body).every(key => known.has(key))) throw failure('invalid');
@@ -598,6 +636,10 @@ export function sharedGit({ folders, files }, { env = process.env, networkMs = N
     };
 
   return {
+    'POST tree': async ({ body, signal }) => {
+      fields(body, 'limit');
+      return { body: await tree(body, signal) };
+    },
     'POST git/repository': async ({ body }) => {
       fields(body);
       return { body: await repository(body) };

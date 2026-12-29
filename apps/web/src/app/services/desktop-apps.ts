@@ -218,10 +218,12 @@ export interface DesktopOpenOptions {
   readonly url?: string;
   /** 工作区的稳定 projectId；Git 仓库由内置应用与 Aiao Code 共用。 */
   readonly projectId?: string;
-  /** 直接编辑的卷内目录，只交给宿主，不传入远程应用。 */
+  /** 直接编辑的目录：主目录里的，或远程文件夹（`Volumes` 开头，ADESK-US-224）；只交给宿主，不传入远程应用。 */
   readonly workspacePath?: DiskPath;
   /** 窗口工作区的显示名。 */
   readonly workspaceName?: string;
+  /** 终端打开时直接选好这台登记过的电脑；不随窗口布局保存。 */
+  readonly remoteTerminal?: string;
   /** 本次定位的仓库相对文件路径，不随窗口布局保存。 */
   readonly workspaceFile?: string;
   /**

@@ -63,6 +63,7 @@ import type { RemoteSummary } from '../../remote-folders/remote-folder-client';
 import type { GitRepository } from '../../remote-folders/remote-git';
 import { RemoteVolumes } from '../../remote-folders/remote-volumes';
 import { ApplicationCatalog } from '../../services/application-catalog';
+import { DesktopAppServices } from '../../services/desktop-app-services';
 import { DesktopMenus, FinderCommands, FinderView } from '../../services/desktop-menus';
 import { DesktopWindow } from '../../services/desktop-window';
 import { DockDragController } from '../../services/dock-drag';
@@ -1313,6 +1314,7 @@ export class FinderApp implements FinderCommands {
           run: () => this.newFolder()
         },
         ...this.gitInitItem(),
+        ...this.codeItem(this.path()),
         {
           id: 'import',
           label: this.i18n.t('apps.finder.importFiles'),
@@ -1425,6 +1427,7 @@ export class FinderApp implements FinderCommands {
           run: () => this.newFolder()
         },
         ...this.gitInitItem(),
+        ...this.codeItem(this.path()),
         { id: 'gi', label: this.i18n.t('shell.menu.getInfo'), run: () => this.showFolderInfo() },
         '-',
         {
@@ -1932,6 +1935,7 @@ export class FinderApp implements FinderCommands {
     const fixed = !node.path || (remote ? !remote.writable || remote.blocked !== null : false);
     return [
       { id: 'o', label: this.i18n.t('shell.menu.open'), run: () => this.openNode(node) },
+      ...(node.path && node.kind === 'folder' && !remote?.blocked ? this.codeItem(node.path) : []),
       {
         id: 'w',
         label: this.i18n.t('apps.finder.openWith'),
@@ -2525,6 +2529,22 @@ export class FinderApp implements FinderCommands {
     this.menuPoint = null;
     this.menuKeyboard = false;
     showInfoPanel(this.popover, node, point ?? undefined);
+  }
+
+  /** 远程文件夹可以用 Aiao Code 打开（ADESK-US-224），要连着。 */
+  private codeItem(path: DiskPath): MenuEntry[] {
+    if (!this.volumes.volumes().some(({ name, online }) => online && isRemotePath(path) && name === path[1])) return [];
+    return [
+      {
+        id: 'code',
+        label: this.i18n.t('apps.finder.remote.openCode'),
+        run: () => {
+          import('../../remote-folders/remote-workspaces')
+            .then(({ RemoteWorkspaces }) => this.injector.get(DesktopAppServices).get(RemoteWorkspaces).open(path))
+            .catch((error: unknown) => this.toast.show(describeDiskError(error)));
+        }
+      }
+    ];
   }
 
   /** 能在当前文件夹初始化仓库时才有这一项：远程、可读写、连着，而且确认不在任何仓库里。 */

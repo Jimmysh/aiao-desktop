@@ -23,6 +23,27 @@ export interface RemoteEntry {
   readonly blocked: RemoteBlocked | null;
 }
 
+export interface RemoteTreeFile {
+  readonly path: string;
+  readonly size: number;
+  readonly version: string;
+}
+
+/** 编辑器一次要载入的全部文件（ADESK-US-224）。 */
+export interface RemoteTree {
+  /** 所在的 Git 仓库在共享里的相对路径；不是仓库，或那台电脑的 Git 用不了时为 `null`。 */
+  readonly repository: string | null;
+  /** 太多时为空，看 `count`。 */
+  readonly files: readonly RemoteTreeFile[];
+  readonly count: number;
+  readonly bytes: number;
+  readonly largest: { readonly path: string; readonly size: number } | null;
+  /** 链接、凭据等没有列出来的个数；被 Git 忽略的不算。 */
+  readonly skipped: number;
+  /** 文件太多，没数完就停了。 */
+  readonly partial: boolean;
+}
+
 const KINDS = new Set<unknown>(['file', 'directory', 'other']);
 const BLOCKED = new Set<unknown>(['locked', 'outside', 'missing', 'special']);
 const text = (value: unknown, limit = 4096): value is string => typeof value === 'string' && value.length <= limit;
@@ -64,4 +85,39 @@ export function readShares(value: unknown): readonly RemoteShare[] | null {
     shares.push({ id, name, writable: writable === true });
   }
   return shares;
+}
+
+const inside = (path: unknown): path is string =>
+  text(path) && path.split('/').every(part => part !== '' && part !== '.' && part !== '..');
+
+export function readTree(value: unknown): RemoteTree | null {
+  const {
+    repository,
+    files,
+    count: total,
+    bytes,
+    largest,
+    skipped,
+    partial
+  } = (value ?? {}) as Record<string, unknown>;
+  const row = (item: unknown) => (item ?? {}) as Record<string, unknown>;
+  const at = repository === null ? null : row(repository)['path'];
+  if (at !== null && !text(at)) return null;
+  if (!count(total) || !count(bytes) || !count(skipped) || typeof partial !== 'boolean') return null;
+  if (largest !== null && (!inside(row(largest)['path']) || !count(row(largest)['size']))) return null;
+  if (!Array.isArray(files)) return null;
+  const valid = (item: unknown) => {
+    const { path, size, version } = row(item);
+    return inside(path) && count(size) && text(version, 128);
+  };
+  if (!files.every(valid)) return null;
+  return {
+    repository: at,
+    files: files as RemoteTreeFile[],
+    count: total,
+    bytes,
+    largest: largest as RemoteTree['largest'],
+    skipped,
+    partial
+  };
 }

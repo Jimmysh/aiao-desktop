@@ -415,6 +415,7 @@ export const DESKTOP_MESSAGES_ZH: Readonly<Record<string, string>> = {
   'apps.finder.remote.mark.pending': '等待上传',
   'apps.finder.remote.noComputers': '还没有电脑。添加一台运行 Mica 的电脑，就能打开它共享的文件夹。',
   'apps.finder.remote.noShares': '{computer} 没有共享文件夹。',
+  'apps.finder.remote.openCode': '用 Aiao Code 打开',
   'apps.finder.remote.openSettings': '打开设置…',
   'apps.finder.remote.pickComputer': '打开一台电脑，查看它共享的文件夹。',
   'apps.finder.remote.readOnly': '只读',

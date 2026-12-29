@@ -35,6 +35,8 @@ export interface RemoteAppSessionOptions {
   readonly runtime: Pick<ApplicationRuntime, 'beginInstance' | 'renew' | 'instanceReady' | 'instanceFailed'>;
   /** 应用上下文工厂。 */
   readonly contexts: { bind(win: DesktopWindow, options?: BindOptions): DesktopAppContext };
+  /** 启动应用之前先看远程文件夹能不能载入，并返回是不是 Git 仓库；失败时窗口直接显示原因。 */
+  readonly prepareWorkspace?: () => Promise<{ readonly repository: boolean }>;
   /** 这个窗口当前项目的 overlay 回显绑定；变化时推给已就绪的实例。 */
   readonly overlayBinding?: Signal<OverlayBinding | undefined>;
 }
@@ -145,6 +147,16 @@ export class RemoteAppSession {
       this.fail(instanceId, new OrbitError('APP_ERROR', '此窗口没有打开指定工作区的权限。'));
       return;
     }
+    let folder = workspacePath !== undefined;
+    if (this.options.prepareWorkspace) {
+      try {
+        folder = !(await this.options.prepareWorkspace()).repository;
+      } catch (error) {
+        this.fail(instanceId, error, error instanceof Error ? error.message : undefined);
+        return;
+      }
+      if (this.stale(instanceId) || win.state() === 'closing' || win.state() === 'closed') return;
+    }
     const githubOAuth = supportsGitHubOAuth(app);
     // 联网时只绕过工作台入口的 Service Worker 缓存，避免旧外壳在 iframe 内尝试授权。
     const onlineEntry = githubOAuth && navigator.onLine ? new URL(app.web.url) : undefined;
@@ -164,7 +176,7 @@ export class RemoteAppSession {
           {
             [DESKTOP_WORKSPACE_PROJECT_ID_PROP]: projectId,
             ...(workspaceName ? { workspaceName } : {}),
-            ...(workspacePath ? { workspaceKind: 'folder' } : {})
+            ...(folder ? { workspaceKind: 'folder' } : {})
           }
         : {}),
         ...(githubOAuth ? { 'aiao-code.github-oauth-origin': location.origin } : {})
@@ -202,10 +214,11 @@ export class RemoteAppSession {
     return this.disposed || instanceId !== this.options.win.instanceId;
   }
 
-  private fail(instanceId: string, error: unknown): void {
+  private fail(instanceId: string, error: unknown, explained = this.current?.workspaceFailure()): void {
     if (this.stale(instanceId)) return;
     const { win, app, runtime } = this.options;
-    const reason = failureReason(error, { name: app.name, host: this.host, readyTimeout: app.web.readyTimeout });
+    const reason =
+      explained ?? failureReason(error, { name: app.name, host: this.host, readyTimeout: app.web.readyTimeout });
     this.teardown(true);
     runtime.instanceFailed(win, instanceId, reason);
   }

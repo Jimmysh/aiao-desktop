@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readEntry, readShares } from './remote-folder-protocol';
+import { readEntry, readShares, readTree } from './remote-folder-protocol';
 
 const ROW = {
   id: 'id-1',
@@ -60,5 +60,36 @@ describe('共享列表', () => {
     expect(readShares({})).toBeNull();
     expect(readShares([null])).toBeNull();
     expect(readShares([{ id: 'a', name: '../x' }])).toBeNull();
+  });
+});
+
+describe('文件夹清单', () => {
+  const TREE = {
+    repository: { path: 'site', branch: 'main' },
+    files: [{ path: 'src/a.ts', size: 3, version: 'v1' }],
+    count: 1,
+    bytes: 3,
+    largest: { path: 'src/a.ts', size: 3 },
+    skipped: 2,
+    partial: false
+  };
+
+  it('读出文件和所在的仓库', () => {
+    expect(readTree(TREE)).toEqual({ ...TREE, repository: 'site' });
+    expect(readTree({ ...TREE, repository: null, largest: null })).toMatchObject({ repository: null, largest: null });
+  });
+
+  it.each([
+    null,
+    { ...TREE, repository: {} },
+    { ...TREE, files: {} },
+    { ...TREE, files: [null] },
+    { ...TREE, files: [{ path: '../secret', size: 3, version: 'v1' }] },
+    { ...TREE, files: [{ path: '/etc/hosts', size: 3, version: 'v1' }] },
+    { ...TREE, count: -1 },
+    { ...TREE, largest: { path: '', size: 3 } },
+    { ...TREE, partial: 'no' }
+  ])('有一处不对就整份不用（%#）', value => {
+    expect(readTree(value)).toBeNull();
   });
 });

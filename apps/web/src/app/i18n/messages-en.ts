@@ -423,6 +423,7 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'apps.finder.remote.mark.pending': 'waiting to upload',
   'apps.finder.remote.noComputers': 'No computers yet. Add one that runs Mica to open its shared folders.',
   'apps.finder.remote.noShares': '{computer} shares no folders.',
+  'apps.finder.remote.openCode': 'Open in Aiao Code',
   'apps.finder.remote.openSettings': 'Open Settings…',
   'apps.finder.remote.pickComputer': 'Open a computer to see the folders it shares.',
   'apps.finder.remote.readOnly': 'Read-only',

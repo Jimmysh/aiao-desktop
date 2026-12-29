@@ -92,6 +92,68 @@ test('初始化出可用的仓库，默认分支按那台电脑的设置；已�
   assert.equal(git('log', '--format=%an <%ae> %s').trim(), '远程作者 <author@example.com> 第一次提交');
 });
 
+/** 编辑器用的文件清单，地址在 `git/` 外面。 */
+const TREE = '../tree';
+
+test('给编辑器的文件清单不含被忽略的、凭据和链接，子文件夹只列里面的', async t => {
+  const { root, git, ok, fails, write } = await start(t);
+  await write('.gitignore', 'dist/\n*.log\n');
+  await write('src/main.ts', 'export {};\n');
+  await write('src/-odd [name].ts', '1\n');
+  git('add', '.');
+  git('commit', '--quiet', '--message', 'second');
+  await mkdir(join(root, 'dist'));
+  await write('dist/bundle.js', 'x'.repeat(5000));
+  await write('debug.log', 'log\n');
+  await write('src/new.ts', 'new\n');
+  await write('.env', 'TOKEN=1\n');
+  await write('server.key', '-----BEGIN PRIVATE KEY-----');
+  await symlink('README.md', join(root, 'link'));
+  await mkdir(join(root, 'nested'));
+  git('init', '--quiet', 'nested');
+  await writeFile(join(root, 'nested/inside.txt'), 'other repository\n');
+  await rm(join(root, 'README.md'));
+
+  const all = await ok(TREE);
+  assert.deepEqual(all.repository, { path: '', branch: 'trunk' });
+  const listed = all.files.map(({ path }) => path).sort();
+  assert.deepEqual(listed, ['.gitignore', 'src/-odd [name].ts', 'src/main.ts', 'src/new.ts']);
+  assert.deepEqual([all.count, all.skipped, all.partial], [4, 4, false]);
+  assert.deepEqual(all.largest, { path: '.gitignore', size: 12 });
+  assert.equal(all.bytes, 12 + 2 + 11 + 4);
+  assert.equal(git('status', '--porcelain', '--', 'src'), '?? src/new.ts\n', '列清单不改动仓库');
+
+  const inside = await ok(TREE, { path: 'src' });
+  assert.deepEqual(inside.repository, { path: '', branch: 'trunk' });
+  assert.deepEqual(inside.files.map(({ path }) => path).sort(), ['-odd [name].ts', 'main.ts', 'new.ts']);
+
+  const over = await ok(TREE, { limit: 3 });
+  assert.deepEqual([over.files, over.count, over.bytes], [[], 4, all.bytes], '超过上限时只说明实际数量和大小');
+  await fails(TREE, { limit: 0 }, 'invalid');
+  await fails(TREE, { limit: 10_001 }, 'invalid');
+  await fails(TREE, { extra: 1 }, 'invalid');
+  await fails(TREE, { path: '../outside' }, 'invalid');
+});
+
+test('不是仓库，或那台电脑的 Git 用不了时，清单是文件夹里的全部文件', async t => {
+  const plain = await start(t, { repository: false });
+  await plain.write('.npmrc', 'token\n');
+  await plain.write('src/a.ts', 'a\n');
+  const all = await plain.ok(TREE);
+  assert.deepEqual([all.repository, all.problem], [null, undefined]);
+  assert.deepEqual(all.files.map(({ path }) => path).sort(), ['README.md', 'src/a.ts']);
+  assert.equal(all.skipped, 1);
+
+  const without = await start(t, { env: { PATH: '/nonexistent' }, programs: [] });
+  const listed = await without.ok(TREE);
+  assert.deepEqual([listed.repository, listed.problem], [null, 'git_missing']);
+  assert.deepEqual(
+    listed.files.map(({ path }) => path),
+    ['README.md']
+  );
+  assert.equal(listed.skipped, 0, '.git 不算没载入的文件');
+});
+
 test('没有 Git 或版本太旧时说明原因，不留下半个仓库，也不碰会弹安装窗口的程序', async t => {
   const empty = await mkdtemp(join(tmpdir(), 'aiao-no-git-'));
   t.after(() => rm(empty, { recursive: true, force: true }));
@@ -176,7 +238,8 @@ test('状态、差异与在那台电脑上直接运行 Git 一致；凭据只有
   assert.equal(await patch('gone.txt'), git('diff', '--', 'gone.txt'));
   assert.equal(await patch('src/新 名字.txt', true), git('diff', '--cached', '-M', '--', 'src'));
   assert.match(await patch('中文 & 空格.txt'), /@@ -0,0 \+1 @@\n\+新的\n$/u);
-  assert.equal((await ok('diff', { file: 'image.bin' })).binary, true);
+  const { binary, sizes } = await ok('diff', { file: 'image.bin' });
+  assert.deepEqual([binary, sizes], [true, [4, 3]]);
   /* 上下文放到最大，就能拼出两边的完整内容。 */
   const whole = await ok('diff', { file: 'src/keep.txt', context: 1_000_000 });
   assert.equal(whole.patch.split('\n').filter(line => /^[ +]line/u.test(line)).length, 40);

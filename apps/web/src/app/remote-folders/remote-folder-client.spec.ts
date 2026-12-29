@@ -121,6 +121,15 @@ describe('远程文件夹接口', () => {
     expect(await problem(client.search('s', 'src', 'a'))).toBe('unavailable');
   });
 
+  it('一次取回整个文件夹的清单，看不懂的不当成空文件夹', async () => {
+    const tree = { repository: null, files: [], count: 9, bytes: 9, largest: null, skipped: 0, partial: false };
+    answer.mockResolvedValueOnce(Response.json(tree));
+    expect(await client.tree('s', 'src', 5)).toEqual(tree);
+    expect(JSON.parse(answer.mock.calls[0][1].body as string)).toEqual({ share: 's', path: 'src', limit: 5 });
+    answer.mockResolvedValueOnce(Response.json({}));
+    expect(await problem(client.tree('s', 'src', 5))).toBe('unavailable');
+  });
+
   it('没有版本的内容不能用：之后保存会没有核对依据', async () => {
     answer.mockResolvedValue(new Response('hello'));
     expect(await problem(client.read('s', 'a.txt'))).toBe('unavailable');

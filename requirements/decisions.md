@@ -429,7 +429,7 @@ Aiao Desktop 的首个原生安装版使用 Tauri 2 作为桌面宿主，首版�
 
 ## D-37：远程文件夹与远程应用是核心功能
 
-状态：方向已接受（2026-12-29 负责人要求），远程文件夹的浏览、同步和 Git 已在本机实现，其余见各故事（[ADESK-US-219](stories/application/ADESK-US-219-remote-files.md)、[ADESK-US-223](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)～[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md)）。「设计选择」中有三项负责人已在 2026-12-30 确认，其余见表后说明。
+状态：方向已接受（2026-12-29 负责人要求），远程文件夹的浏览、同步、Git 和用 Aiao Code 打开已在本机实现，其余见各故事（[ADESK-US-219](stories/application/ADESK-US-219-remote-files.md)、[ADESK-US-223](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)～[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md)）。「设计选择」中有三项负责人已在 2026-12-30 确认，其余见表后说明。
 
 负责人的要求：
 

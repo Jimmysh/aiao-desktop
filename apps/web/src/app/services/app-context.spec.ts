@@ -225,6 +225,19 @@ describe('DesktopAppContext：默认拒绝', () => {
     expect(workspace.call).toHaveBeenCalledTimes(1);
   });
 
+  it('一次都没读到工作区时，记着最近一次失败的原因', async () => {
+    const { context, workspace } = setup({ capabilities: ['workspace'], projectId: 'mine' });
+    const run = (operation: 'open' | 'status') => context.workspace.call({ operation, projectId: 'mine' });
+    expect(context.workspaceFailure()).toBeUndefined();
+    workspace.call.mockRejectedValueOnce(new Error('文件夹太大'));
+    await rejection(run('open'));
+    workspace.call.mockRejectedValueOnce(new Error('别的原因'));
+    await rejection(run('status'));
+    expect(context.workspaceFailure()).toBe('文件夹太大');
+    await run('open');
+    expect(context.workspaceFailure()).toBeUndefined();
+  });
+
   it('订阅推送同样受清单约束：用对应读取方法的能力检查，拒绝时窗口里也有可见原因', () => {
     const { context, notices } = setup({ capabilities: [] });
     const throwsDenied = (subscribe: () => unknown) =>

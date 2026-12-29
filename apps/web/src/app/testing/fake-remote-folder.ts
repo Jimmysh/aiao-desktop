@@ -56,6 +56,10 @@ export class FakeRemote {
   readonly unreadable = signal(false);
   readonly status = signal<readonly { address: string; state: string }[]>([]);
   shares: RemoteShare[] = [{ id: 's', name: 'web', writable: true }];
+  /** 整个共享所在的仓库在共享里的位置；不是仓库时为 `null`。 */
+  repository: string | null = null;
+  /** Git 操作的回答，按操作名。 */
+  readonly git: Mock<(operation: string, body?: object) => object> = vi.fn(() => this.fail('not_repository'));
   reachable = true;
   /** 已经打开过的本地缓存的库名。 */
   readonly opened: string[] = [];
@@ -203,6 +207,26 @@ export class FakeRemote {
           .concat(path ? [] : [...this.items.keys()])
           .filter(item => nameOf(item).includes(query))
           .map(item => this.entry(item)),
+      tree: async (_share, path, limit) => {
+        const all = [...this.items].filter(
+          ([item, { data }]) => data !== null && (!path || item.startsWith(`${path}/`))
+        );
+        const files = all
+          .filter(([, { blocked, link }]) => !blocked && !link)
+          .map(([item, { data, version }]) => {
+            return { path: path ? item.slice(path.length + 1) : item, size: data!.length, version };
+          });
+        return {
+          repository: this.repository,
+          files: files.length > limit ? [] : files,
+          count: files.length,
+          bytes: files.reduce((sum, { size }) => sum + size, 0),
+          largest: files.toSorted((a, b) => b.size - a.size)[0] ?? null,
+          skipped: all.length - files.length,
+          partial: false
+        };
+      },
+      git: async (operation, _share, _path, body) => this.git(operation, body),
       read: async (_share, path, { known, limit = Infinity, progress } = {}) => {
         const { version, size, kind } = this.entry(path);
         if (kind === 'directory') this.fail('is_directory');

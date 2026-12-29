@@ -423,6 +423,13 @@ test('查找和统计跳过打不开的子文件夹，删除则拒绝', { skip: 
   assert.ok((await readdir(join(root, 'src'))).includes('token.ts'));
 });
 
+test('文件清单按时停下并说明不完整；请求取消时不再继续', async t => {
+  const { files, share } = await shared(t);
+  const late = await files.inventory(share, '', { limit: 10, timeoutMs: -1 });
+  assert.deepEqual([late.files, late.partial], [[], true]);
+  await fails(files.inventory(share, '', { limit: 10, signal: AbortSignal.abort() }), 'cancelled');
+});
+
 test('系统错误换成固定的原因码，说不清的不带出细节', () => {
   assert.equal(reasonOf(Object.assign(new Error('/Users/me/x'), { code: 'ENOSPC' })), 'full');
   assert.equal(reasonOf(Object.assign(new Error(), { code: 'EIO' })), 'unavailable');

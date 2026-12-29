@@ -62,9 +62,9 @@ async function sharedFolders(t) {
 
 /**
  * 正式桌面构建 + 回环网关；登记好一台电脑，停在 Finder 的「网络」。
- * 不给 `folders` 时用 {@link sharedFolders}。`cut()` 之后桌面连不上这个网关，`mend()` 恢复。`gateway()` 另起一个，`addComputer()` 再登记一台。
+ * 不给 `folders` 时用 {@link sharedFolders}；`terminal` 登记时另外授权远程终端。`cut()` 之后桌面连不上这个网关，`mend()` 恢复。`gateway()` 另起一个，`addComputer()` 再登记一台。
  */
-export async function desktopFixture(t, { locale = 'en-US', folders } = {}) {
+export async function desktopFixture(t, { locale = 'en-US', folders, terminal = false } = {}) {
   const words = WORDS[locale];
   const shared = folders ? { folders } : await sharedFolders(t);
   const desktop = await startDesktopServer();
@@ -126,19 +126,20 @@ export async function desktopFixture(t, { locale = 'en-US', folders } = {}) {
   const settings = helpers.win('settings');
   /* 登记好以后设置窗口退到后台，对读屏隐藏。 */
   const pane = settings.getByRole('region', { name: words.region, includeHidden: true });
-  const addComputer = async (name, address, capability = words.files) => {
+  const addComputer = async (name, address, ...capabilities) => {
     await pane.getByRole('button', { name: words.add, exact: true }).click();
     await pane.getByLabel(words.name).fill(name);
     await pane.getByLabel(words.system).fill('macOS');
     await pane.getByLabel(words.address).fill(address);
-    await pane.getByRole('checkbox', { name: capability, exact: true }).check();
+    for (const capability of capabilities.length ? capabilities : [words.files])
+      await pane.getByRole('checkbox', { name: capability, exact: true }).check();
     await pane.getByLabel(words.consent).check();
     await pane.getByRole('button', { name: words.register }).click();
     await expect(settings.locator('[data-target-id]').filter({ hasText: name })).toBeVisible();
   };
   await finder.locator('[data-place="Network"]').click();
   await finder.locator('[data-remote-register]').click();
-  await addComputer(COMPUTER, gateway.url);
+  await addComputer(COMPUTER, gateway.url, words.files, ...(terminal ? [words.terminal] : []));
   /* 登记好以后自己回到 Finder，停在这台电脑上，等着输入配对码。 */
   await expect(finder.locator('[data-title]')).toHaveText(COMPUTER);
   await expect(finder.locator('[data-remote-code]')).toBeFocused();

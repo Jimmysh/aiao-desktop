@@ -1,6 +1,6 @@
 # Aiao Desktop 状态总览
 
-2026-12-30 更新。当前 58 条 Done、9 条 In Progress、0 条 In Review、5 条 Backlog、2 条 Blocked。故事 YAML 记录状态，验收台账记录验证结果。浏览器范围沿用桌面 Chrome，安装版按对应平台故事验收。[浏览器范围](decisions.md#d-19只验收桌面-chrome) · [验收台账](verification-report.md)
+2026-12-30 更新。当前 58 条 Done、10 条 In Progress、0 条 In Review、4 条 Backlog、2 条 Blocked。故事 YAML 记录状态，验收台账记录验证结果。浏览器范围沿用桌面 Chrome，安装版按对应平台故事验收。[浏览器范围](decisions.md#d-19只验收桌面-chrome) · [验收台账](verification-report.md)
 
 2026-11-16 新增 PWA 安装、离线桌面与版本更新的本地正式构建验收已完成（US-009），[证据](evidence/2026-11-16/pwa.md)与既有线上发布分开记录；当时没有生产发布，2026-12-06 已在两个生产域名上[复验断网重载](evidence/2026-12-06/web-production-75112ae0-readback.json)。
 
@@ -9,9 +9,9 @@
 | 状态           | 数量 |
 | -------------- | ---- |
 | ✅ Done        | 58   |
-| 🚧 In Progress | 9    |
+| 🚧 In Progress | 10   |
 | 👀 In Review   | 0    |
-| 📝 Backlog     | 5    |
+| 📝 Backlog     | 4    |
 | 🚫 Blocked     | 2    |
 | **合计**       | 74   |
 
@@ -25,10 +25,11 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 
 2026-12-05 在 macOS arm64 上复验当前隔离候选：只读磁盘映像复制安装、宿主进程禁网下首次初始化、首启中断后重试与重开均通过；本机 Chromium 网关回归 10/10（含真实 Docker PTY）。不替代整机断网、正式签名包、Windows 或双机验收。见[本机复验](evidence/2026-12-05/README.md)。
 
-## 进行中（9 条）
+## 进行中（10 条）
 
 - [ADESK-US-219 远程文件夹：在 Finder「网络」里使用另一台电脑的文件夹](stories/application/ADESK-US-219-remote-files.md)：本机档已完成，可以浏览、编辑、整理和离线保存，原来的「远程文件」应用已移除。还差两台电脑之间的验收。[记录](plans/ADESK-US-219-evidence.md)
 - [ADESK-US-223 远程文件夹的共享、接口与增量同步](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)：网关的接口、桌面的增量同步与离线保存已完成。还差 Mica 里的共享入口，目前只能在启动网关时用环境变量共享文件夹。[记录](plans/ADESK-US-223-evidence.md)
+- [ADESK-US-224 用 Aiao Code 打开远程文件夹开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)：本机档已完成，从 Finder 打开后可以编辑、处理冲突和提交。Aiao Code 还不能编辑 Python、Go、Shell 等文件，也装不下超过 2,000 个文件的项目，要改 Orbit 与 Aiao Code。[记录](plans/ADESK-US-224-evidence.md)
 - [ADESK-US-225 远程文件夹的 Git：初始化、提交、推送与拉取](stories/application/ADESK-US-225-remote-folder-git.md)：本机档已完成，在 Finder 里就能初始化、查看改动、提交、切换分支、推送和拉取。还差两台电脑之间的验收。[记录](plans/ADESK-US-225-evidence.md)
 - [ADESK-US-210 远程目标登记、能力声明与连接会话](stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)：支持登记和删除授权目标，能力声明与连接会话供远程应用共用。
 - [ADESK-US-213 远程编码客户端](stories/application/ADESK-US-213-remote-coding-client.md)已通过本机阶段 A。[Linux 网关开机启动](plans/gateway-cli-tasks.md)和 [Mica 0.4.2 的 Apple 芯片挂载测试](plans/ADESK-US-213-evidence.md)已通过。公开下载为 [Mica 0.4.2](../apps/gateway/README.md)。跨机连接和断线追赶继续验收。[阶段 A 回归](evidence/2026-12-02/coding-stage-a.txt)
@@ -49,9 +50,8 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 
 当前没有待评审的故事。
 
-## 待开发（5 条）
+## 待开发（4 条）
 
-- [ADESK-US-224 用 Aiao Code 打开远程文件夹开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)：大项目要等 Orbit 与 Aiao Code 一起改。
 - [ADESK-US-226 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主](stories/application/ADESK-US-226-park-claude-coding.md)：隐藏入口，代码保留。
 - [ADESK-US-221 跨机配对：可手抄的配对码与桌面来源限制](stories/application/ADESK-US-221-gateway-pairing-code.md)：现在的一次性配对码有 43 个字符，两台电脑之间来不及手抄。
 - [ADESK-US-222 远程窗口的画面信息与诊断复制](stories/application/ADESK-US-222-remote-window-diagnostics.md)：排在远程窗口可操作之后。
@@ -166,7 +166,7 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 - ⬜ [ADESK-US-221 跨机配对：可手抄的配对码与桌面来源限制](stories/application/ADESK-US-221-gateway-pairing-code.md)
 - ⬜ [ADESK-US-222 远程窗口的画面信息与诊断复制](stories/application/ADESK-US-222-remote-window-diagnostics.md)
 - 🚧 [ADESK-US-223 远程文件夹的共享、接口与增量同步](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)
-- ⬜ [ADESK-US-224 用 Aiao Code 打开远程文件夹开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)
+- 🚧 [ADESK-US-224 用 Aiao Code 打开远程文件夹开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)
 - 🚧 [ADESK-US-225 远程文件夹的 Git：初始化、提交、推送与拉取](stories/application/ADESK-US-225-remote-folder-git.md)
 - ⬜ [ADESK-US-226 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主](stories/application/ADESK-US-226-park-claude-coding.md)
 - ⬜ [ADESK-US-014 Mica 安装包的正式签名与发布检查](stories/platform/ADESK-US-014-mica-signed-release.md)

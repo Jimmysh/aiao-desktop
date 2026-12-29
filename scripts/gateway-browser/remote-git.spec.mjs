@@ -181,16 +181,11 @@ test('只用键盘完成初始化、暂存、提交、放弃和推送，中文�
   await expect(item('README.md')).toBeVisible();
   await finder.locator('[data-more]').focus();
   await press('Enter');
-  await page.getByRole('menuitem', { name: '初始化 Git 仓库' }).waitFor();
-  for (let index = 0; index < 12; index++) {
-    const label = await page.evaluate(() => {
-      const menu = document.activeElement;
-      const id = menu?.getAttribute('aria-activedescendant');
-      return id ? document.getElementById(id)?.textContent : '';
-    });
-    if (label?.includes('初始化 Git 仓库')) break;
+  const initialize = page.getByRole('menuitem', { name: '初始化 Git 仓库' });
+  await initialize.waitFor();
+  for (let index = 0; index < 12 && !(await initialize.evaluate(node => node === document.activeElement)); index++)
     await press('ArrowDown');
-  }
+  await expect(initialize).toBeFocused();
   await press('Enter');
   await expect(notice).toHaveText('已初始化仓库。');
   await expect(notice).toHaveAttribute('role', 'status');

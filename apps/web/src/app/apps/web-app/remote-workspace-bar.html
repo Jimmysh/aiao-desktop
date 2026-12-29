@@ -1,0 +1,146 @@
+<div class="bar" [attr.aria-label]="i18n.t('remoteWorkspace.bar')" data-remote-workspace role="group">
+  <p class="state" [class.off]="!online()" data-remote-workspace-state role="status">
+    <span class="where">{{ i18n.t('remoteWorkspace.connected', { folder, computer: computer() }) }}</span>
+    @if (!online()) {
+      <strong>{{ i18n.t('remoteWorkspace.offline', { computer: computer() }) }}</strong>
+    } @else if (volume()?.writable === false) {
+      <strong>{{ i18n.t('remoteWorkspace.readOnly') }}</strong>
+    }
+  </p>
+  @if (!online()) {
+    <button class="btn" (click)="connect()" data-remote-workspace-connect tabindex="0" type="button">
+      {{ i18n.t('remoteWorkspace.connect') }}
+    </button>
+  }
+  @if (ready()) {
+    <p class="notes" data-remote-workspace-notes>
+      {{ i18n.t(workspace()?.repository() ? 'remoteWorkspace.notLoaded' : 'remoteWorkspace.notLoadedFolder') }}
+      @if (workspace()?.repository()) {
+        {{ i18n.t('remoteWorkspace.noHooks') }}
+      }
+      {{ i18n.t('remoteWorkspace.localTerminal', { computer: computer() }) }}
+    </p>
+  }
+  @if (terminal(); as target) {
+    <button class="btn" (click)="openTerminal(target)" data-remote-workspace-terminal tabindex="0" type="button">
+      {{ i18n.t('remoteWorkspace.openTerminal', { computer: computer() }) }}
+    </button>
+  }
+</div>
+@if (review(); as item) {
+  <div class="mac-dialog-backdrop">
+    <div
+      class="mac-dialog conflict"
+      [attr.aria-describedby]="id + '-conflict-message'"
+      [attr.aria-labelledby]="id + '-conflict-title'"
+      (keydown.escape)="answer('cancel', $event)"
+      appFocusTrap
+      aria-modal="true"
+      data-workspace-conflict
+      role="dialog"
+    >
+      <h2 class="mac-dialog-title" [id]="id + '-conflict-title'">
+        {{
+          i18n.t(item.deleted ? 'remoteWorkspace.deletedTitle' : 'remoteWorkspace.conflictTitle', {
+            name: item.name,
+            computer: computer()
+          })
+        }}
+      </h2>
+      <div [id]="id + '-conflict-message'">
+        @if (item.total > 1) {
+          <p class="mac-dialog-message">
+            {{ i18n.t('remoteWorkspace.position', { index: item.index, total: item.total }) }} · {{ item.path }}
+          </p>
+        }
+        <p class="mac-dialog-message">
+          {{ i18n.t(item.deleted ? 'remoteWorkspace.deletedMessage' : 'remoteWorkspace.conflictMessage') }}
+          @if (!item.deleted) {
+            {{ i18n.t('remoteWorkspace.keepBothNote', { copy: item.copy }) }}
+          }
+        </p>
+      </div>
+      @if (!item.deleted) {
+        @if (item.diff; as diff) {
+          <p class="legend">{{ i18n.t('remoteWorkspace.legend', { computer: computer() }) }}</p>
+          <div
+            class="lines"
+            [attr.aria-label]="i18n.t('remoteWorkspace.changes', { name: item.name })"
+            data-workspace-diff
+            role="region"
+            tabindex="0"
+          >
+            @for (hunk of diff.hunks; track $index) {
+              <div class="line hunk">
+                <span></span>
+                <span></span>
+                <span></span>
+                <code>{{ hunk.label }}</code>
+              </div>
+              @for (line of hunk.lines; track $index) {
+                <div class="line" [class.add]="line.oldNumber === null" [class.delete]="line.newNumber === null">
+                  <span>{{ line.oldNumber }}</span>
+                  <span>{{ line.newNumber }}</span>
+                  <span class="sign">
+                    {{
+                      line.oldNumber === null ? '+'
+                      : line.newNumber === null ? '−'
+                      : ''
+                    }}
+                  </span>
+                  <code>{{ line.newText ?? line.oldText }}</code>
+                </div>
+              }
+            }
+          </div>
+          @if (diff.omitted) {
+            <p class="legend">{{ i18n.t('remoteWorkspace.moreLines', { count: diff.omitted }) }}</p>
+          }
+        } @else {
+          <p class="legend">
+            {{
+              i18n.t('remoteWorkspace.binary', {
+                computer: computer(),
+                theirs: item.sizes.theirs,
+                mine: item.sizes.mine
+              })
+            }}
+          </p>
+        }
+      }
+      <div class="mac-dialog-actions">
+        <button
+          class="mac-dialog-button"
+          (click)="answer('cancel')"
+          data-autofocus
+          data-conflict-choice="cancel"
+          tabindex="0"
+          type="button"
+        >
+          {{ i18n.t('remoteWorkspace.cancel') }}
+        </button>
+        <button
+          class="mac-dialog-button"
+          [class.mac-dialog-button--destructive]="!item.deleted"
+          (click)="answer('replace')"
+          data-conflict-choice="replace"
+          tabindex="0"
+          type="button"
+        >
+          {{ i18n.t(item.deleted ? 'remoteWorkspace.saveAgain' : 'remoteWorkspace.replace') }}
+        </button>
+        @if (!item.deleted) {
+          <button
+            class="mac-dialog-button mac-dialog-button--primary"
+            (click)="answer('keepBoth')"
+            data-conflict-choice="keepBoth"
+            tabindex="0"
+            type="button"
+          >
+            {{ i18n.t('remoteWorkspace.keepBoth') }}
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+}

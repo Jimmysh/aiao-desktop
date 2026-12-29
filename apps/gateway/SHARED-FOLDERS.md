@@ -107,7 +107,9 @@ cat "$BODY"
 | `POST copy`        | `path`、`version`、`to`              | 在那台电脑上复制，内容不经过网络                                   |
 | `POST delete`      | `path`、`version`                    | 204。立即删除，不进废纸篓                                          |
 | `POST search`      | `path`、`query`、`limit`             | 按名字查找，不看内容；最多找 5 秒，没找完时 `partial` 为 `true`    |
+| `POST tree`        | `path`、`limit`，最多 10,000         | 里面的全部文件，给编辑器一次载入整个项目用                         |
 
+- `tree` 在 Git 仓库里不列被忽略的文件；链接和锁定的文件只数在 `skipped` 里。多于 `limit` 个，或 20 秒没数完（`partial` 为 `true`）时，`files` 为空；`count`、`bytes` 和 `largest` 说明实际有多少、多大。
 - 移动、复制和删除文件必须带 `version`；文件夹不用带。
 - 任何操作都不覆盖同名条目。
 - 含有锁定内容的文件夹（例如带 `.git` 的项目）不能删除或复制，可以改名和移动。
@@ -145,22 +147,22 @@ cat "$BODY"
 
 全部是 `POST git/<操作>`，请求体是 JSON，都要带 `share` 和 `path`。`path` 是共享里的任意文件夹，网关往上找它所在的仓库。不认识的字段一律返回 400。
 
-| 操作         | 另外要带的字段                                    | 结果                                                             |
-| ------------ | ------------------------------------------------- | ---------------------------------------------------------------- |
-| `repository` | 无                                                | `repository` 是仓库的位置和分支；不在仓库里时为 `null`           |
-| `init`       | 无                                                | 201。新建仓库，默认分支名按那台电脑的设置                        |
-| `status`     | 无                                                | 分支、领先和落后几次提交、改过的文件                             |
-| `diff`       | `file`、`staged`、`context`                       | `patch` 与 `git diff` 的输出相同；`context` 是上下文行数，默认 3 |
-| `log`        | `limit`、`skip`                                   | `commits`，新的在前；还有更早的时 `more` 为 `true`               |
-| `branches`   | 无                                                | 本地分支                                                         |
-| `stage`      | `files`，路径数组                                 | 暂存                                                             |
-| `unstage`    | `files`，路径数组                                 | 取消暂存                                                         |
-| `discard`    | `files`，每项有 `path` 和 `status` 里的 `version` | 丢掉没暂存的改动，新文件直接删除，无法恢复                       |
-| `commit`     | `message`、`status` 里的 `staged`                 | 提交已暂存的内容                                                 |
-| `switch`     | `branch`、`create`                                | 切换本地分支；`create` 为 `true` 时新建                          |
-| `fetch`      | 无                                                | 抓取                                                             |
-| `pull`       | `branch`，当前分支                                | 只做快进，不合并                                                 |
-| `push`       | `branch`，当前分支                                | 推送当前分支，第一次推送时登记对应的远端分支；不提供强制推送     |
+| 操作         | 另外要带的字段                                    | 结果                                                                                                  |
+| ------------ | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `repository` | 无                                                | `repository` 是仓库的位置和分支；不在仓库里时为 `null`                                                |
+| `init`       | 无                                                | 201。新建仓库，默认分支名按那台电脑的设置                                                             |
+| `status`     | 无                                                | 分支、领先和落后几次提交、改过的文件                                                                  |
+| `diff`       | `file`、`staged`、`context`                       | `patch` 与 `git diff` 的输出相同；`context` 是上下文行数，默认 3；二进制文件的 `sizes` 是前后的字节数 |
+| `log`        | `limit`、`skip`                                   | `commits`，新的在前；还有更早的时 `more` 为 `true`                                                    |
+| `branches`   | 无                                                | 本地分支                                                                                              |
+| `stage`      | `files`，路径数组                                 | 暂存                                                                                                  |
+| `unstage`    | `files`，路径数组                                 | 取消暂存                                                                                              |
+| `discard`    | `files`，每项有 `path` 和 `status` 里的 `version` | 丢掉没暂存的改动，新文件直接删除，无法恢复                                                            |
+| `commit`     | `message`、`status` 里的 `staged`                 | 提交已暂存的内容                                                                                      |
+| `switch`     | `branch`、`create`                                | 切换本地分支；`create` 为 `true` 时新建                                                               |
+| `fetch`      | 无                                                | 抓取                                                                                                  |
+| `pull`       | `branch`，当前分支                                | 只做快进，不合并                                                                                      |
+| `push`       | `branch`，当前分支                                | 推送当前分支，第一次推送时登记对应的远端分支；不提供强制推送                                          |
 
 - `init` 和会改动仓库的操作都返回新的 `status`。只读共享只能用 `repository`、`status`、`diff`、`log` 和 `branches`。
 - 文件路径相对仓库，不是相对共享。`index` 是已暂存的部分，`worktree` 是没暂存的部分，字母与 `git status` 相同，`.` 表示没有改动，`?` 表示新文件。

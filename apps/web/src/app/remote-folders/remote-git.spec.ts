@@ -74,8 +74,8 @@ it('文件很多时分批暂存；没有文件时只读一次状态', async () =
 });
 
 it('读取差异、历史和分支', async () => {
-  run.mockResolvedValueOnce({ patch: '', binary: true });
-  expect(await git.diff('a.txt', false)).toEqual({ patch: '', binary: true });
+  run.mockResolvedValueOnce({ patch: '', binary: true, sizes: [null, 7] });
+  expect(await git.diff('a.txt', false)).toEqual({ patch: '', binary: true, sizes: [null, 7] });
   run.mockResolvedValueOnce({ commits: [COMMIT], more: false });
   expect(await git.log(0)).toEqual({ commits: [COMMIT], more: false });
   run.mockResolvedValueOnce({ branches: ['main'] });
@@ -91,6 +91,7 @@ it('看不懂的回答不当成结果', async () => {
     [() => git.status(), { ...STATE, changes: [null] }],
     [() => git.status(), { ...STATE, changes: [{ ...STATE.changes[0], blocked: 'other' }] }],
     [() => git.diff('a.txt', true), { patch: 1, binary: false }],
+    [() => git.diff('a.txt', true), { patch: '', binary: true, sizes: ['1', 2] }],
     [() => git.log(0), { commits: [{ ...COMMIT, date: 0 }], more: false }],
     [() => git.log(0), { commits: [null], more: false }],
     [() => git.branches(), { branches: [1] }]

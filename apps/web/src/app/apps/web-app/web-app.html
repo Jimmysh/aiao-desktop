@@ -6,11 +6,17 @@
     <div class="tbz"></div>
   </div>
 }
+<!-- 显示在窗口底部，但排在应用前面：编辑器自己用 Tab 键缩进，只用键盘的人按 Tab 走不到它后面。 -->
+@if (remoteFolder) {
+  @defer (on immediate) {
+    <app-remote-workspace-bar (answered)="focusIfForeground()" (asking)="asking.set($event)" (reconnected)="retry()" />
+  }
+}
 <div
   class="webapp"
   [attr.data-webapp-state]="state()"
   [attr.data-webapp]="app.id"
-  [inert]="lease?.confirming() ?? false"
+  [inert]="(lease?.confirming() ?? false) || asking()"
 >
   <div class="webapp-stage" #stage></div>
   @switch (state()) {

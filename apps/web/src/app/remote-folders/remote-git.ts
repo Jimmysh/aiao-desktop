@@ -48,6 +48,8 @@ export interface GitCommit {
 export interface GitPatch {
   readonly patch: string;
   readonly binary: boolean;
+  /** 二进制文件改动前后各有多少字节；没有那一边时为 `null`。 */
+  readonly sizes: readonly [number | null, number | null];
 }
 
 /** 网关一次最多接受这么多个文件。 */
@@ -109,9 +111,16 @@ export class RemoteGit {
     return readState(await this.run('init'));
   }
 
-  async diff(file: string, staged: boolean, signal?: AbortSignal): Promise<GitPatch> {
-    const { patch, binary } = (await this.run('diff', { file, staged }, signal)) as Record<string, unknown>;
-    return text(patch) && typeof binary === 'boolean' ? { patch, binary } : broken();
+  /** `context` 是改动前后各带几行；不给时与 `git diff` 相同。 */
+  async diff(file: string, staged: boolean, signal?: AbortSignal, context?: number): Promise<GitPatch> {
+    const { patch, binary, sizes } = (await this.run('diff', { file, staged, context }, signal)) as Record<
+      string,
+      unknown
+    >;
+    if (!text(patch) || typeof binary !== 'boolean') return broken();
+    const [before = null, after = null] = Array.isArray(sizes) ? (sizes as unknown[]) : [];
+    if (![before, after].every(size => size === null || count(size))) return broken();
+    return { patch, binary, sizes: [before as number | null, after as number | null] };
   }
 
   async log(skip: number): Promise<{ readonly commits: readonly GitCommit[]; readonly more: boolean }> {
