@@ -1021,6 +1021,7 @@ export const fileManagement = {
     await openItem('nested');
     await expect(finder().locator('[data-title]')).toHaveText('nested');
     await expect(item('drag-copy.txt')).toBeVisible();
+    await expect(item('drag-copy 2.txt')).toHaveCount(0);
     await place('Desktop');
     result.dragCopy = (await diskText(session, 'drag-copy.txt')) === text;
 

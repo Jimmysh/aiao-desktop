@@ -154,6 +154,8 @@ const LIST_COL_KEY_STEP = 16;
 const SHOW_ALL_EXTENSIONS_KEY = 'com.apple.finder.AppleShowAllExtensions';
 /** 停下来这么久再去远程电脑上找，不每敲一个字就找一次。 */
 const REMOTE_SEARCH_MS = 250;
+/** 文件列表已经处理过的那次松手；拖到另一个 Finder 窗口时，接手的是那个窗口。 */
+let handledDrop: MouseEvent | TouchEvent | undefined;
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
 
 /** 列表表头可拖宽的三列（Name 占剩余宽度）。 */
@@ -288,7 +290,6 @@ export class FinderApp implements FinderCommands {
   private springFolderTimer: ReturnType<typeof setTimeout> | null = null;
   private columnDrag: { pointerId: number; x: number; width: number } | null = null;
   private headerDrag: { pointerId: number; x: number; width: number; column: ListColumn } | null = null;
-  private dropHandled = false;
   private stopFileDrag?: () => void;
   private nativeDragRelease?: MouseEvent;
   private readonly viewSaver = new FinderViewSaver((key, settings) => {
@@ -1444,7 +1445,6 @@ export class FinderApp implements FinderCommands {
     const source = event.source.data;
     this.nativeDragRelease = undefined;
     cancelPendingTouchContextMenu(this.body().nativeElement.ownerDocument);
-    this.dropHandled = false;
     if (column >= 0) {
       if (!this.isColumnSelected(column, source.name)) this.pickColumn(column, source.name);
     } else if (!this.isSelected(source.name)) {
@@ -1463,35 +1463,11 @@ export class FinderApp implements FinderCommands {
     this.stopFileDrag = undefined;
     setFinderDrag(null);
     this.clearSpringFolder();
-    const source = event.source.data;
-    const dropHandled = this.dropHandled;
-    this.dropHandled = false;
-    if (!source?.path || dropHandled || event.event === this.nativeDragRelease) return;
-    const { x, y } = event.dropPoint;
-    const hit = document.elementsFromPoint(x, y).find(element => element.closest('.win'));
-    const github = hit?.closest('.win[data-app="github"]')?.querySelector('[data-github-app]');
-    if (github && source.kind === 'folder') {
-      github.dispatchEvent(new CustomEvent('aiaoRepositoryDrop', { detail: source.path }));
-      return;
-    }
-    if (this.dock.isTrashAt(x, y)) {
-      this.trashNodes(this.dragNodes(source));
-      return;
-    }
-    const eventTarget = event.event.target instanceof Element ? event.event.target : null;
-    const dir = this.dropDirectoryAt(x, y, eventTarget) ?? this.desktopDropDirectory(event.dropPoint);
-    if (!dir) return;
-    if (samePath(dir, TRASH)) {
-      this.trashNodes(this.dragNodes(source));
-      return;
-    }
-    const copy = this.copyModifier(event.event);
-    void this.transferNodes(this.dragNodes(source), dir, copy).then(
-      () => {
-        if (!copy) this.setSelection([]);
-      },
-      (error: unknown) => this.toast.show(describeDiskError(error))
-    );
+    /* CDK 先发 ended 再发 dropped：等它把 dropped 发完，落点上的列表没接手才由这里处理，否则同一次拖放会做两遍。 */
+    if (event.source.data?.path && event.event !== this.nativeDragRelease)
+      queueMicrotask(() => {
+        if (handledDrop !== event.event) this.dropOutsideLists(event);
+      });
   }
 
   protected dragMoved(event: CdkDragMove<FsNode>): void {
@@ -1526,7 +1502,7 @@ export class FinderApp implements FinderCommands {
     const source = event.item.data;
     const dir = this.dropDirectory(event) ?? (event.isPointerOverContainer ? event.container.data : null);
     if (!source?.path || !dir) return;
-    this.dropHandled = true;
+    handledDrop = event.event;
     if (samePath(dir, TRASH)) {
       this.trashNodes(this.dragNodes(source));
       return;
@@ -1663,6 +1639,36 @@ export class FinderApp implements FinderCommands {
   private dragNodes(source: FsNode): readonly FsNode[] {
     const selected = this.selectedItems();
     return selected.some(node => node.path && source.path && samePath(node.path, source.path)) ? selected : [source];
+  }
+
+  /** 松手的地方不是文件列表：可能是 GitHub 窗口、废纸篓、侧栏或桌面。 */
+  private dropOutsideLists(event: CdkDragEnd<FsNode>): void {
+    const source = event.source.data;
+    const { x, y } = event.dropPoint;
+    const hit = document.elementsFromPoint(x, y).find(element => element.closest('.win'));
+    const github = hit?.closest('.win[data-app="github"]')?.querySelector('[data-github-app]');
+    if (github && source.kind === 'folder') {
+      github.dispatchEvent(new CustomEvent('aiaoRepositoryDrop', { detail: source.path }));
+      return;
+    }
+    if (this.dock.isTrashAt(x, y)) {
+      this.trashNodes(this.dragNodes(source));
+      return;
+    }
+    const eventTarget = event.event.target instanceof Element ? event.event.target : null;
+    const dir = this.dropDirectoryAt(x, y, eventTarget) ?? this.desktopDropDirectory(event.dropPoint);
+    if (!dir) return;
+    if (samePath(dir, TRASH)) {
+      this.trashNodes(this.dragNodes(source));
+      return;
+    }
+    const copy = this.copyModifier(event.event);
+    void this.transferNodes(this.dragNodes(source), dir, copy).then(
+      () => {
+        if (!copy) this.setSelection([]);
+      },
+      (error: unknown) => this.toast.show(describeDiskError(error))
+    );
   }
 
   private async transferNodes(nodes: readonly FsNode[], dir: DiskPath, copy: boolean): Promise<readonly DiskPath[]> {
