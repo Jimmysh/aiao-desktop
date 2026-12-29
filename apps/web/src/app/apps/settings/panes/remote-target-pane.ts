@@ -3,6 +3,7 @@ import { Button } from '@ui-sdk/angular/button';
 
 import { useCodingI18n } from '../../../i18n/coding-catalog';
 import { useTargetCatalog } from '../../../i18n/targets-catalog';
+import { RemoteVolumes } from '../../../remote-folders/remote-volumes';
 import { CladuePairing } from '../../../services/cladue-pairing';
 import {
   isLoopbackGatewayOrigin,
@@ -32,6 +33,7 @@ export class RemoteTargetPane {
   protected readonly coding = useCodingI18n();
   protected readonly chat = inject(CODING_SESSION);
   protected readonly registry = inject(RemoteTargets);
+  protected readonly volumes = inject(RemoteVolumes);
   protected readonly capKeys = {
     coding: 'targets.coding',
     terminal: 'targets.terminal',

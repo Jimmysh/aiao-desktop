@@ -156,6 +156,9 @@
               role="group"
             >
               <p>{{ prompt }}</p>
+              @if (volumes.unsentOn(target.id); as count) {
+                <p data-delete-unsent>{{ i18n.t('targets.deleteUnsent', { count }) }}</p>
+              }
               @if (deleteFailed()) {
                 <p class="error" role="alert">{{ i18n.t('targets.deleteError') }}</p>
               }

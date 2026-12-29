@@ -219,7 +219,7 @@ export class WindowLayoutStore {
     const windows: PlannedWindow[] = [];
     const missing: SkippedWindow[] = [];
     for (const record of records) {
-      const options = resolveOpenOptions(record.options, path => this.fs.nodeAt(path));
+      const options = resolveOpenOptions(record.options, path => this.fs.nodeToRestore(path));
       if (options) windows.push({ record, options });
       else
         missing.push({

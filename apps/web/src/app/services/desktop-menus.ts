@@ -43,6 +43,9 @@ export interface FinderCommands {
   focusSearch(): void;
   /** 「前往文件夹…」：弹路径输入，回车后前往（⇧⌘G）。 */
   gotoFolder(): void;
+  /** 正在看的远程文件夹能不能推出；「推出」（⌘E）据此禁用。 */
+  canEject(): boolean;
+  eject(): void;
   /** 「查看选项」面板：图标大小、网格间距、文字大小与扩展名开关（⌘J）。 */
   showViewOptions(): void;
 }
@@ -196,6 +199,13 @@ export class DesktopMenus {
         : ([
             { id: 'tr', label: this.t('shell.menu.moveToTrash'), key: '⌘⌫', run: () => target.trashSelected() }
           ] as const)),
+        {
+          id: 'ej',
+          label: this.t('shell.menu.eject'),
+          key: '⌘E',
+          disabled: !target.canEject(),
+          run: () => target.eject()
+        },
         '-',
         { id: 'find', label: this.t('shell.menu.find'), key: '⌘F', run: () => target.focusSearch() }
       ]),
@@ -264,7 +274,8 @@ export class DesktopMenus {
         { id: 'g4', label: this.t('shell.menu.downloads'), key: '⌥⌘L', run: () => target.goto('Downloads') },
         { id: 'g5', label: this.t('shell.menu.applications'), key: '⇧⌘A', run: () => target.goto('Applications') },
         '-',
-        { id: 'gf', label: this.t('shell.menu.goToFolder'), key: '⇧⌘G', run: () => target.gotoFolder() }
+        { id: 'gf', label: this.t('shell.menu.goToFolder'), key: '⇧⌘G', run: () => target.gotoFolder() },
+        { id: 'cs', label: this.t('shell.menu.connectToServer'), key: '⌘K', run: () => target.goto('Network') }
       ]),
       section(this.t('shell.menu.sectionWindow'), this.window()),
       section(this.t('shell.menu.sectionHelp'), [
@@ -300,12 +311,14 @@ export class DesktopMenus {
       sidebarVisible: () => true,
       toggleSidebar: none,
       togglePathBar: none,
-      goto: place => this.wm.open('finder', { path: PLACES[place] ?? HOME_PATH }),
+      goto: place => this.wm.open('finder', { path: PLACES[place] ?? (place === 'Network' ? [place] : HOME_PATH) }),
       inTrash: () => false,
       emptyTrash: none,
       focusSearch: () => this.wm.open('finder', { path: HOME_PATH }),
       gotoFolder: () => this.wm.open('finder', { path: HOME_PATH }),
-      showViewOptions: none
+      showViewOptions: none,
+      canEject: () => false,
+      eject: none
     });
   }
 

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DesktopData } from '../../data/desktop-data';
 import { Preferences } from '../../data/preferences';
 import { SystemPreference } from '../../data/system-preference.entity';
+import { RemoteVolumes } from '../../remote-folders/remote-volumes';
 import { Toast } from '../../services/toast';
 import { configureServices } from '../../testing/angular';
 import { FakeDesktopData } from '../../testing/fake-desktop-data';
@@ -16,14 +17,20 @@ const isRemoved = (value: unknown): value is true => value === true;
 const names = (group: (typeof SIDEBAR)[number]) => group.items.map(([name]) => name);
 const initial = names(SIDEBAR[0]);
 
-function setup(saved?: unknown, removed: readonly string[] = []) {
+function setup(saved?: unknown, removed: readonly string[] = [], volumes: readonly { name: string }[] = []) {
   const data = new FakeDesktopData();
   const table = data.table<{ key: string; value: unknown }>(SystemPreference);
   table.seed([
     ...(saved === undefined ? [] : [{ key: KEY, value: saved }]),
     ...removed.map(name => ({ key: removedKey(name), value: true }))
   ]);
-  configureServices([FinderSidebarOrder, Preferences, Toast, { provide: DesktopData, useValue: data }]);
+  configureServices([
+    FinderSidebarOrder,
+    Preferences,
+    Toast,
+    { provide: DesktopData, useValue: data },
+    { provide: RemoteVolumes, useValue: { volumes: () => volumes } }
+  ]);
   const order = TestBed.inject(FinderSidebarOrder);
   return {
     order,
@@ -44,6 +51,12 @@ describe('FinderSidebarOrder', () => {
       ...initial.filter(name => !['Downloads', 'Recents'].includes(name))
     ]);
     expect(order.groups().slice(1)).toEqual(SIDEBAR.slice(1));
+  });
+
+  it('打开着的远程文件夹跟在「位置」后面', () => {
+    const { order } = setup(undefined, [], [{ name: 'web' }]);
+    const places = order.groups().find(({ head }) => head === 'Locations');
+    expect(places?.items.at(-1)).toEqual(['Volumes/web', 'g-network']);
   });
 
   it('损坏的偏好使用默认顺序，越界、跨组和原位移动不写库', async () => {

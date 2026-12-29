@@ -34,6 +34,7 @@ import {
   TRASH,
   VOLUME_NAME,
   finderPathOf,
+  isRemotePath,
   isRequiredDiskPath,
   isWithin,
   parentOf,
@@ -49,19 +50,26 @@ import {
   ImportedFile,
   OperationHistory,
   RenameConflictMode,
+  TreeItem,
   copyEntryTo,
   copyEntryToPath,
+  copyName,
   duplicateEntry,
   importFiles as importEntries,
+  importTree,
   moveEntryTo,
   renameWithConflict,
   restoreEntry,
+  treeItems,
+  validateImportSize,
   validateName
 } from '../disk/file-operations';
 import { LOFI_SAMPLE_PATH, upgradeMediaSamples } from '../disk/media-samples';
 import { ProtectedDiskStore } from '../disk/protected-store';
 import { BLOB_DIR, RxdbDiskStore } from '../disk/rxdb-disk-store';
 import { TAGS_KEY, TagColor, TagsMap, tagsOf as diskTagsOf, migrateTags, parseTagsMap, withTags } from '../disk/tags';
+import { RemoteFiles } from '../remote-folders/remote-files';
+import { RemoteVolumes } from '../remote-folders/remote-volumes';
 import { USER_PROFILE } from '../shared/user-profile';
 import { ApplicationCatalog } from './application-catalog';
 import { ApplicationRegistry } from './application-registry';
@@ -150,6 +158,9 @@ export const describeDiskError = (error: unknown): string => (error instanceof E
  * 先对一遍库再执行，所以两个标签页不会交错，也不会拿过期的内存索引去写；写盘之后广播通知，
  * 别的标签页据此丢掉索引。界面读的那棵树由活查询组装，谁改了文件行（Finder、TextEdit、终端同步或别的标签页），
  * Finder、桌面与 Dock 都跟着更新；页面从后台回到前台时再整树重读一次，补上任何漏掉的变化。
+ *
+ * `['Volumes', …]` 下是远程文件夹（ADESK-US-219）：它们不在这块磁盘上，读写交给 `RemoteFiles`，
+ * 不进本地的锁，也不进撤销栈（别人可能已经接着改了）。
  */
 @Service({ autoProvided: false })
 export class FileSystem {
@@ -163,6 +174,7 @@ export class FileSystem {
   private readonly destroyRef = inject(DestroyRef);
   private readonly errors = inject(ErrorHandler);
   private readonly i18nRuntime = inject(I18N);
+  private readonly volumes = inject(RemoteVolumes);
   private readonly locale = toSignal(this.i18nRuntime.locale$, { requireSync: true });
   private readonly rootState = signal<FsNode>(emptyVolume());
   private readonly stateValue = signal<DiskState>('mounting');
@@ -181,6 +193,7 @@ export class FileSystem {
   private readonly historyVersion = signal(0);
   private readonly pendingTrashMoves = signal(0);
 
+  readonly remoteFiles = inject(RemoteFiles);
   readonly root = this.rootState.asReadonly();
   readonly state = this.stateValue.asReadonly();
   readonly error = this.errorValue.asReadonly();
@@ -239,14 +252,31 @@ export class FileSystem {
   /** 给界面的文案按当前语言解析：先读 locale 信号注册依赖，撤销标签等 computed 随语言切换重建。 */
 
   nodeAt(path: DiskPath): FsNode | null {
-    return findNode(this.rootState(), path);
+    return isRemotePath(path) ? this.volumes.nodeAt(path) : findNode(this.rootState(), path);
   }
 
-  /** 按 Finder 路径取节点：`['Macintosh HD', …]` 或 `['Trash', …]`。 */
+  /** 在注入上下文里调用：一直看着其中的远程文件夹，远程变了界面就跟着变；本地磁盘不用看。 */
+  follow(paths: () => readonly DiskPath[]): void {
+    this.volumes.follow(() => paths().filter(path => isRemotePath(path) && path.length > 1));
+  }
+
+  /** 恢复窗口时用：远程文件夹还没列出来，先按路径给一个条目，内容由应用自己去读。 */
+  nodeToRestore(path: DiskPath): FsNode | null {
+    return this.nodeAt(path) ?? (isRemotePath(path) ? this.volumes.expected(path) : null);
+  }
+
+  /** 能不能在这个文件夹里新建和更改：卷根、System 与只读共享的远程文件夹不能。 */
+  isLocked(dir: DiskPath): boolean {
+    if (isRemotePath(dir)) return !this.volumes.volumes().some(({ name, writable }) => name === dir[1] && writable);
+    return isLocked(dir);
+  }
+
+  /** 按 Finder 路径取节点：`['Macintosh HD', …]`、`['Trash', …]`、`['Network', …]` 或 `['Volumes', …]`。 */
   get(finderPath: readonly string[]): FsNode | null {
     if (finderPath[0] === VOLUME_NAME) return this.nodeAt(finderPath.slice(1));
     if (finderPath[0] === 'Trash') return this.nodeAt([...TRASH, ...finderPath.slice(1)]);
-    return null;
+    if (finderPath[0] === 'Network') return finderPath.length > 2 ? null : this.volumes.network(finderPath[1]);
+    return isRemotePath(finderPath) ? this.nodeAt(finderPath) : null;
   }
 
   recents(): FsNode[] {
@@ -263,7 +293,9 @@ export class FileSystem {
     return node.path ? finderPathOf(node.path) : null;
   }
 
+  /** 「最近使用」只记本地文件：远程文件夹没连上时，列不出里面的文件。 */
   noteOpened(path: DiskPath): void {
+    if (isRemotePath(path)) return;
     const recent = this.preferences.get(RECENTS_KEY, isPathList) ?? RECENT_SEED;
     const next = [path, ...recent.filter(other => !samePath(other, path))].slice(0, 20);
     this.preferences.set(RECENTS_KEY, next).catch((error: unknown) => this.errors.handleError(error));
@@ -271,6 +303,10 @@ export class FileSystem {
 
   /** 在目录里新建「untitled folder」，重名时追加序号；返回新名字。 */
   async newFolder(dir: DiskPath, requestedName?: string): Promise<string> {
+    if (isRemotePath(dir)) {
+      this.requireWritable(dir);
+      return this.remoteFiles.makeFolder(dir, requestedName ?? this.t('apps.finder.untitledFolder'), !!requestedName);
+    }
     if (isLocked(dir)) throw new DiskError('EACCES', dir, this.t('error.fileSystem.folderCreateDenied'));
     const name = await this.exclusive(async store => {
       if ((await store.kindOf(dir)) !== 'directory') throw new DiskError('ENOENT', dir);
@@ -310,9 +346,10 @@ export class FileSystem {
     await this.moveToTrashBatch([path]);
   }
 
-  /** 一次操作移进 `~/.Trash` 的条目作为一批撤销；只记录实际移走的文件。 */
+  /** 一次操作移进 `~/.Trash` 的条目作为一批撤销；只记录实际移走的文件。远程文件只能直接删除，见 `RemoteFiles.remove`。 */
   async moveToTrashBatch(paths: readonly DiskPath[]): Promise<void> {
     if (!paths.length) return;
+    this.requireLocal('trash', ...paths);
     const moved: TrashMove[] = [];
     this.pendingTrashMoves.update(count => count + 1);
     try {
@@ -377,6 +414,10 @@ export class FileSystem {
    * 改名与撤销都会把 `finder:tags` 的标签键迁到新路径。
    */
   async renameWith(path: DiskPath, name: string, mode: RenameConflictMode): Promise<DiskPath> {
+    if (isRemotePath(path)) {
+      this.requireRemoteItem(path);
+      return this.remoteFiles.rename(path, name, mode);
+    }
     if (isRequiredDiskPath(path)) throw new DiskError('EACCES', path, this.t('error.fileSystem.itemRequiredRename'));
     const target = await this.exclusive(store => renameWithConflict(store, path, name, mode));
     if (mode !== 'replace' && !samePath(path, target)) this.pushRenameCommand(path, target);
@@ -387,21 +428,30 @@ export class FileSystem {
 
   async duplicate(path: DiskPath): Promise<DiskPath> {
     this.requireWritable(parentOf(path));
+    if (isRemotePath(path)) return this.remoteFiles.copyTo(path, parentOf(path), copyName(path.at(-1)!));
     const target = await this.exclusive(store => duplicateEntry(store, path, this.batchJournal()));
     this.pushCommand(this.copyCommand('duplicate', 'apps.finder.duplicate', path, target));
     this.notifyChanges([target]);
     return target;
   }
 
+  /** 复制到另一个文件夹，也可以在本地和远程文件夹之间复制。 */
   async copyTo(path: DiskPath, dir: DiskPath): Promise<DiskPath> {
     this.requireWritable(dir);
+    if (isRemotePath(path) || isRemotePath(dir)) return this.copyAcross(path, dir);
     const target = await this.exclusive(store => copyEntryTo(store, path, dir, this.batchJournal()));
     this.pushCommand(this.copyCommand('copy', 'shell.menu.copy', path, target));
     this.notifyChanges([target]);
     return target;
   }
 
+  /** 移动到另一个文件夹。到别的磁盘时只复制，不删原来的：中途断开也不会丢东西。 */
   async moveTo(path: DiskPath, dir: DiskPath): Promise<DiskPath> {
+    if (isRemotePath(path) && this.remoteFiles.together(path, dir)) {
+      this.requireRemoteItem(path);
+      return this.remoteFiles.moveTo(path, dir);
+    }
+    if (isRemotePath(path) || isRemotePath(dir)) return this.copyTo(path, dir);
     if (isRequiredDiskPath(path)) throw new DiskError('EACCES', path, this.t('error.fileSystem.itemRequiredMove'));
     this.requireWritable(parentOf(path));
     this.requireWritable(dir);
@@ -416,8 +466,31 @@ export class FileSystem {
 
   async importFiles(dir: DiskPath, files: readonly ImportedFile[]): Promise<DiskPath[]> {
     this.requireWritable(dir);
+    if (isRemotePath(dir))
+      return this.uploadFiles(
+        dir,
+        files.map(({ name, data }) => ({ name, data: new Blob([data as Uint8Array<ArrayBuffer>]) }))
+      );
     const targets = await this.exclusive(store => importEntries(store, dir, files, this.batchJournal()));
     this.notifyChanges(targets);
+    return targets;
+  }
+
+  /** 传进远程文件夹；不用先把整个文件读进内存。 */
+  async uploadFiles(
+    dir: DiskPath,
+    files: readonly { readonly name: string; readonly data: Blob }[]
+  ): Promise<DiskPath[]> {
+    this.requireWritable(dir);
+    const targets: DiskPath[] = [];
+    for (const { name, data } of files)
+      targets.push(
+        await this.remoteFiles.transfer(name, progress => {
+          progress.expect(data.size);
+          const item = { path: [], folder: false, size: data.size };
+          return this.remoteFiles.upload(dir, name, [item], async () => data, progress);
+        })
+      );
     return targets;
   }
 
@@ -438,6 +511,7 @@ export class FileSystem {
   }
 
   async restore(path: DiskPath, dir?: DiskPath): Promise<DiskPath> {
+    if (dir) this.requireLocal('unsupported', dir);
     const target = await this.exclusive(async store => {
       const original = (await store.list(TRASH)).find(entry => entry.name === path.at(-1))?.originalPath;
       if (dir ?? original) this.requireWritable(dir ?? parentOf(original!));
@@ -449,6 +523,7 @@ export class FileSystem {
 
   /** 在条目旁边生成别名文件（`<名字> alias`），返回别名路径。 */
   async makeAlias(path: DiskPath): Promise<DiskPath> {
+    this.requireLocal('unsupported', path);
     const target = await this.exclusive(store => makeAliasEntry(store, path));
     this.notifyChanges([target]);
     return target;
@@ -456,7 +531,7 @@ export class FileSystem {
 
   /** 解析别名指向的条目：不是别名、别名损坏或目标已不存在时为 `null`。 */
   async aliasTarget(node: FsNode): Promise<FsNode | null> {
-    if (!node.path) return null;
+    if (!node.path || isRemotePath(node.path)) return null;
     return this.exclusive(store => resolveAlias(store, node));
   }
 
@@ -472,6 +547,7 @@ export class FileSystem {
 
   /** 把一组条目打成 ZIP 写进目录（归档与同级重名时追加序号），返回落盘路径。 */
   async compressToZip(paths: readonly DiskPath[], dir: DiskPath): Promise<DiskPath> {
+    this.requireLocal('unsupported', dir, ...paths);
     const { compressToZipFile } = await import('../disk/zip');
     const target = await this.exclusive(store => compressToZipFile(store, paths, dir));
     this.notifyChanges([target]);
@@ -490,6 +566,7 @@ export class FileSystem {
   }
 
   read(path: DiskPath): Promise<Uint8Array> {
+    if (isRemotePath(path)) return this.remoteFiles.read(path);
     return this.exclusive(store => store.read(path));
   }
 
@@ -581,7 +658,51 @@ export class FileSystem {
     return { id, original: [...path], target };
   }
 
+  /** 本地和远程之间，或两台远程电脑之间的复制。 */
+  private async copyAcross(path: DiskPath, dir: DiskPath): Promise<DiskPath> {
+    if (isRemotePath(path)) this.requireRemoteItem(path, false);
+    if (this.remoteFiles.together(path, dir)) return this.remoteFiles.copyTo(path, dir);
+    if (isWithin(dir, TRASH)) throw this.volumes.error('trash', path);
+    const name = path.at(-1)!;
+    return this.remoteFiles.transfer(name, async progress => {
+      const [remote, { signal }] = [isRemotePath(path), progress];
+      const items =
+        remote ? await this.remoteFiles.walk(path, signal) : await this.exclusive(store => treeItems(store, path));
+      const read = async (item: TreeItem): Promise<Blob> => {
+        if (remote) return this.remoteFiles.download(path, item, progress);
+        return new Blob([(await this.read([...path, ...item.path])) as Uint8Array<ArrayBuffer>]);
+      };
+      const bytes = items.reduce((sum, item) => sum + item.size, 0);
+      if (isRemotePath(dir)) {
+        progress.expect(remote ? bytes * 2 : bytes);
+        return this.remoteFiles.upload(dir, name, items, read, progress);
+      }
+      validateImportSize(items.map(item => item.size));
+      progress.expect(bytes);
+      const contents: (TreeItem & { data: Uint8Array | null })[] = [];
+      for (const item of items) {
+        signal.throwIfAborted();
+        contents.push({ ...item, data: item.folder ? null : new Uint8Array(await (await read(item)).arrayBuffer()) });
+      }
+      const target = await this.exclusive(store => importTree(store, dir, name, contents, this.batchJournal()));
+      this.notifyChanges([target]);
+      return target;
+    });
+  }
+
+  private requireLocal(problem: 'trash' | 'unsupported', ...paths: readonly DiskPath[]): void {
+    const remote = paths.find(isRemotePath);
+    if (remote) throw this.volumes.error(problem, remote);
+  }
+
+  /** 共享文件夹本身不能改名、移动或整个复制，只能推出。 */
+  private requireRemoteItem(path: DiskPath, changes = true): void {
+    if (path.length < 3) throw this.volumes.error('invalid', path);
+    if (changes) this.requireWritable(parentOf(path));
+  }
+
   private requireWritable(dir: DiskPath): void {
+    if (isRemotePath(dir) && this.isLocked(dir)) throw this.volumes.error('read_only', dir);
     if (isLocked(dir)) throw new DiskError('EACCES', dir, this.t('error.fileSystem.folderDenied'));
   }
 

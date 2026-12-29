@@ -2,7 +2,7 @@ import { Injectable, computed, signal } from '@angular/core';
 
 export type GatewayFrame = Record<string, unknown> & { kind: string };
 export type GatewayLoss = 'rejected' | 'unreachable' | 'disconnected' | 'failed';
-type Channel = 'coding' | 'terminal' | 'files' | 'screen' | 'desktop';
+type Channel = 'coding' | 'terminal' | 'files' | 'folders' | 'screen' | 'desktop';
 export interface GatewayApp {
   readonly id: string;
   readonly name: string;
@@ -17,12 +17,15 @@ export interface GatewayConnection {
   send(frame: object): boolean;
   reconnect(): boolean;
   close(): void;
+  /** 现在能用的会话凭据，只给走 HTTP 的接口放进请求头；没连上时为空。 */
+  headers(): Record<string, string> | undefined;
 }
 
-/** 帧按前缀分派：`shell_` 给终端，`files_` 给远程文件（ADESK-US-219），`screen_` 给远程窗口（ADESK-US-220），其余给编码会话。 */
+/** 帧按前缀分派：`shell_` 给终端，`files_` 给远程文件（ADESK-US-219），`folders_` 给远程文件夹（ADESK-US-223），`screen_` 给远程窗口（ADESK-US-220），其余给编码会话。 */
 export function channelOf(kind: string): Channel {
   if (kind.startsWith('shell_')) return 'terminal';
   if (kind.startsWith('files_')) return 'files';
+  if (kind.startsWith('folders_')) return 'folders';
   if (kind.startsWith('screen_')) return 'screen';
   return 'coding';
 }
@@ -95,6 +98,10 @@ class GatewayTransport {
       opened,
       send: frame => this.listeners.has(listener) && this.send(frame),
       reconnect: () => this.listeners.has(listener) && this.reconnect(listener),
+      headers: () =>
+        this.token && this.ready() && this.listeners.has(listener) ?
+          { Authorization: `Bearer ${this.token}` }
+        : undefined,
       close: () => {
         if (!this.listeners.delete(listener)) return;
         this.trial?.delete(listener);

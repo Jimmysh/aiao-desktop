@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DiskPath } from '../disk/disk-path';
 import { DiskStore } from '../disk/disk-store';
 import { MemoryDiskStore } from '../disk/memory-disk-store';
+import type { RemoteFiles } from '../remote-folders/remote-files';
 import { AppContextFiles, FileStamp, appFilesOver, parseVersion, versionOf } from './app-files';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -18,6 +19,7 @@ async function setup() {
   const notified: (readonly DiskPath[])[] = [];
   const tasks: string[] = [];
   const files: AppContextFiles = appFilesOver({
+    remoteFiles: {} as RemoteFiles,
     run: <T>(task: (disk: DiskStore) => Promise<T>) => {
       tasks.push('run');
       return task(store);
@@ -41,8 +43,14 @@ describe('版本串', () => {
   it('版本是修改时间与大小，写成 <毫秒>:<字节数>；读回的就是写出的；别的写法读不回', () => {
     expect(versionOf({ modified: 1_731_000_000_000, size: 42 })).toBe('1731000000000:42');
     expect(parseVersion('1731000000000:42')).toEqual({ modified: 1_731_000_000_000, size: 42 });
-    for (const bad of ['', 'latest', '1:', ':2', '1:2:3', '-1:2', '1.5:2', '12345678901234567:1', ' 1:2'])
+    for (const bad of ['', 'latest', '1:', ':2', '1:2:', '1:2:a b', '-1:2', '1.5:2', '12345678901234567:1', ' 1:2'])
       expect(parseVersion(bad), bad).toBeNull();
+  });
+
+  it('远程文件的版本带着网关给的那一段', () => {
+    const stamp = { modified: 0, size: 42, remote: 'local-3f2c' };
+    expect(versionOf(stamp)).toBe('0:42:local-3f2c');
+    expect(parseVersion('0:42:local-3f2c')).toEqual(stamp);
   });
 });
 

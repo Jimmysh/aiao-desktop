@@ -119,7 +119,7 @@ function setup(options: Options = {}) {
   const files = options.files ?? [];
   const fs = {
     whenReady: vi.fn(() => options.fsReady ?? Promise.resolve()),
-    nodeAt: vi.fn((path: readonly string[]) =>
+    nodeToRestore: vi.fn((path: readonly string[]) =>
       files.some(file => file.join('/') === path.join('/')) ?
         ({ name: path.at(-1), path, kind: 'file' } as unknown as FsNode)
       : null

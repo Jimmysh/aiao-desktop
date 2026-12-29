@@ -2,7 +2,19 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { on, once } from 'node:events';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, truncate, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  truncate,
+  writeFile
+} from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -176,6 +188,18 @@ test('列出、比对和按标识取：只有变化的条目需要重新取', as
   assert.equal((await call('entries', { query: { share, limit: 0 } })).status, 400);
   assert.equal((await call('entries', { query: { share: 'gone' } })).status, 404);
   assert.equal((await post('by-ids', { ids: 'all' })).status, 400);
+});
+
+test('读不到内容的条目按标识也能取到，桌面才能显示它的名字', async t => {
+  const { root, post } = await start(t);
+  await writeFile(join(root, 'credentials.json'), '{}');
+  await symlink('/', join(root, 'away'));
+  const { rows } = (await post('metadata', { parent: '' })).body;
+  const { entries } = (await post('by-ids', { ids: rows.map(({ id }) => id) })).body;
+  assert.equal(entries.length, rows.length);
+  const blocked = new Map(entries.map(({ name, blocked, size }) => [name, [blocked, size]]));
+  assert.deepEqual(blocked.get('credentials.json'), ['locked', 0]);
+  assert.deepEqual(blocked.get('away'), ['outside', 0]);
 });
 
 test('标识对应的位置换成别的东西后，不会把新内容当成旧条目返回', async t => {

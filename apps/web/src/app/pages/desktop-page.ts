@@ -11,6 +11,8 @@ import { DesktopShell } from '../components/desktop-shell';
 import { DesktopData } from '../data/desktop-data';
 import { Preferences } from '../data/preferences';
 import { DESKTOP_MOUNTED, DESKTOP_REVEALED } from '../desktop-startup';
+import { RemoteFiles } from '../remote-folders/remote-files';
+import { RemoteVolumes } from '../remote-folders/remote-volumes';
 import { AppLauncher } from '../services/app-launcher';
 import { AppNotifications } from '../services/app-notifications';
 import { ApplicationCatalog } from '../services/application-catalog';
@@ -46,6 +48,7 @@ import { nativeExitApproval } from '../services/native-exit-approval';
 import { Overlays } from '../services/overlays';
 import { PageReload } from '../services/page-reload';
 import { PopoverService } from '../services/popover';
+import { RemoteTargets } from '../services/remote-targets';
 import { RuntimeActivity } from '../services/runtime-activity';
 import { Session } from '../services/session';
 import {
@@ -105,6 +108,9 @@ const NATIVE_MENU = 'input,textarea,[contenteditable="true"],.tm-body';
     ApplicationCatalog,
     ApplicationRuntime,
     MenuBarMenus,
+    RemoteTargets,
+    RemoteVolumes,
+    RemoteFiles,
     FileSystem,
     ImageThumbnailCache,
     FileImport,

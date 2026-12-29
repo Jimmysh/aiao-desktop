@@ -29,6 +29,7 @@ import {
   effect,
   inject,
   input,
+  resource,
   signal,
   viewChild,
   viewChildren
@@ -45,16 +46,20 @@ import {
   DiskPath,
   HOME,
   TRASH,
+  VOLUMES,
   VOLUME_NAME,
   diskPathOf,
   displayDiskPath,
   finderPathOf,
+  isRemotePath,
   isWithin,
   parentOf,
   samePath
 } from '../../disk/disk-path';
 import { DiskError } from '../../disk/disk-store';
 import type { TagColor } from '../../disk/tags';
+import type { RemoteSummary } from '../../remote-folders/remote-folder-client';
+import { RemoteVolumes } from '../../remote-folders/remote-volumes';
 import { ApplicationCatalog } from '../../services/application-catalog';
 import { DesktopMenus, FinderCommands, FinderView } from '../../services/desktop-menus';
 import { DesktopWindow } from '../../services/desktop-window';
@@ -124,9 +129,11 @@ import {
   defaultSortDirection,
   folderContents,
   isFinderViewSettings,
+  sortNodes,
   viewSettingsKey,
   type FileOperationRequest
 } from './finder-model';
+import { FinderRemoteBar, FinderTransfers } from './finder-remote';
 import { FinderSidebarOrder } from './finder-sidebar-order';
 import { FinderViewSaver } from './finder-view-saver';
 
@@ -145,6 +152,8 @@ const LIST_COL_KEY_STEP = 16;
 
 /** 全局「显示所有文件扩展名」开关（与显示隐藏文件同一偏好域）。默认显示，保持现状。 */
 const SHOW_ALL_EXTENSIONS_KEY = 'com.apple.finder.AppleShowAllExtensions';
+/** 停下来这么久再去远程电脑上找，不每敲一个字就找一次。 */
+const REMOTE_SEARCH_MS = 250;
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
 
 /** 列表表头可拖宽的三列（Name 占剩余宽度）。 */
@@ -171,6 +180,14 @@ interface RenameConflict {
   readonly name: string;
 }
 
+/** 「立即删除」确认框：要删的条目；远程的另外写明一共删多少，还没数完时为空。 */
+interface DeletePrompt {
+  readonly nodes: readonly FsNode[];
+  readonly summary?: RemoteSummary;
+}
+
+const isRemote = (node: FsNode): boolean => node.path !== null && isRemotePath(node.path);
+
 /**
  * Finder：图标、列表、分栏、画廊四种视图，侧栏、路径栏、搜索、排序与历史。
  *
@@ -190,6 +207,8 @@ interface RenameConflict {
     FileThumbnail,
     TrafficLights,
     FileOperationDialog,
+    FinderRemoteBar,
+    FinderTransfers,
     EmptyTrashDialog,
     FileDrop,
     FocusTrap,
@@ -231,6 +250,7 @@ export class FinderApp implements FinderCommands {
 
   private readonly win = inject(DesktopWindow);
   private readonly fs = inject(FileSystem);
+  private readonly volumes = inject(RemoteVolumes);
   private readonly fileExport = inject(FileExport);
   private readonly showHidden = inject(FinderPreferences).showHiddenFiles;
   private readonly opener = inject(FileOpener);
@@ -281,10 +301,24 @@ export class FinderApp implements FinderCommands {
   /** 最近一次右键/键盘菜单的位置与触发方式，简介面板贴着它开、按触发方式决定焦点去向。 */
   private menuPoint: { x: number; y: number } | null = null;
   /** 导航之前键盘焦点在内容区里（或停在窗口本身）：导航之后条目重新渲染，焦点要交给新的 Tab 停靠点。 */
-  private refocus = false;
+  private refocus: boolean | 'waiting' = false;
   private readonly displayPath = computed(() => {
     const path = this.path();
-    return path[0] === VOLUME_NAME ? [VOLUME_NAME, ...displayDiskPath(path.slice(1))] : path;
+    if (path[0] === VOLUME_NAME) return [VOLUME_NAME, ...displayDiskPath(path.slice(1))];
+    if (path[0] === 'Network') return [this.sidebarName('Network'), ...path.slice(1)];
+    if (isRemotePath(path)) return [this.computerOf(path) ?? VOLUMES, ...path.slice(1)];
+    return path;
+  });
+  /** 远程文件夹在那台电脑上找，本地没有完整的目录树。 */
+  private readonly remoteSearch = resource({
+    params: () => {
+      const query = this.query().trim();
+      return query && isRemotePath(this.path()) ? { path: this.path(), query } : undefined;
+    },
+    loader: async ({ params: { path, query }, abortSignal }) => {
+      await new Promise(resolve => setTimeout(resolve, REMOTE_SEARCH_MS));
+      return abortSignal.aborted ? [] : this.fs.remoteFiles.search(path, query, abortSignal);
+    }
   });
   protected readonly i18n = useI18n();
   protected readonly views = [
@@ -301,8 +335,11 @@ export class FinderApp implements FinderCommands {
   protected readonly renameBox = signal<RenameBox | null>(null);
   protected readonly renameConflict = signal<RenameConflict | null>(null);
   /** 「立即删除」确认框的目标条目。 */
-  protected readonly deletePrompt = signal<FsNode | null>(null);
+  protected readonly deletePrompt = signal<DeletePrompt | null>(null);
+  /** 推出前确认丢弃还没上传的内容；值是远程文件夹的名字。 */
+  protected readonly ejectPrompt = signal<string | null>(null);
 
+  protected readonly remoteIcons = { blocked: 'g-lock', pending: 'g-clock-a', conflict: 'g-info' } as const;
   protected readonly favouritesGroup = FAVOURITES_GROUP;
   protected readonly sidebarGroups = this.sidebarOrder.groups;
   protected readonly sidebarPlaceRemoving = signal(false);
@@ -334,13 +371,21 @@ export class FinderApp implements FinderCommands {
   protected readonly listWidths = signal<Readonly<Record<ListColumn, number>>>({ date: 184, size: 76, kind: 112 });
   /** 状态栏的剩余容量：`navigator.storage.estimate` 算出来，拿不到就只显示条数。 */
   protected readonly diskAvailable = signal<string | null>(null);
-  protected readonly items = computed(() =>
-    folderContents(this.fs, this.path(), this.query(), this.sort(), this.showHidden(), this.sortDirection())
-  );
+  protected readonly items = computed(() => {
+    if (this.query().trim() && isRemotePath(this.path())) {
+      const found = this.remoteSearch.hasValue() ? this.remoteSearch.value() : [];
+      return sortNodes([...found], this.sort(), this.sortDirection());
+    }
+    return folderContents(this.fs, this.path(), this.query(), this.sort(), this.showHidden(), this.sortDirection());
+  });
+  /** 在「网络」或远程文件夹里，上方显示连接情况。 */
+  protected readonly remotePlace = computed(() => this.path()[0] === 'Network' || isRemotePath(this.path()));
+  /** 正在看的远程文件夹不能更改。 */
+  protected readonly readOnly = computed(() => isRemotePath(this.path()) && this.fs.isLocked(this.path()));
   /** 状态栏文字。不做成实时区域：剩余空间在窗口打开后才算出来，一更新就会盖掉读屏正在念的窗口标题或条目。 */
   protected readonly statusText = computed(() => {
     const count = this.items().length;
-    const available = this.diskAvailable();
+    const available = this.remotePlace() ? null : this.diskAvailable();
     return (
       this.i18n.t(count === 1 ? 'apps.finder.itemCount' : 'apps.finder.itemsCount', { count }) +
       (available === null ? '' : this.i18n.t('apps.finder.availableSpace', { size: available }))
@@ -365,7 +410,9 @@ export class FinderApp implements FinderCommands {
   /** 在 Applications 里：同名的非包条目占着位置，让某些预装应用没有包时，说清楚它们仍可从别处打开（D-17）。 */
   protected readonly applicationsNote = computed(() => {
     const path = this.path();
-    return path.length === 2 && path[1] === 'Applications' && !this.query() ? this.catalog.conflictNote() : null;
+    return path.length === 2 && path[0] === VOLUME_NAME && path[1] === 'Applications' && !this.query() ?
+        this.catalog.conflictNote()
+      : null;
   });
   protected readonly fileActionNode = computed(() => this.selectedNode());
   protected readonly title = computed(() =>
@@ -374,6 +421,7 @@ export class FinderApp implements FinderCommands {
   protected readonly canGoBack = computed(() => this.history().index > 0);
   protected readonly canGoForward = computed(() => this.history().index < this.history().entries.length - 1);
   protected readonly emptyText = computed(() => {
+    if (this.remotePlace()) return this.remoteEmptyText();
     const disk = this.fs.state();
     if (disk === 'mounting') return this.i18n.t('apps.finder.mounting');
     if (disk === 'failed') return this.i18n.t('error.fileSystem.hdUnavailable', { reason: this.fs.error() ?? '' });
@@ -463,12 +511,14 @@ export class FinderApp implements FinderCommands {
     effect(() => this.win.restoreOptions.set({ path: this.path() }));
     /* 窗口标题就是当前目录（搜索时是搜索词）：读屏念出的窗口名与 Dock 菜单里的窗口列表都跟着它走。 */
     effect(() => this.win.title.set(this.title() ?? this.win.app.name));
+    this.fs.follow(() => {
+      const columns = this.columns().chain.flatMap(({ node, file }) => (node.path && !file ? [node.path] : []));
+      return [this.path(), ...columns];
+    });
     afterRenderEffect(() => {
       this.items();
       this.columns();
-      if (!this.refocus) return;
-      this.refocus = false;
-      this.focusTabStop();
+      this.takeFocus();
     });
     afterRenderEffect(() => {
       this.items();
@@ -532,7 +582,19 @@ export class FinderApp implements FinderCommands {
       this.toast.show('apps.finder.noFilesTagged', { tag: this.sidebarName(place) });
       return;
     }
-    this.nav(PLACES[place] ?? HOME_PATH);
+    this.nav(this.placePath(place) ?? HOME_PATH);
+  }
+
+  canEject(): boolean {
+    return this.path()[0] === VOLUMES;
+  }
+
+  /** 推出正在看的远程文件夹；有没上传的内容时先问。 */
+  eject(): void {
+    const [root, name] = this.path();
+    if (root !== VOLUMES) return;
+    if (this.volumes.unsentIn(name).length) this.ejectPrompt.set(name);
+    else this.finishEject(name);
   }
 
   setView(view: FinderView): void {
@@ -701,6 +763,7 @@ export class FinderApp implements FinderCommands {
 
   /** 侧栏条目与分组头的显示名：内置位置与标签按当前语言解析，其余（用户文件夹、用户名）原样显示。 */
   protected sidebarName(name: string): string {
+    if (name.startsWith(`${VOLUMES}/`)) return name.slice(VOLUMES.length + 1);
     const key = FinderApp.SIDEBAR_NAMES[name];
     return key ? this.i18n.t(key) : name;
   }
@@ -772,9 +835,47 @@ export class FinderApp implements FinderCommands {
   protected finishDeleteImmediately(confirmed: boolean, event?: Event): void {
     event?.preventDefault();
     event?.stopPropagation();
-    const node = this.deletePrompt();
+    const nodes = this.deletePrompt()?.nodes;
     this.deletePrompt.set(null);
-    if (confirmed && node) this.deleteImmediately(node);
+    if (confirmed && nodes) void this.deleteImmediately(nodes);
+  }
+
+  /** 说明条里的配对表单要收起来了：焦点交给刚列出来的内容。 */
+  protected focusContent(): void {
+    this.refocus = true;
+    afterNextRender(() => this.takeFocus(), { injector: this.injector });
+  }
+
+  /** 推出确认框：Cancel / 丢弃并推出。 */
+  protected finishEject(name: string | null, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    this.ejectPrompt.set(null);
+    if (name === null) return;
+    const computer = this.computerOf(this.path());
+    this.nav(computer === undefined ? ['Network'] : ['Network', computer]);
+    this.volumes.eject(name).catch((error: unknown) => this.toast.show(describeDiskError(error)));
+  }
+
+  /** 删除确认框里的说明：远程文件没有废纸篓，写明一共删多少。 */
+  protected deleteMessage({ nodes, summary }: DeletePrompt): string {
+    if (!nodes.some(isRemote)) return this.i18n.t('apps.finder.deleteMessage');
+    const message = this.i18n.t('apps.finder.remote.deleteMessage', {
+      computer: this.computerOf(nodes[0].path!) ?? ''
+    });
+    if (!summary) return message;
+    const total = this.i18n.t('apps.finder.remote.deleteTotal', {
+      count: summary.items,
+      size: formatSize(summary.bytes)
+    });
+    return `${message} ${total}`;
+  }
+
+  /** 一栏里没有条目时的说明；远程文件夹可能还在载入，或者读不到。 */
+  protected columnEmptyText(node: FsNode): string {
+    return node.path && isRemotePath(node.path) ?
+        this.folderProblem(node.path)
+      : this.i18n.t('apps.finder.emptyColumn');
   }
 
   protected dropSidebarPlace(event: CdkDragDrop<FinderSidebarGroup, FinderSidebarGroup, string>): void {
@@ -914,11 +1015,12 @@ export class FinderApp implements FinderCommands {
 
   protected placeOn(place: string): boolean {
     const path = this.path();
+    if (isRemotePath(path)) return place === path.slice(0, 2).join('/');
     return place === path.at(-1) || (PLACES[place] ?? []).join('/') === path.join('/');
   }
 
   protected placeDirectory(place: string): DiskPath | null {
-    const path = PLACES[place];
+    const path = this.placePath(place);
     return path ? diskPathOf(path) : null;
   }
 
@@ -959,7 +1061,7 @@ export class FinderApp implements FinderCommands {
       /* ⌥⌘⌫：跳过废纸篓直接删，先弹确认框。 */
       event.preventDefault();
       event.stopPropagation();
-      if (node.path) this.deletePrompt.set(node);
+      if (node.path) this.askDelete([node]);
       return;
     }
     if (node && event.key === 'F2') {
@@ -1017,6 +1119,10 @@ export class FinderApp implements FinderCommands {
   protected goUp(): void {
     const path = this.path();
     if (path.length < 2) return;
+    if (path.length === 2 && isRemotePath(path)) {
+      this.jump(0);
+      return;
+    }
     this.nav(path.slice(0, -1));
     const name = path.at(-1);
     if (name) this.selectPath([...path.slice(0, -1), name]);
@@ -1050,7 +1156,7 @@ export class FinderApp implements FinderCommands {
   }
 
   protected openColumnFile(node: FsNode): void {
-    if (node.kind === 'file') this.openNode(node);
+    if (node.kind === 'file' || node.remote?.share) this.openNode(node);
   }
 
   /** 改名输入框失焦即提交（像 Finder），但不把焦点抢回来。 */
@@ -1081,7 +1187,13 @@ export class FinderApp implements FinderCommands {
   }
 
   protected jump(index: number): void {
-    this.nav(this.path().slice(0, index + 1));
+    const path = this.path();
+    const computer = index === 0 && isRemotePath(path) ? this.computerOf(path) : undefined;
+    this.nav(
+      computer !== undefined ? ['Network', computer]
+      : index === 0 && isRemotePath(path) ? ['Network']
+      : path.slice(0, index + 1)
+    );
   }
 
   protected sortMenu(anchor: HTMLElement, event: MouseEvent): void {
@@ -1120,7 +1232,13 @@ export class FinderApp implements FinderCommands {
           run: () => this.togglePathBar()
         },
         '-',
-        { id: 'nf', label: this.i18n.t('shell.menu.newFolder'), key: '⇧⌘N', run: () => this.newFolder() },
+        {
+          id: 'nf',
+          label: this.i18n.t('shell.menu.newFolder'),
+          key: '⇧⌘N',
+          disabled: this.readOnly(),
+          run: () => this.newFolder()
+        },
         {
           id: 'import',
           label: this.i18n.t('apps.finder.importFiles'),
@@ -1226,7 +1344,12 @@ export class FinderApp implements FinderCommands {
     this.popover.contextMenu(
       event,
       [
-        { id: 'nf', label: this.i18n.t('shell.menu.newFolder'), run: () => this.newFolder() },
+        {
+          id: 'nf',
+          label: this.i18n.t('shell.menu.newFolder'),
+          disabled: this.readOnly(),
+          run: () => this.newFolder()
+        },
         { id: 'gi', label: this.i18n.t('shell.menu.getInfo'), run: () => this.showFolderInfo() },
         '-',
         {
@@ -1278,13 +1401,20 @@ export class FinderApp implements FinderCommands {
   protected label(item: FsNode): string {
     /* 无障碍名用真名（应用用清单名）：扩展名隐藏时读屏仍能区分重名的 .md 与 .txt。 */
     const name = this.catalog.manifestAt(item.path)?.name ?? item.name;
-    return itemLabel({ ...item, name }, this.i18n.t);
+    const label = itemLabel({ ...item, name }, this.i18n.t);
+    const mark = this.remoteMark(item);
+    return mark ? `${label}, ${this.i18n.t(`apps.finder.remote.mark.${mark}`)}` : label;
+  }
+
+  /** 远程条目图标角上的标记：读不了、等着上传，或者两边都改过。 */
+  protected remoteMark({ remote }: FsNode): 'blocked' | 'pending' | 'conflict' | null {
+    return remote?.blocked ? 'blocked' : (remote?.unsent ?? null);
   }
 
   protected displayName(item: FsNode): string {
     if (item.path && samePath(item.path, HOME)) return USER_PROFILE.name;
     const name = this.catalog.manifestAt(item.path)?.name ?? item.name;
-    if (!this.showExtensions()) {
+    if (!this.showExtensions() && !item.remote?.target) {
       const dot = name.lastIndexOf('.');
       if (dot > 0 && !isPackageName(name)) return name.slice(0, dot);
     }
@@ -1293,7 +1423,7 @@ export class FinderApp implements FinderCommands {
 
   /** 别名条目：图标角上带箭头角标（FILEOPS 的 `isAliasNode`）。 */
   protected isAlias(item: FsNode): boolean {
-    return Boolean(item.path && isAliasNode(item));
+    return Boolean(item.path && !item.remote && isAliasNode(item));
   }
 
   protected displayIcon(item: FsNode): string {
@@ -1387,7 +1517,7 @@ export class FinderApp implements FinderCommands {
   }
 
   protected canFileDrag(node: FsNode): boolean {
-    return Boolean(node.path) && !this.catalog.appIdOf(node);
+    return Boolean(node.path) && !node.remote?.blocked && !this.catalog.appIdOf(node);
   }
 
   protected dropFile(event: CdkDragDrop<DiskPath | null, DiskPath | null, FsNode>): void {
@@ -1546,6 +1676,11 @@ export class FinderApp implements FinderCommands {
 
   private trashNodes(nodes: readonly FsNode[]): void {
     if (this.isTrash() || !nodes.length) return;
+    /* 远程电脑的文件不进这里的废纸篓，只能直接删除，先问清楚。 */
+    if (nodes.some(isRemote)) {
+      this.askDelete(nodes);
+      return;
+    }
     this.setSelection([]);
     void this.fs
       .moveToTrashBatch(nodes.flatMap(node => (node.path ? [node.path] : [])))
@@ -1712,12 +1847,15 @@ export class FinderApp implements FinderCommands {
     const inTrash = Boolean(node?.path && isWithin(node.path, TRASH));
     const restorable = Boolean(node?.path && samePath(parentOf(node.path), TRASH));
     const tags = node.path ? this.fs.tagsOf(node) : [];
+    const { remote } = node;
+    /* 远程条目不能更改时，改名、复制和删除都做不了；压缩、别名和标签只有本地磁盘有。 */
+    const fixed = !node.path || (remote ? !remote.writable || remote.blocked !== null : false);
     return [
       { id: 'o', label: this.i18n.t('shell.menu.open'), run: () => this.openNode(node) },
       {
         id: 'w',
         label: this.i18n.t('apps.finder.openWith'),
-        disabled: node?.kind !== 'file' || isPackageName(name),
+        disabled: node?.kind !== 'file' || isPackageName(name) || !!remote?.blocked,
         submenu:
           node.kind === 'file' && !isPackageName(name) ?
             openWithCommands(
@@ -1740,30 +1878,30 @@ export class FinderApp implements FinderCommands {
           showInfoPanel(this.popover, node, menuPoint ?? undefined, menuKeyboard);
         }
       },
-      { id: 'r', label: this.i18n.t('apps.finder.rename'), disabled: !node?.path, run: () => this.startRename(node) },
+      { id: 'r', label: this.i18n.t('apps.finder.rename'), disabled: fixed, run: () => this.startRename(node) },
       {
         id: 'compress',
         label: compressLabel(this.compressNames(node), this.i18n.t),
-        disabled: inTrash || !node.path,
+        disabled: inTrash || !node.path || !!remote,
         run: () => this.compress(node)
       },
       {
         id: 'd',
         label: this.i18n.t('apps.finder.duplicate'),
         key: '⌘D',
-        disabled: inTrash,
+        disabled: inTrash || (!!remote && fixed),
         run: () => this.duplicate(node)
       },
       {
         id: 'alias',
         label: this.i18n.t('apps.finder.makeAlias'),
-        disabled: inTrash || !node.path,
+        disabled: inTrash || !node.path || !!remote,
         run: () => this.makeAlias(node)
       },
       {
         id: 'download',
         label: this.i18n.t('apps.finder.downloadFile'),
-        disabled: !exportableFile(node),
+        disabled: !exportableFile(node) || !!remote?.blocked,
         run: () => void this.fileExport.download(node)
       },
       '-',
@@ -1786,17 +1924,25 @@ export class FinderApp implements FinderCommands {
             label: this.i18n.t('apps.finder.deleteImmediately'),
             key: '⌥⌘⌫',
             disabled: !node.path,
-            run: () => this.deletePrompt.set(node)
+            run: () => this.askDelete([node])
           }
         ]
-      : [{ id: 't', label: this.i18n.t('shell.menu.moveToTrash'), key: '⌘⌫', run: () => this.trashItem(node) }]),
+      : [
+          {
+            id: 't',
+            label: this.i18n.t(remote ? 'apps.finder.remote.delete' : 'shell.menu.moveToTrash'),
+            key: '⌘⌫',
+            disabled: !!remote && fixed,
+            run: () => this.trashItem(node)
+          }
+        ]),
       '-',
       {
         id: 'tags',
         label: this.i18n.t('apps.finder.tags'),
-        disabled: !node.path,
+        disabled: !node.path || !!remote,
         submenu:
-          node.path ?
+          node.path && !remote ?
             tagCommands(FINDER_TAG_COLORS, tags, next => this.setNodeTags(node, next), this.i18n.t)
           : undefined
       },
@@ -1821,6 +1967,10 @@ export class FinderApp implements FinderCommands {
 
   private startRename(node: FsNode): void {
     if (!node?.path) return;
+    if (node.remote?.blocked || (node.remote && !node.remote.writable)) {
+      this.toast.show(`error.remoteFolder.${node.remote.blocked ?? 'read_only'}`);
+      return;
+    }
     this.renameBox.set(null);
     this.renaming.set({ path: node.path, value: node.name });
     this.updateRenameBox(this.renameAnchorForPath(node.path));
@@ -1996,17 +2146,70 @@ export class FinderApp implements FinderCommands {
     else this.trashNodes([node]);
   }
 
+  /** 弹出「立即删除」确认框；远程条目同时去数一共要删多少，数完补进说明里。 */
+  private askDelete(nodes: readonly FsNode[]): void {
+    const prompt: DeletePrompt = { nodes };
+    this.deletePrompt.set(prompt);
+    const paths = nodes.filter(isRemote).map(({ path }) => path!);
+    if (!paths.length) return;
+    this.fs.remoteFiles.summary(paths).then(
+      summary => {
+        if (this.deletePrompt() === prompt) this.deletePrompt.set({ nodes, summary });
+      },
+      (error: unknown) => {
+        if (this.deletePrompt() !== prompt) return;
+        this.deletePrompt.set(null);
+        this.toast.show(describeDiskError(error));
+      }
+    );
+  }
+
   /** 立即删除：跳过废纸篓，经确认框后直接删掉（不进撤销栈）。 */
-  private deleteImmediately(node: FsNode): void {
-    const path = node.path;
-    if (!path) return;
-    void this.fs
-      .run(store => store.remove(path))
-      .then(() => {
-        this.fs.notifyChanges([path]);
-        this.setSelection([]);
-      })
-      .catch((error: unknown) => this.toast.show(describeDiskError(error)));
+  private async deleteImmediately(nodes: readonly FsNode[]): Promise<void> {
+    this.refocus = 'waiting';
+    try {
+      for (const { path } of nodes) {
+        if (!path) continue;
+        if (isRemotePath(path)) await this.fs.remoteFiles.remove(path);
+        else {
+          await this.fs.run(store => store.remove(path));
+          this.fs.notifyChanges([path]);
+        }
+      }
+      this.setSelection([]);
+    } catch (error) {
+      this.toast.show(describeDiskError(error));
+    }
+  }
+
+  /** 侧栏位置的路径；远程文件夹的位置名就是它的路径。 */
+  private placePath(place: string): readonly string[] | null {
+    return place.startsWith(`${VOLUMES}/`) ? place.split('/') : (PLACES[place] ?? null);
+  }
+
+  /** 远程文件夹在哪台电脑上。 */
+  private computerOf(path: readonly string[]): string | undefined {
+    return this.volumes.volumes().find(({ name }) => name === path[1])?.computer;
+  }
+
+  private remoteEmptyText(): string {
+    const [root, name] = this.path();
+    if (root === 'Network') {
+      const computer = this.volumes.computers().find(computer => computer.name === name);
+      if (computer?.state !== 'online') return '';
+      return this.i18n.t('apps.finder.remote.noShares', { computer: computer.name });
+    }
+    if (!this.query().trim()) return this.folderProblem(this.path());
+    const failed = this.remoteSearch.error();
+    if (failed) return describeDiskError(failed);
+    return this.i18n.t(this.remoteSearch.isLoading() ? 'apps.finder.remote.searching' : 'apps.finder.noResults');
+  }
+
+  /** 远程文件夹为什么没有条目：还在载入、读不到，或者本来就是空的。 */
+  private folderProblem(path: DiskPath): string {
+    const status = this.volumes.status(path);
+    if (status === 'loading') return this.i18n.t('apps.finder.remote.loading');
+    return this.i18n.t(status ? `error.remoteFolder.${status}` : 'apps.finder.emptyFolder');
   }
 
   private duplicate(node: FsNode): void {
@@ -2057,7 +2260,19 @@ export class FinderApp implements FinderCommands {
 
   /** 打开一个条目：别名先解析目标（FILEOPS 的 `resolveAlias`），文件交给打开器，文件夹进入它。搜索结果与「最近使用」不在当前路径下，按绝对路径进入。 */
   private openNode(node: FsNode): void {
-    if (node.kind === 'file' && node.path && isAliasNode(node)) {
+    const { blocked, target, share } = node.remote ?? {};
+    if (blocked) {
+      this.toast.show(`error.remoteFolder.${blocked}`);
+      return;
+    }
+    if (target && share) {
+      this.volumes.mount(target, share).then(
+        path => this.nav(path),
+        (error: unknown) => this.toast.show(describeDiskError(error))
+      );
+      return;
+    }
+    if (node.kind === 'file' && node.path && !node.remote && isAliasNode(node)) {
       void this.fs.aliasTarget(node).then(
         target => {
           if (target) this.openNode(target);
@@ -2140,6 +2355,34 @@ export class FinderApp implements FinderCommands {
 
   private focusTabStop(): void {
     this.body().nativeElement.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }
+
+  /**
+   * 把焦点交给内容区的停靠点；没有内容时，远程的交给说明条里要用户做的那一步（输配对码、去登记），其余交给窗口。
+   * 远程文件夹的内容还没到、要删的条目还没消失时先等着，用户自己去了别处就不抢。
+   */
+  private takeFocus(): void {
+    if (!this.refocus) return;
+    const body = this.body().nativeElement;
+    const window = body.closest<HTMLElement>('.win');
+    const { activeElement } = body.ownerDocument;
+    const lost = !activeElement || activeElement === body.ownerDocument.body;
+    if (this.refocus === 'waiting' && !lost && activeElement !== window) {
+      /* 还在这个窗口里就接着等，焦点丢了再接手；去了别处就不管了。 */
+      if (!window?.contains(activeElement)) this.refocus = false;
+      return;
+    }
+    const loading = isRemotePath(this.path()) && this.volumes.status(this.path()) === 'loading';
+    const stop =
+      body.querySelector<HTMLElement>('[data-autofocus]') ??
+      (loading ? null : window?.querySelector<HTMLElement>('[data-remote-code], [data-remote-register]'));
+    if (stop) {
+      this.refocus = false;
+      stop.focus();
+      return;
+    }
+    if (lost) window?.focus();
+    this.refocus = this.remotePlace() && 'waiting';
   }
 
   /**

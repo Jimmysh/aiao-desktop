@@ -48,6 +48,7 @@ function fakeGateway() {
       return true;
     }),
     reconnect: vi.fn(() => true),
+    headers: () => undefined,
     close: vi.fn()
   };
   const gateways = {

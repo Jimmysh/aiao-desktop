@@ -64,6 +64,20 @@ export interface TransferOptions {
   readonly progress?: (bytes: number) => void;
 }
 
+export interface ReadOptions extends TransferOptions {
+  /** 手里这份内容的版本；远程没变就不再传一遍。 */
+  readonly known?: string | null;
+  /** 超过这么多字节就不读，抛出 {@link RemoteTooLargeError}。 */
+  readonly limit?: number;
+}
+
+export class RemoteTooLargeError extends Error {
+  constructor(readonly size: number) {
+    super(`Shared file is too large: ${size}`);
+    this.name = 'RemoteTooLargeError';
+  }
+}
+
 export interface RemoteSummary {
   readonly items: number;
   readonly bytes: number;
@@ -79,9 +93,16 @@ export interface RemoteFolderAccess {
 
 type Changed = RemoteEntry & { readonly updatedAt: string };
 
+interface RequestOptions {
+  readonly query?: Record<string, string>;
+  readonly body?: object;
+  readonly headers?: Record<string, string>;
+  readonly signal?: AbortSignal;
+}
+
 const cancelled = (signal: AbortSignal | undefined): RemoteFolderProblem => (signal?.aborted ? 'cancelled' : 'offline');
 
-/** 直接调用网关共享文件夹接口（ADESK-US-223）。列出文件夹走 QueryCache，不在这里。 */
+/** 直接调用网关共享文件夹接口（ADESK-US-223）。界面上显示的文件夹走 QueryCache，不用这里的 `list`。 */
 export class RemoteFolderClient {
   constructor(private readonly access: RemoteFolderAccess) {}
 
@@ -90,9 +111,41 @@ export class RemoteFolderClient {
     return readShares(shares) ?? this.broken();
   }
 
-  /** 内容留在 Blob 里，大文件由浏览器放到磁盘上，不占网页内存。 */
-  async read(share: string, path: string, { signal, progress }: TransferOptions = {}): Promise<RemoteContent> {
-    const response = await this.request('GET', 'content', { query: { share, path }, signal });
+  /** 列出一层，条目多时分几次取完。 */
+  async list(share: string, path: string, signal?: AbortSignal): Promise<readonly RemoteEntry[]> {
+    const found: RemoteEntry[] = [];
+    let after: string | undefined;
+    do {
+      const query = { share, path, ...(after !== undefined && { after }) };
+      const page = (await this.json('GET', 'entries', { query, signal })) as { entries?: unknown; next?: unknown };
+      found.push(...this.entries(page.entries));
+      after = typeof page.next === 'string' ? page.next : undefined;
+    } while (after !== undefined);
+    return found;
+  }
+
+  /** 按名字在远程电脑上查找，不看内容。 */
+  async search(share: string, path: string, query: string, signal?: AbortSignal): Promise<readonly RemoteEntry[]> {
+    const found = (await this.json('POST', 'search', { body: { share, path, query }, signal })) as {
+      entries?: unknown;
+    };
+    return this.entries(found.entries);
+  }
+
+  /** 内容留在 Blob 里，大文件由浏览器放到磁盘上，不占网页内存。`known` 仍是最新时返回 `null`。 */
+  async read(
+    share: string,
+    path: string,
+    { signal, progress, known, limit = Infinity }: ReadOptions = {}
+  ): Promise<RemoteContent | null> {
+    const headers = known ? { 'If-None-Match': `"${known}"` } : undefined;
+    const response = await this.request('GET', 'content', { query: { share, path }, headers, signal });
+    if (response.status === 304) return null;
+    const size = Number(response.headers.get('content-length'));
+    if (size > limit) {
+      await response.body?.cancel();
+      throw new RemoteTooLargeError(size);
+    }
     const version = /^"([\w-]{1,128})"$/u.exec(response.headers.get('etag') ?? '')?.[1] ?? this.broken();
     let received = 0;
     const counted = response.body?.pipeThrough(
@@ -184,6 +237,11 @@ export class RemoteFolderClient {
     return readEntry(entry) ?? this.broken();
   }
 
+  private entries(value: unknown): readonly RemoteEntry[] {
+    if (!Array.isArray(value)) return this.broken();
+    return value.map(item => readEntry(item) ?? this.broken());
+  }
+
   private broken(): never {
     throw new RemoteFolderError('unavailable');
   }
@@ -193,7 +251,7 @@ export class RemoteFolderClient {
     return `${this.access.origin}/files/v1/${name}${search && `?${search}`}`;
   }
 
-  private async json(method: string, name: string, options: Parameters<RemoteFolderClient['request']>[2] = {}) {
+  private async json(method: string, name: string, options: RequestOptions = {}) {
     const response = await this.request(method, name, options);
     const body: unknown = await response.json().catch(() => null);
     return body && typeof body === 'object' ? body : this.broken();
@@ -202,15 +260,15 @@ export class RemoteFolderClient {
   private async request(
     method: string,
     name: string,
-    { query, body, signal }: { query?: Record<string, string>; body?: object; signal?: AbortSignal } = {}
+    { query, body, headers, signal }: RequestOptions = {}
   ): Promise<Response> {
-    const headers = this.access.headers();
-    if (!headers) throw new RemoteFolderError('offline');
+    const access = this.access.headers();
+    if (!access) throw new RemoteFolderError('offline');
     let response: Response;
     try {
       response = await fetch(this.url(name, query), {
         method,
-        headers: { ...headers, ...(body && { 'Content-Type': 'application/json' }) },
+        headers: { ...access, ...headers, ...(body && { 'Content-Type': 'application/json' }) },
         ...(body && { body: JSON.stringify(body) }),
         credentials: 'omit',
         redirect: 'error',
@@ -221,7 +279,7 @@ export class RemoteFolderClient {
     } catch (error) {
       throw new RemoteFolderError(cancelled(signal), { cause: error });
     }
-    if (response.ok) return response;
+    if (response.ok || response.status === 304) return response;
     throw new RemoteFolderError(problemOf(response.status, await response.json().catch(() => null)));
   }
 }

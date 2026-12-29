@@ -2,6 +2,20 @@ import { FOLDER_KIND, fileKind, formatSize, isPackageName } from './disk-kinds';
 import { DiskPath, TRASH, VOLUME_NAME, samePath } from './disk-path';
 import { DiskStore } from './disk-store';
 
+/** 远程文件夹里的条目多出来的信息（ADESK-US-219）；本地条目没有。 */
+export interface RemoteNodeInfo {
+  readonly writable: boolean;
+  /** 看得到名字、读不到内容的原因。 */
+  readonly blocked: 'locked' | 'outside' | 'missing' | 'special' | null;
+  /** 文件内容的版本。 */
+  readonly version?: string;
+  /** 断线时保存、还没传过去；`conflict` 是远程已经变了，等用户决定。 */
+  readonly unsent?: 'pending' | 'conflict';
+  /** 「网络」里的一台电脑，或它共享的一个文件夹；还没有挂载，没有路径。 */
+  readonly target?: string;
+  readonly share?: string;
+}
+
 /** 磁盘上的一个条目，Finder、桌面与聚焦搜索都读它。整棵树不可变，磁盘一变就重新组装。 */
 export interface FsNode {
   /** 真实磁盘条目的行 ID；卷根与 Finder 虚拟条目没有此值。 */
@@ -22,6 +36,7 @@ export interface FsNode {
   readonly hidden: boolean;
   /** 文件与程序包没有子项。 */
   readonly children?: readonly FsNode[];
+  readonly remote?: RemoteNodeInfo;
 }
 
 /** 组装目录树用的一行：库里的 `DesktopFile`，或单测里从存储后端列出来的条目。 */

@@ -7,13 +7,16 @@ import {
   OPERATION_UNDO_LIMIT,
   OperationHistory,
   copyEntryToPath,
+  copyName,
   copyEntryTo as copyToWithJournal,
   duplicateEntry as duplicateWithJournal,
+  importTree,
   importFiles as importWithJournal,
   moveEntryTo,
   renameEntry,
   renameWithConflict,
   restoreEntry,
+  treeItems,
   validateImportSize,
   validateName,
   type FileCommand,
@@ -409,5 +412,37 @@ describe('OperationHistory（撤销/重做栈）', () => {
   it('默认上限与旧废纸篓撤销一致（50）', () => {
     expect(OPERATION_UNDO_LIMIT).toBe(50);
     expect(new OperationHistory().label()).toBeNull();
+  });
+});
+
+describe('在磁盘之间搬一棵树', () => {
+  it('列出文件夹和里面的全部内容，上级在前面', async () => {
+    const store = await setup();
+    await store.mkdir([...DESKTOP, 'docs']);
+    await store.write([...DESKTOP, 'docs', 'a.txt'], bytes('a'));
+    expect(await treeItems(store, [...DESKTOP, 'docs'])).toEqual([
+      { path: [], folder: true, size: 0 },
+      { path: ['a.txt'], folder: false, size: 1 }
+    ]);
+    expect(await treeItems(store, note)).toEqual([{ path: [], folder: false, size: 8 }]);
+    await expect(treeItems(store, [...DESKTOP, 'none'])).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('整棵写进来，重名时加序号；中途失败时什么都不留', async () => {
+    const store = await setup();
+    const tree = [
+      { path: [], folder: true, size: 0, data: null },
+      { path: ['a.txt'], folder: false, size: 1, data: bytes('a') }
+    ];
+    expect(await importTree(store, DESKTOP, 'docs', tree, journal())).toEqual([...DESKTOP, 'docs']);
+    expect(await importTree(store, DESKTOP, 'docs', tree, journal())).toEqual([...DESKTOP, 'docs 2']);
+    expect(await store.read([...DESKTOP, 'docs 2', 'a.txt'])).toEqual(bytes('a'));
+    const bad = [...tree, { path: ['x', 'b/c'], folder: false, size: 1, data: bytes('b') }];
+    await expect(importTree(store, DESKTOP, 'bad', bad, journal())).rejects.toThrow();
+    expect(await store.kindOf([...DESKTOP, 'bad'])).toBeNull();
+  });
+
+  it('就地复制的名字保留扩展名', () => {
+    expect(['a.txt', 'README', '.env'].map(copyName)).toEqual(['a copy.txt', 'README copy', '.env copy']);
   });
 });

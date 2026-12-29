@@ -14,6 +14,12 @@ export const TRASH: DiskPath = [...HOME, '.Trash'];
 /** Finder 里废纸篓的路径写法：不显示它在主目录里的真实位置。 */
 const TRASH_PLACE = 'Trash';
 
+/** 远程文件夹挂在这里（ADESK-US-219）：`['Volumes', <名字>, …]`，在 Finder 里和卷内路径写法相同。 */
+export const VOLUMES = 'Volumes';
+
+/** 在远程文件夹里；本地磁盘上没有这个顶层目录。 */
+export const isRemotePath = (path: DiskPath): boolean => path[0] === VOLUMES;
+
 /** 卷的顶层目录。虚拟机里它们挂在根目录下，和 Vivari 自己的 /bin、/tmp 等并列。 */
 export const DISK_ROOTS: readonly string[] = ['Applications', 'Library', 'System', 'Users'];
 
@@ -60,8 +66,9 @@ export const isRequiredDiskPath = (path: DiskPath): boolean =>
   samePath(path, HOME) ||
   (path.length === HOME.length + 1 && isWithin(path, HOME) && HOME_FOLDERS.includes(path[HOME.length]));
 
-/** 卷内路径对应的 Finder 路径：`['Macintosh HD', …]`，废纸篓里的条目以 `Trash` 开头。 */
+/** 卷内路径对应的 Finder 路径：`['Macintosh HD', …]`，废纸篓里的条目以 `Trash` 开头，远程文件夹以 `Volumes` 开头。 */
 export function finderPathOf(path: DiskPath): readonly string[] {
+  if (isRemotePath(path)) return path;
   if (isWithin(path, TRASH)) return [TRASH_PLACE, ...path.slice(TRASH.length)];
   return [VOLUME_NAME, ...path];
 }
@@ -70,6 +77,7 @@ export function finderPathOf(path: DiskPath): readonly string[] {
 export function diskPathOf(finderPath: readonly string[]): DiskPath | null {
   if (finderPath[0] === VOLUME_NAME) return finderPath.slice(1);
   if (finderPath[0] === TRASH_PLACE) return [...TRASH, ...finderPath.slice(1)];
+  if (finderPath[0] === VOLUMES && finderPath.length > 1) return finderPath;
   return null;
 }
 

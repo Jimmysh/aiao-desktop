@@ -12,6 +12,8 @@ export const TARGETS_EN = {
   'targets.deleteLabel': 'Delete {name} ({address})',
   'targets.deletePrompt':
     'Delete “{name}” ({address})? This will disconnect the target and forget its pairing code. Remote files won’t be deleted.',
+  'targets.deleteUnsent':
+    'Files saved while offline and not uploaded yet: {count}. They are discarded when you delete this target.',
   'targets.confirmDelete': 'Confirm deletion',
   'targets.deleteError': 'Could not delete the target. Try again.',
   'targets.codeHint': 'Enter the pairing code configured on this gateway.',
@@ -48,6 +50,7 @@ export const TARGETS_ZH = {
   'targets.delete': '删除',
   'targets.deleteLabel': '删除「{name}」（{address}）',
   'targets.deletePrompt': '确定删除「{name}」（{address}）吗？将断开与此目标的连接并忘记配对码，不会删除远程文件。',
+  'targets.deleteUnsent': '还有 {count} 个断线时保存的文件没有上传，删除后会丢弃。',
   'targets.confirmDelete': '确认删除',
   'targets.deleteError': '删除目标失败，请重试。',
   'targets.codeHint': '输入该网关配置的配对码。',

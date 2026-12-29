@@ -229,6 +229,47 @@ async function targetPath(store: DiskStore, from: DiskPath, dir: DiskPath): Prom
   return unusedPath(store, dir, from.at(-1) ?? '');
 }
 
+/** 一棵要传到别的磁盘的树里的一项；`path` 相对于被复制的条目，空的是它自己。上级总在前面。 */
+export interface TreeItem {
+  readonly path: DiskPath;
+  readonly folder: boolean;
+  readonly size: number;
+}
+
+/** 列出一个条目和它里面的全部内容。 */
+export async function treeItems(store: DiskStore, root: DiskPath): Promise<readonly TreeItem[]> {
+  const items: TreeItem[] = [];
+  const add = async (path: DiskPath): Promise<void> => {
+    const full = [...root, ...path];
+    const kind = await store.kindOf(full);
+    if (!kind) throw new DiskError('ENOENT', full);
+    const folder = kind === 'directory';
+    items.push({ path, folder, size: folder ? 0 : (await store.info(full)).size });
+    if (folder) for (const { name } of await store.list(full)) await add([...path, name]);
+  };
+  await add([]);
+  return items;
+}
+
+/** 把别的磁盘上的一棵树一次写进来；重名时追加序号，失败时撤回整棵树。 */
+export async function importTree(
+  store: DiskStore,
+  dir: DiskPath,
+  name: string,
+  items: readonly (TreeItem & { readonly data: Uint8Array | null })[],
+  journal: DiskBatchJournal
+): Promise<DiskPath> {
+  const to = await unusedPath(store, dir, validateName(name));
+  await runDiskBatch(store, journal, [to], async () => {
+    for (const { path, data } of items) {
+      path.forEach(validateName);
+      if (data) await store.write([...to, ...path], data);
+      else await store.mkdir([...to, ...path]);
+    }
+  });
+  return to;
+}
+
 async function copyTree(store: DiskStore, from: DiskPath, to: DiskPath): Promise<void> {
   const pending = [{ from, to }];
   while (pending.length) {
@@ -248,12 +289,16 @@ async function copyTree(store: DiskStore, from: DiskPath, to: DiskPath): Promise
   }
 }
 
+/** 就地复制时的新名字：`a.txt` → `a copy.txt`。 */
+export function copyName(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? `${name.slice(0, dot)} copy${name.slice(dot)}` : `${name} copy`;
+}
+
 /** 深复制目录与文件，失败撤回本次创建的目标。调用者持有整次操作的磁盘锁。 */
 export async function duplicateEntry(store: DiskStore, from: DiskPath, journal: DiskBatchJournal): Promise<DiskPath> {
   const name = validateName(from.at(-1) ?? '');
-  const dot = name.lastIndexOf('.');
-  const copy = dot > 0 ? `${name.slice(0, dot)} copy${name.slice(dot)}` : `${name} copy`;
-  const to = await unusedPath(store, parentOf(from), copy);
+  const to = await unusedPath(store, parentOf(from), copyName(name));
   await runDiskBatch(store, journal, [to], () => copyTree(store, from, to));
   return to;
 }

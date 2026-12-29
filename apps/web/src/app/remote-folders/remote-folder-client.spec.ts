@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RemoteFolderClient, RemoteFolderError, problemOf } from './remote-folder-client';
+import { RemoteFolderClient, RemoteFolderError, RemoteTooLargeError, problemOf } from './remote-folder-client';
 
 const ENTRY = {
   id: 'id-1',
@@ -84,11 +84,41 @@ describe('远程文件夹接口', () => {
   it('读取内容时带回版本，并报告进度', async () => {
     answer.mockResolvedValue(new Response('hello', { headers: { ETag: '"v1"' } }));
     const progress = vi.fn();
-    const { data, version } = await client.read('s', '目录/a b.txt', { progress });
-    expect(await data.text()).toBe('hello');
-    expect(version).toBe('v1');
+    const content = await client.read('s', '目录/a b.txt', { progress });
+    expect(await content?.data.text()).toBe('hello');
+    expect(content?.version).toBe('v1');
     expect(progress).toHaveBeenLastCalledWith(5);
     expect(new URL(answer.mock.calls[0][0]).searchParams.get('path')).toBe('目录/a b.txt');
+  });
+
+  it('手里的内容还是最新的，就不再传一遍', async () => {
+    answer.mockResolvedValue(new Response(null, { status: 304 }));
+    expect(await client.read('s', 'a.txt', { known: 'v1' })).toBeNull();
+    expect(answer.mock.calls[0][1].headers).toMatchObject({ 'If-None-Match': '"v1"' });
+  });
+
+  it('太大的文件不读内容，说明实际大小', async () => {
+    answer.mockResolvedValue(new Response('hello', { headers: { ETag: '"v1"', 'Content-Length': '5' } }));
+    const error = await client.read('s', 'a.txt', { limit: 4 }).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(RemoteTooLargeError);
+    expect(error).toMatchObject({ size: 5 });
+  });
+
+  it('条目多时分几次取完', async () => {
+    answer.mockResolvedValueOnce(Response.json({ entries: [ENTRY], next: 'a.txt' }));
+    answer.mockResolvedValueOnce(Response.json({ entries: [{ ...ENTRY, id: 'id-2', name: 'b.txt', path: 'b.txt' }] }));
+    expect((await client.list('s', '')).map(({ name }) => name)).toEqual(['a.txt', 'b.txt']);
+    expect(answer.mock.calls.map(([url]) => new URL(url).searchParams.get('after'))).toEqual([null, 'a.txt']);
+    answer.mockResolvedValueOnce(Response.json({ entries: [{ name: 'broken' }] }));
+    expect(await problem(client.list('s', ''))).toBe('unavailable');
+  });
+
+  it('查找交给远程电脑做', async () => {
+    answer.mockResolvedValueOnce(Response.json({ entries: [ENTRY] }));
+    expect(await client.search('s', 'src', 'a')).toHaveLength(1);
+    expect(JSON.parse(answer.mock.calls[0][1].body as string)).toEqual({ share: 's', path: 'src', query: 'a' });
+    answer.mockResolvedValueOnce(Response.json({}));
+    expect(await problem(client.search('s', 'src', 'a'))).toBe('unavailable');
   });
 
   it('没有版本的内容不能用：之后保存会没有核对依据', async () => {

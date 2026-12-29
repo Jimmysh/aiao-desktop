@@ -1,4 +1,4 @@
-import { type DiskPath, parentOf, sameName } from '../disk/disk-path';
+import { type DiskPath, isRemotePath, parentOf, sameName } from '../disk/disk-path';
 import { DiskError, DiskFileInfo, DiskStore, isMissing } from '../disk/disk-store';
 import type { FileSystem } from './file-system';
 
@@ -8,22 +8,32 @@ export interface FileStamp {
   readonly modified: number;
   /** 大小，字节。 */
   readonly size: number;
+  /** 远程文件夹里的文件（ADESK-US-219）另有网关给的版本，核对以它为准。 */
+  readonly remote?: string;
 }
 
-const VERSION = /^(\d{1,16}):(\d{1,12})$/;
+const VERSION = /^(\d{1,16}):(\d{1,12})(?::([\w-]{1,128}))?$/;
 
-/** 交给应用的版本串：`<修改时间毫秒>:<字节数>`。对应用是不透明的，保存时原样交回。 */
-export const versionOf = (stamp: FileStamp): string => `${stamp.modified}:${stamp.size}`;
+/** 交给应用的版本串：`<修改时间毫秒>:<字节数>`，远程文件再加网关给的版本。对应用是不透明的，保存时原样交回。 */
+export const versionOf = ({ modified, size, remote }: FileStamp): string =>
+  `${modified}:${size}${remote ? `:${remote}` : ''}`;
 
 /** 读回应用交来的版本串；不是 {@link versionOf} 写出的形态时为 `null`。 */
 export function parseVersion(version: string): FileStamp | null {
   const match = VERSION.exec(version);
-  return match ? { modified: Number(match[1]), size: Number(match[2]) } : null;
+  if (!match) return null;
+  return { modified: Number(match[1]), size: Number(match[2]), ...(match[3] && { remote: match[3] }) };
 }
 
 /** 读一个文件快照的结果。 */
 export type FileSnapshot =
-  | { readonly kind: 'ok'; readonly stamp: FileStamp; readonly bytes: Uint8Array }
+  | {
+      readonly kind: 'ok';
+      readonly stamp: FileStamp;
+      readonly bytes: Uint8Array;
+      /** 这是断线时保存的内容，远程的文件后来也变了，还没有决定用哪一份。 */
+      readonly conflict?: boolean;
+    }
   | { readonly kind: 'missing' }
   | { readonly kind: 'too-large'; readonly size: number };
 
@@ -86,8 +96,19 @@ async function infoOrNull(store: DiskStore, path: DiskPath): Promise<DiskFileInf
 /**
  * 用桌面的磁盘服务实现 {@link AppContextFiles}。只拿磁盘服务的独占执行入口与改动通知，
  * 写盘走保存已有文件的 `replace`（目标不在就失败，不悄悄新建）与显式创建的 `write`。
+ * 远程文件夹里的文件由 `remoteFiles` 读写。
  */
-export function appFilesOver(disk: Pick<FileSystem, 'run' | 'notifyChanges'>): AppContextFiles {
+export function appFilesOver(disk: Pick<FileSystem, 'run' | 'notifyChanges' | 'remoteFiles'>): AppContextFiles {
+  const local = localFilesOver(disk);
+  const filesAt = (path: DiskPath): AppContextFiles => (isRemotePath(path) ? disk.remoteFiles : local);
+  return {
+    snapshot: async (path, maxBytes) => filesAt(path).snapshot(path, maxBytes),
+    replace: async (path, ...rest) => filesAt(path).replace(path, ...rest),
+    create: async (path, ...rest) => filesAt(path).create(path, ...rest)
+  };
+}
+
+function localFilesOver(disk: Pick<FileSystem, 'run' | 'notifyChanges'>): AppContextFiles {
   return {
     snapshot: (path, maxBytes) =>
       disk.run<FileSnapshot>(async store => {

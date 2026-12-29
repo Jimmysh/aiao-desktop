@@ -177,9 +177,11 @@ export function sharedFiles(folders) {
         version: versionOf(info)
       };
     }
-    const absolute = await locate(folder, path, { follow: false });
+    if (typeof path !== 'string' || path.length > MAX_PATH) throw failure('invalid');
     const { parent, name } = splitPath(path);
-    return describe(folder, parent, name, absolute);
+    if (!plainSegment(name)) throw failure('invalid');
+    /* 锁定的条目也给出说明，和列表一致：桌面按标识取时少了它，就会当成已经删除。 */
+    return describe(folder, parent, name, join(await directoryAt(folder, parent), name));
   }
 
   async function clearLeftover(path) {

@@ -145,6 +145,8 @@ class RemoteFolderContent extends EntityBase {
 export type RemoteContentState = 'cached' | 'pending' | 'conflict';
 
 export interface StoredContent {
+  /** 每存一次都不同，用来认出「还是我存的那一份」。 */
+  readonly id: string;
   readonly share: string;
   readonly path: string;
   /** 内容所基于的远程版本；`null` 表示远程还没有这个文件。 */
@@ -218,15 +220,21 @@ export interface RemoteFolderStore {
   /** 远程变了：正在看的文件夹重新比对，其余的下次打开时比对。 */
   invalidate(): void;
   content(share: string, path: string): Promise<StoredContent | null>;
-  /** 留一份内容；`cached` 的总量有上限，满了先清最久没用的。 */
-  keep(content: StoredContent): Promise<void>;
+  /** 留一份内容，返回它的标识；`cached` 的总量有上限，满了先清最久没用的。存不下时返回 `null`。 */
+  keep(content: Omit<StoredContent, 'id'>): Promise<string | null>;
   forget(share: string, path: string): Promise<void>;
+  /** 清掉一个共享的全部缓存，包括还没传出去的内容；不给共享时全部清掉。 */
+  clear(share?: string): Promise<void>;
   /** 还没传到远程的内容。 */
   unsent(): Promise<readonly StoredContent[]>;
   close(): Promise<void>;
 }
 
 const ALL = { combinator: 'and' as const, rules: [] };
+const shareWhere = (share: string) => ({
+  combinator: 'and' as const,
+  rules: [{ field: 'share' as const, operator: '=' as const, value: share }]
+});
 const folderWhere = (share: string, parent: string) => ({
   combinator: 'and' as const,
   rules: [
@@ -315,12 +323,21 @@ export async function openRemoteFolderStore({
   const read = async (row: RemoteFolderContent | undefined): Promise<StoredContent | null> => {
     const data = row && (await bodies.read(row.body));
     if (!data) return null;
-    const { share, path, version, state } = row;
-    return { share, path, version: version || null, state, data };
+    const { share, path, version, state, body } = row;
+    return { id: body, share, path, version: version || null, state, data };
   };
   await contents(async rows =>
     bodies.clean(new Set((await rows.find({ where: ALL, limit: MAX_ENTRIES })).map(row => row.body)))
   );
+
+  const forget = async (where: RuleGroup<RemoteFolderContent>): Promise<void> => {
+    const unused = await contents(async rows => {
+      const found = await rows.find({ where, limit: MAX_ENTRIES });
+      for (const row of found) await rows.remove(row);
+      return found.map(row => row.body);
+    });
+    for (const body of unused) await bodies.remove(body);
+  };
 
   return {
     folder: watch,
@@ -335,9 +352,8 @@ export async function openRemoteFolderStore({
         return read(row);
       }),
     async keep({ share, path, version, state, data }) {
-      if (state === 'cached' && !bodies.available) return;
-      if (data.size > MAX_STORED_FILE) throw new RemoteFolderError('full');
-      const unused = await contents(async rows => {
+      if (!bodies.available || data.size > MAX_STORED_FILE) return null;
+      const { body, dropped } = await contents(async rows => {
         const body = await bodies.write(data);
         const values = { version: version ?? '', state, body, size: data.size, usedAt: Date.now() };
         const dropped: string[] = [];
@@ -354,17 +370,19 @@ export async function openRemoteFolderStore({
           dropped.push(item.body);
           await rows.remove(item);
         }
-        return dropped;
+        return { body, dropped };
       });
-      for (const body of unused) await bodies.remove(body);
+      for (const unused of dropped) await bodies.remove(unused);
+      return body;
     },
-    async forget(share, path) {
-      const unused = await contents(async rows => {
-        const found = await rows.find({ where: contentWhere(share, path) });
-        for (const row of found) await rows.remove(row);
-        return found.map(row => row.body);
-      });
-      for (const body of unused) await bodies.remove(body);
+    forget: (share, path) => forget(contentWhere(share, path)),
+    async clear(share) {
+      await forget(share === undefined ? ALL : shareWhere(share));
+      await local.transaction(async executor => {
+        const rows = executor.getRepository(RemoteFolderEntry);
+        const where = share === undefined ? ALL : shareWhere(share);
+        for (const row of await rows.find({ where, limit: MAX_ENTRIES })) await rows.remove(row);
+      }, false);
     },
     unsent: () =>
       contents(async rows => {
