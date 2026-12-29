@@ -5,13 +5,15 @@ status: Done
 priority: Medium
 epic: ADESK-EPIC-006
 created: 2026-12-08
-updated: 2026-12-09
+updated: 2026-12-30
 tags: [application, claude, coding, pairing]
 dependsOn: [ADESK-US-217]
 capabilities: []
 ---
 
 # 用户故事：cladue 记住配对
+
+> 2026-12-30 注：本故事已交付。cladue 按 [D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能) 暂停，[ADESK-US-226](ADESK-US-226-park-claude-coding.md) 交付后入口隐藏，行为和数据不变。
 
 ## 作为/我想要/以便
 

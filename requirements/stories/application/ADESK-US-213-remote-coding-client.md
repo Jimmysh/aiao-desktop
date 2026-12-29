@@ -1,17 +1,19 @@
 ---
 id: ADESK-US-213
 title: 远程编码客户端
-status: In Progress
+status: Blocked
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-01
-updated: 2026-12-28
+updated: 2026-12-30
 tags: [application, remote, claude, coding, agent, gateway]
 dependsOn: [ADESK-US-201, ADESK-US-202, ADESK-US-206]
 capabilities: []
 ---
 
 # 用户故事：远程编码客户端
+
+> 2026-12-30 起暂停：负责人要求暂时放弃原有的 Claude 控制代码（[D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能)）。已完成的部分和代码保留，不再继续验收；由负责人决定恢复。入口在 [ADESK-US-226](ADESK-US-226-park-claude-coding.md) 交付后隐藏，在那之前照常可用。
 
 ## 作为/我想要/以便
 
@@ -44,7 +46,7 @@ capabilities: []
 
 ### Out of Scope
 
-- 终端（PTY）嵌入客户端；远程 Finder 与远程网络浏览场景（由 [ADESK-US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 承接）。
+- 终端（PTY）嵌入客户端；远程文件夹（由 [ADESK-US-219](ADESK-US-219-remote-files.md) 承接）；使用远程机器的网络出口（没有立项）。
 - 多引擎（Codex 等）：事件模型按引擎无关的超集 schema 设计，候选阶段 C 再插第二个引擎。
 - 账号与多用户隔离：阶段 A 为单用户本机使用；多用户与每用户凭据隔离另行立项。
 - 文件回显联动（远程代码变更进入 Aiao Code，由 [ADESK-US-214](ADESK-US-214-working-tree-overlay-sync.md) 与 [US-413](https://github.com/aiao-io/rxdb/blob/3e75ddd35af44a056dc4794555642fde17c15e35/apps/aiao-vscode/requirements/stories/US-413-remote-code-echo.md) 承接）；本故事不承诺把远程修改写入任何本地文件。
@@ -115,7 +117,7 @@ Mica 模型检查（AC#18）：[原生界面冒烟](../../../apps/gateway/test/b
 
 ## References
 
-- [ADESK-EPIC-006 远程应用仿真与调度](../../epics/ADESK-EPIC-006.md)
+- [ADESK-EPIC-006 远程文件夹与远程应用](../../epics/ADESK-EPIC-006.md)
 - [ADESK-US-210 远程目标登记、能力声明与连接会话](ADESK-US-210-remote-app-simulation-and-scheduling.md)
 - [远程编码客户端可行性研究](../../plans/remote-coding-client-feasibility.md)
 - [ADESK-US-211 终端、GitHub Desktop 与 Aiao Code 共用仓库](ADESK-US-211-git-terminal-workspace.md)

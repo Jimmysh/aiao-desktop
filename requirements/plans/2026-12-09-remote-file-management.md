@@ -1,11 +1,13 @@
 ---
 title: 远程文件管理（浏览、操作与复制）设计
 date: 2026-12-09
-status: Accepted
+status: Superseded
 related: [ADESK-US-210, ADESK-US-213, ADESK-US-214, ADESK-US-215, ADESK-US-111, US-413, US-102, US-712]
 ---
 
 # 远程文件管理设计：浏览、操作与复制
+
+> 2026-12-30 起由[远程文件夹设计](2026-12-30-remote-folder-design.md)取代。本文只说明现有「远程文件」应用是怎么来的，不再指导实现。
 
 ## 1. 背景与目标
 

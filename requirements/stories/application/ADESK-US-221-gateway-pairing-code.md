@@ -5,7 +5,7 @@ status: Backlog
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-28
-updated: 2026-12-29
+updated: 2026-12-30
 tags: [application, remote, gateway, pairing, security]
 dependsOn: [ADESK-US-210]
 capabilities: []
@@ -33,7 +33,7 @@ capabilities: []
 
 - 扫码、局域网自动发现，以及配对成功后长期免密。
 - 固定配对码的规则（16～64 位），保持不变。
-- 图形版 Mica 的局域网监听，由 [ADESK-US-220](ADESK-US-220-remote-window.md) 阶段 C 承接。
+- 图形版 Mica 的局域网监听，由 [ADESK-US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 阶段 B 承接。
 
 ## 验收标准
 
