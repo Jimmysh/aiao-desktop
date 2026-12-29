@@ -62,6 +62,7 @@ function attachFrame(wm: WindowManager, win: DesktopWindow) {
       wm.focus(win.id);
     }),
     toggleZoom: vi.fn(() => win.zoomed.update(zoomed => !zoomed)),
+    resizeTo: vi.fn(),
     keepOnScreen: vi.fn(),
     requestFullscreen: vi.fn(),
     focusContent: vi.fn(),
@@ -134,6 +135,19 @@ describe('WindowManager 打开窗口', () => {
 
     open(wm, 'notes');
     expect(wm.recentApps()).toEqual(['notes', 'preview', 'textedit', 'finder', 'terminal']);
+  });
+
+  it('远程应用新开的窗口开在指定的位置，之后再点图标不拿它来复用', () => {
+    const { wm } = setup();
+    const request = { targetId: 'mac', name: 'Notes', bundleId: 'notes' };
+    const main = open(wm, 'notes', { remoteWindow: request });
+    const at = { left: 300, top: 200 };
+    const child = open(wm, 'notes', { force: true, w: 500, h: 400, at, remoteWindow: { ...request, window: 12 } });
+    expect(child.initialBox).toEqual({ ...at, width: 500, height: 400 });
+    expect(open(wm, 'notes', { remoteWindow: { ...request } })).toBe(main);
+    expect(child.remoteWindowRequest()?.window).toBe(12);
+    const beyond = open(wm, 'notes', { force: true, w: 500, h: 400, at: { left: 5000, top: -50 } });
+    expect([beyond.initialBox.left, beyond.initialBox.top]).toEqual([1440 - 500 - 14, wm.menubarHeight() + 6]);
   });
 
   it('没有组件的系统入口打不开：提示 Unknown app，不新增窗口也不让 Dock 弹跳', () => {

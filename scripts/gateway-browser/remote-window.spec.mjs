@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { chromium, expect } from 'playwright/test';
 import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
 import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
@@ -81,7 +82,7 @@ const encodeKeyFrame = async (page, width, height, left, right) =>
           error: error => chunks.push(error)
         });
         encoder.configure({
-          codec: 'avc1.42001f',
+          codec: 'avc1.420033',
           width: canvas.width,
           height: canvas.height,
           avc: { format: 'annexb' },
@@ -170,7 +171,7 @@ async function desktopFixture(t, { locale = 'en-US', appId = 'remote-window', ap
     phase: window.locator('[data-remote-window-phase]'),
     picture: window.getByRole('img', { name: text.picture }),
     row: window.getByRole('button', { name: `${TITLE} TextEdit · 600 × 400`, exact: true }),
-    allow: () => share.enable({ hours: 1, apps: [TEXTEDIT] }),
+    allow: control => share.enable({ hours: 1, apps: [TEXTEDIT], control }),
     /** 等桌面打开画面连接，返回采集端收到的这一次采集。 */
     async capture(index = host.captures.length - 1) {
       await expect.poll(() => host.captures.length).toBeGreaterThan(index);
@@ -221,7 +222,7 @@ test('未开启时说明到被控端开启；开启后列出所选应用的窗�
   await expect(phase).toHaveText('Waiting for the picture…');
   await expect(picture).toBeHidden();
   const capture = await fixture.capture(0);
-  assert.deepEqual(capture.target, { window: 11, app: TEXTEDIT });
+  assert.deepEqual(capture.target, { window: 11, app: TEXTEDIT, control: false });
   capture.sink.status('live');
   capture.frame(await encodeKeyFrame(page, 601, 401, 'blue', 'lime'), true);
   await expect(picture).toBeVisible();
@@ -290,6 +291,126 @@ test('未开启时说明到被控端开启；开启后列出所选应用的窗�
   await window.getByRole('button', { name: 'Back to Windows' }).press('Enter');
   await expect(window.getByRole('button', { name: 'Plan.txt TextEdit · 500 × 300', exact: true })).toBeFocused();
   await expect(row).toHaveCount(0);
+  assert.deepEqual(fixture.errors, []);
+});
+
+test('开启为可操作时，点击、滚动、文字和快捷键按画面位置送到被控端；可以只用键盘退出，断开时全部松开', async t => {
+  const fixture = await desktopFixture(t);
+  const { page, window, picture, phase, row } = fixture;
+  await fixture.connect();
+  assert.deepEqual(await fixture.allow(true), {});
+  await row.press('Enter');
+  const stop = window.getByRole('button', { name: 'Stop Viewing' });
+  const capture = await fixture.capture(0);
+  assert.deepEqual(capture.target, { window: 11, app: TEXTEDIT, control: true });
+  capture.sink.status('live');
+  capture.frame(await encodeKeyFrame(page, 601, 401, 'blue', 'lime'), true);
+  await expect(picture).toBeVisible();
+  await expect(window.locator('[data-remote-window-mode]')).toHaveText('Studio Mac · Can control');
+  await expect(window.locator('[data-remote-window-keys]')).toContainText('press ⇧Esc to return the keyboard');
+  await expect.poll(() => capture.acked).toBe(1);
+  assert.deepEqual(await violations(page), []);
+
+  /** 取走到目前为止收到的输入；移动的条数取决于浏览器的帧率，只看有没有。 */
+  const taken = async (count, keep = ({ action }) => action !== 'move') => {
+    await expect.poll(() => capture.inputs.filter(keep).length).toBeGreaterThanOrEqual(count);
+    return capture.inputs.splice(0).filter(keep);
+  };
+  const near = (input, x, y) =>
+    assert.ok(Math.abs(input.x - x) <= 1 && Math.abs(input.y - y) <= 1, `${input.x},${input.y}`);
+
+  /* 和点开本机应用一样，打开后键盘就归它；还没操作过时什么也不送。 */
+  const keyboard = window.getByRole('textbox', { name: 'Keyboard for the remote TextEdit window' });
+  await expect(keyboard).toBeFocused();
+  await expect(keyboard).toHaveAccessibleDescription(/press ⇧Esc/u);
+  assert.deepEqual(capture.inputs.splice(0), []);
+
+  await picture.click({ position: { x: 100, y: 200 } });
+  const [down, up] = await taken(2);
+  assert.deepEqual([down.action, up.action, down.button, down.frame], ['down', 'up', 0, 1]);
+  near(down, 100, 200);
+  near(up, 100, 200);
+  await expect(keyboard).toBeFocused();
+
+  /* 右键交给被控端，不弹出浏览器或桌面自己的菜单。 */
+  await picture.click({ position: { x: 599, y: 399 }, button: 'right', modifiers: ['Shift'] });
+  const [right] = await taken(2);
+  assert.deepEqual([right.button, right.modifiers], [1, 1]);
+  near(right, 599, 399);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  await page.mouse.wheel(0, 120);
+  const [wheel] = await taken(1, ({ type }) => type === 'wheel');
+  assert.deepEqual([wheel.dx, wheel.dy], [0, 120]);
+
+  await page.keyboard.type('a B');
+  await page.keyboard.insertText('你好');
+  assert.equal((await taken(4)).map(({ text }) => text).join(''), 'a B你好');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Meta+a');
+  assert.deepEqual(
+    (await taken(4)).map(({ code, down, modifiers }) => [code, down, modifiers]),
+    [
+      [36, true, 0],
+      [36, false, 0],
+      [0, true, 8],
+      [0, false, 8]
+    ]
+  );
+
+  /* ⇧Esc 把键盘交还桌面，被控端松开全部按键；之后的按键不再送出。 */
+  await page.keyboard.down('ArrowDown');
+  await page.keyboard.press('Shift+Escape');
+  await expect(stop).toBeFocused();
+  assert.deepEqual(
+    (await taken(2)).map(({ type }) => type),
+    ['key', 'release']
+  );
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.press('ArrowLeft');
+
+  /* 浏览器自己占用的快捷键由菜单代发，发完就松手。 */
+  const menus = page.getByRole('menubar');
+  await menus.getByRole('menuitem', { name: 'Send Keys', exact: true }).click();
+  await page.getByRole('menuitem', { name: '⌘W', exact: true }).click();
+  assert.deepEqual(
+    (await taken(3)).map(({ type, code, down }) => [type, code, down]),
+    [
+      ['key', 13, true],
+      ['key', 13, false],
+      ['release', undefined, undefined]
+    ]
+  );
+
+  /* 被控端丢弃了输入：说明原因；恢复后撤下。 */
+  capture.sink.blocked('accessibility');
+  const alert = window.getByRole('alert');
+  await expect(alert).toContainText('Mica no longer has the Accessibility permission');
+  assert.deepEqual(await violations(page), []);
+  capture.sink.blocked(null);
+  await expect(alert).toHaveCount(0);
+
+  /* 拖动途中被控端关闭：说明原因，不再送出；重新开启为只看后，同一个窗口不能再操作。 */
+  await picture.hover({ position: { x: 50, y: 50 } });
+  await page.mouse.down();
+  await taken(1);
+  fixture.share.disable();
+  await expect(phase).toHaveText('Viewing ended: it was stopped on the target');
+  await page.mouse.up();
+  assert.deepEqual(await fixture.allow(false), {});
+  await window.getByRole('button', { name: 'Back to Windows' }).click();
+  await row.click();
+  const view = await fixture.capture(1);
+  view.sink.status('live');
+  view.frame(await encodeKeyFrame(page, 601, 401, 'blue', 'lime'), true);
+  await expect(picture).toBeVisible();
+  await expect(window.locator('[data-remote-window-view-only]')).toContainText('Clicks and typing are not sent');
+  await expect(window.getByRole('textbox')).toHaveCount(0);
+  await expect(menus.getByRole('menuitem', { name: 'Send Keys', exact: true })).toHaveCount(0);
+  await picture.click();
+  await page.keyboard.type('x');
+  await expect.poll(() => view.acked).toBe(1);
+  assert.deepEqual([capture.inputs, view.inputs, view.closed], [[], [], false]);
   assert.deepEqual(fixture.errors, []);
 });
 
@@ -420,7 +541,7 @@ test('中文界面只用键盘完成浏览、打开与停止，读屏名称完�
   assert.deepEqual(fixture.errors, []);
 });
 
-test('远程微信只列出获准的微信窗口，键盘开启后解码画面并可停止', async t => {
+test('远程微信连上就直接打开微信的窗口，不经过列表；停止后只列出获准的微信窗口', async t => {
   const fixture = await desktopFixture(t, {
     appId: 'remote-wechat',
     appName: 'Remote WeChat',
@@ -439,14 +560,9 @@ test('远程微信只列出获准的微信窗口，键盘开启后解码画面�
   assert.deepEqual(await share.enable({ hours: 1, apps: [TEXTEDIT, WECHAT] }), {});
 
   const row = window.getByRole('button', { name: 'WeChat 微信 · 600 × 400', exact: true });
-  await expect(window.locator('[data-remote-window-row]')).toHaveCount(1);
-  await window.getByRole('button', { name: 'Refresh' }).focus();
-  await page.keyboard.press('Tab');
-  await expect(row).toBeFocused();
-  await page.keyboard.press('Enter');
   await expect(window.getByRole('button', { name: 'Stop Viewing' })).toBeFocused();
   const capture = await fixture.capture(0);
-  assert.deepEqual(capture.target, { window: 31, app: WECHAT });
+  assert.deepEqual(capture.target, { window: 31, app: WECHAT, control: false });
   capture.sink.status('live');
   capture.frame(await encodeKeyFrame(page, 601, 401, 'blue', 'lime'), true);
   const picture = window.getByRole('img', { name: 'Live picture of a 微信 window on Studio Mac' });
@@ -455,7 +571,325 @@ test('远程微信只列出获准的微信窗口，键盘开启后解码画面�
   assert.deepEqual(await violations(page), []);
   await page.keyboard.press('Space');
   await expect(row).toBeFocused();
+  await expect(window.locator('[data-remote-window-row]')).toHaveCount(1);
   await expect.poll(() => capture.closed).toBe(true);
+  assert.equal(host.captures.length, 1);
+  assert.deepEqual(fixture.errors, []);
+});
+
+/** 一个会改大小、能最小化、弹菜单、开新窗口的远程微信：采集端是替身，两倍像素密度，大小按点算。 */
+async function wechatFixture(t) {
+  const fixture = await desktopFixture(t, {
+    appId: 'remote-wechat',
+    appName: 'Remote WeChat',
+    apps: [{ id: WECHAT, name: 'WeChat' }]
+  });
+  const { page, host, share, window } = fixture;
+  const row = { id: 31, app: WECHAT, appName: 'WeChat', title: TITLE, width: 600, height: 400, shown: true };
+  host.list.splice(0, Infinity, row);
+  const BUTTONS = [4, 22, 40].map(x => [x, 8, 16, 16]);
+  const MIN = [300, 260];
+  /** 让一次采集像真的窗口那样回应：报告样子和取景、画出对应大小的画面。 */
+  const act = async (capture, { size = [600, 400], resizable = true, left = 'blue', right = 'lime' } = {}) => {
+    const { sink } = capture;
+    const window = {
+      size,
+      report: asked =>
+        sink.shape('window', {
+          width: window.size[0],
+          height: window.size[1],
+          buttons: BUTTONS,
+          resizable,
+          minimizable: true,
+          radius: 16,
+          ...(asked && { asked })
+        }),
+      /** 画一帧；`panes` 是弹出的菜单，伸到窗口外面时画面跟着变大。 */
+      async paint(panes = [], colors = [left, right]) {
+        const [w, h] = window.size;
+        const x = Math.min(0, ...panes.map(([x]) => x));
+        const y = Math.min(0, ...panes.map(([, y]) => y));
+        const width = Math.max(w, ...panes.map(([x, , width]) => x + width)) - x;
+        const height = Math.max(h, ...panes.map(([, y, , height]) => y + height)) - y;
+        const key = `${width} ${height} ${colors}`;
+        const data = (pictures[key] ??= await encodeKeyFrame(page, width * 2, height * 2, ...colors));
+        sink.shape('scene', { scale: 2, x, y, width: w, height: h, panes });
+        capture.frame(data, true, width * 2, height * 2);
+      }
+    };
+    const pictures = {};
+    /* 画面按先后编码，一次做完再做下一次。 */
+    let queue = Promise.resolve();
+    const run = async ({ action, width, height, asked }) => {
+      if (action === 'resize') {
+        window.size = resizable ? [Math.max(MIN[0], width), Math.max(MIN[1], height)] : window.size;
+        window.report(asked);
+        await window.paint();
+      }
+      if (action === 'minimize') sink.status('offscreen');
+      if (action === 'restore') {
+        sink.status('live');
+        await window.paint();
+      }
+      if (action === 'close' && !capture.refuses) sink.ended('closed');
+    };
+    capture.onArrange = command => (queue = queue.then(() => run(command)));
+    window.report();
+    sink.status('live');
+    await window.paint();
+    return window;
+  };
+  await fixture.connect();
+  await expect(window.locator('[data-remote-window-off]')).toBeVisible();
+  assert.deepEqual(await share.enable({ hours: 1, apps: [WECHAT], control: true }), {});
+  const capture = await fixture.capture(0);
+  const remote = await act(capture);
+  const picture = window.locator('[data-remote-window-picture]');
+  await expect(picture).toBeVisible();
+  /** 元素在页面上的位置和大小，取整。 */
+  const box = locator =>
+    locator.evaluate(element => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return [left, top, width, height].map(Math.round);
+    });
+  /** 桌面窗口松手后会滑行一小段，等它停下再量。 */
+  const settled = async locator => {
+    let last;
+    await expect
+      .poll(async () => {
+        const [before, now] = [last, (last = await box(locator))];
+        return isDeepStrictEqual(before, now);
+      })
+      .toBe(true);
+    return last;
+  };
+  const sizeOf = async locator => (await box(locator)).slice(2);
+  return {
+    ...fixture,
+    act,
+    box,
+    sizeOf,
+    settled,
+    captured: fixture.capture,
+    capture,
+    remote,
+    picture,
+    windows: page.locator('.win[data-app="remote-wechat"]')
+  };
+}
+
+test('可操作的远程微信像本机应用：没有工具栏，两边大小同步，能填满桌面、最小化和还原', async t => {
+  const fixture = await wechatFixture(t);
+  const { page, window, picture, capture, remote, box, sizeOf, settled } = fixture;
+  const keyboard = window.locator('[data-remote-window-keyboard]');
+  await expect(keyboard).toBeFocused();
+  await expect(window.locator('.rw-toolbar')).toHaveCount(0);
+  await expect(window.getByRole('button', { name: 'Stop Viewing' })).toHaveCount(0);
+  await expect.poll(() => sizeOf(window)).toEqual([600, 400]);
+  assert.deepEqual(await box(picture), await box(window));
+  assert.deepEqual(await violations(page), []);
+  assert.ok(!(await window.getAttribute('aria-label')).includes(TITLE));
+
+  /* 窗口按钮正好盖在远程窗口自己的三颗上。 */
+  const [left, top] = await box(window);
+  for (const [index, name] of ['.c', '.m', '.f'].entries()) {
+    const [x, y, width, height] = await box(window.locator(`.tl ${name}`));
+    assert.deepEqual([x + width / 2 - left, y + height / 2 - top], [12 + index * 18, 16]);
+  }
+
+  /* 拖右下角：远程窗口跟着变，松手后一样大；画面是一个点对一个 CSS 像素。圆角裁掉了尖角，离边 14 点的地方也要抓得住。 */
+  const drag = async (from, to) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag([left + 586, top + 386], [left + 706, top + 446]);
+  await expect.poll(() => remote.size).toEqual([720, 460]);
+  await expect.poll(() => sizeOf(picture)).toEqual([720, 460]);
+  assert.deepEqual(await sizeOf(window), [720, 460]);
+  assert.deepEqual(await picture.evaluate(canvas => [canvas.width, canvas.height]), [1440, 920]);
+
+  /* 远程应用有自己的最小尺寸：桌面窗口也缩不到更小。 */
+  await drag([left + 714, top + 454], [left + 180, top + 170]);
+  await expect.poll(() => sizeOf(window)).toEqual([300, 260]);
+  assert.deepEqual(remote.size, [300, 260]);
+
+  /* 远程窗口自己变了大小，桌面窗口跟过去。 */
+  remote.size = [640, 420];
+  remote.report();
+  await remote.paint();
+  await expect.poll(() => sizeOf(window)).toEqual([640, 420]);
+  await expect.poll(() => sizeOf(picture)).toEqual([640, 420]);
+
+  /* 标题栏：拖动只移动桌面窗口，单击落到远程窗口，双击填满桌面、再双击还原。 */
+  capture.inputs.length = 0;
+  await drag([left + 300, top + 10], [left + 340, top + 30]);
+  const [x, y, ...size] = await settled(window);
+  assert.ok(x >= left + 40 && y >= top + 20, `${x},${y}`);
+  assert.deepEqual(size, [640, 420]);
+  assert.deepEqual(
+    capture.inputs.filter(({ action }) => action === 'down'),
+    []
+  );
+  await page.mouse.click(x + 300, y + 10);
+  await expect.poll(() => capture.inputs.filter(({ action }) => ['down', 'up'].includes(action)).length).toBe(2);
+  const [press] = capture.inputs.filter(({ action }) => action === 'down');
+  assert.deepEqual([press.x, press.y], [600, 20]);
+  await page.mouse.dblclick(x + 300, y + 10);
+  await expect.poll(async () => (await sizeOf(window))[0]).toBe(1320);
+  await expect.poll(async () => remote.size).toEqual(await sizeOf(window));
+  await window.locator('.tl .f').click();
+  await expect.poll(() => sizeOf(window)).toEqual([640, 420]);
+  await expect.poll(() => remote.size).toEqual([640, 420]);
+  await expect(page.locator('html')).not.toHaveClass(/fullscreen/u);
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+
+  /* 最小化和还原：两边一起。 */
+  capture.arranged.length = 0;
+  await window.locator('.tl .m').click();
+  await expect.poll(() => capture.arranged.map(({ action }) => action)).toEqual(['minimize']);
+  await expect(window).toBeHidden();
+  await page
+    .locator('#dock')
+    .getByRole('button', { name: /Remote WeChat/u })
+    .first()
+    .click();
+  await expect.poll(() => capture.arranged.map(({ action }) => action)).toEqual(['minimize', 'restore']);
+  await expect(picture).toBeVisible();
+
+  /* 那边自己收起了窗口：说明情况，一键还原。 */
+  capture.sink.status('offscreen');
+  await window.locator('[data-remote-window-restore]').click();
+  await expect(picture).toBeVisible();
+  assert.equal(capture.arranged.length, 3);
+
+  /* 红色按钮只是不看了，不关那边的窗口。 */
+  await window.locator('.tl .c').click();
+  await expect(window).toHaveCount(0);
+  await expect.poll(() => capture.closed).toBe(true);
+  assert.ok(!capture.arranged.some(({ action }) => action === 'close'));
+  assert.deepEqual(fixture.errors, []);
+});
+
+test('输入法跟着远程的输入光标；菜单可以伸到窗口外面，照样点得准', async t => {
+  const fixture = await wechatFixture(t);
+  const { page, window, capture, remote, box } = fixture;
+  const keyboard = window.locator('[data-remote-window-keyboard]');
+  await expect.poll(() => fixture.sizeOf(window)).toEqual([600, 400]);
+  const [left, top] = await box(window);
+
+  /* 还没有光标位置时放在点过的地方；有了就正好叠在光标上，候选框出现在那一行下面。 */
+  await page.mouse.click(left + 200, top + 300);
+  await expect.poll(async () => (await box(keyboard)).slice(0, 2)).toEqual([left + 200, top + 291]);
+  capture.sink.shape('caret', { caret: [320, 350, 1, 17] });
+  await expect.poll(async () => (await box(keyboard)).slice(0, 2)).toEqual([left + 320, top + 350]);
+  assert.equal((await box(keyboard))[3], 17);
+  assert.equal(await keyboard.evaluate(field => getComputedStyle(field).opacity), '0');
+
+  /* 组字时就地显示拼音，底色照着画面；上屏后整段送出，拼音不留下。 */
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'nihao', selectionStart: 5, selectionEnd: 5 });
+  await expect(keyboard).toHaveValue('nihao');
+  assert.deepEqual(
+    await keyboard.evaluate(field => {
+      const style = getComputedStyle(field);
+      return [style.opacity, style.color, field.getBoundingClientRect().width > 20];
+    }),
+    ['1', 'rgb(17, 17, 17)', true]
+  );
+  capture.inputs.length = 0;
+  await cdp.send('Input.insertText', { text: '你好' });
+  await expect.poll(() => capture.inputs.map(({ text }) => text)).toEqual(['你好']);
+  await expect(keyboard).toHaveValue('');
+  assert.equal(await keyboard.evaluate(field => getComputedStyle(field).opacity), '0');
+
+  /* 右键菜单伸出窗口右边和下边：完整显示在最上层，窗口和画面都不动。 */
+  const popup = page.locator('[data-remote-window-popup]');
+  await expect(popup).toBeHidden();
+  const menu = [520, 340, 160, 120, 12];
+  await remote.paint([menu], ['yellow', 'aqua']);
+  await expect(popup).toBeVisible();
+  assert.deepEqual(await box(popup), [left + 520, top + 340, 160, 120]);
+  assert.deepEqual(await fixture.sizeOf(window), [600, 400]);
+  assert.deepEqual(await fixture.sizeOf(fixture.picture), [600, 400]);
+  capture.inputs.length = 0;
+  await page.mouse.click(left + 640, top + 430);
+  await expect.poll(() => capture.inputs.filter(({ action }) => action === 'down').length).toBe(1);
+  const pick = capture.inputs.find(({ action }) => action === 'down');
+  assert.deepEqual([pick.x, pick.y], [1280, 860]);
+
+  /* 贴着浏览器边缘放不下时往回挪，点到的仍是同一条命令。 */
+  await page.mouse.move(left + 300, top + 10);
+  await page.mouse.down();
+  await page.mouse.move(1310, top + 10, { steps: 4 });
+  await page.mouse.up();
+  const [moved] = await fixture.settled(window);
+  await expect.poll(async () => (await box(popup))[0]).toBe(1320 - 4 - 160);
+  assert.ok(moved + 520 > 1320 - 4 - 160);
+  capture.inputs.length = 0;
+  await page.mouse.click(1320 - 4 - 160 + 120, top + 430);
+  await expect.poll(() => capture.inputs.filter(({ action }) => action === 'down').length).toBe(1);
+  const again = capture.inputs.find(({ action }) => action === 'down');
+  assert.deepEqual([again.x, again.y], [1280, 860]);
+
+  /* 命令执行后画面里没有菜单了，那一层随之收起；松开发生在收起之后也照样送到。 */
+  await remote.paint();
+  await expect(popup).toBeHidden();
+  assert.equal(capture.inputs.filter(({ action }) => action === 'up').length, 1);
+  assert.deepEqual(fixture.errors, []);
+});
+
+test('远程微信新开的窗口在桌面上也是一个新窗口：各自操作、各自关闭', async t => {
+  const fixture = await wechatFixture(t);
+  const { page, host, capture, windows, window, act, box, sizeOf } = fixture;
+  await expect.poll(() => sizeOf(window)).toEqual([600, 400]);
+  const [left, top] = await box(window);
+  const child = { id: 32, app: WECHAT, appName: 'WeChat', title: `${TITLE}-2`, width: 420, height: 320, shown: true };
+  host.list.unshift(child);
+  capture.sink.shape('opened', { window: 32, x: 90, y: 60, width: 420, height: 320 });
+  const second = await fixture.captured(1);
+  assert.deepEqual(second.target, { window: 32, app: WECHAT, control: true });
+  assert.equal(capture.closed, false);
+  const remote = await act(second, { size: [420, 320], left: 'yellow', right: 'aqua' });
+  await expect(windows).toHaveCount(2);
+  const opened = windows.last();
+  await expect(opened.locator('[data-remote-window-picture]')).toBeVisible();
+  await expect.poll(() => box(opened)).toEqual([left + 90, top + 60, 420, 320]);
+  await expect(opened.locator('.rw-toolbar')).toHaveCount(0);
+  await expect(opened.locator('[data-remote-window-keyboard]')).toBeFocused();
+  assert.deepEqual(await violations(page), []);
+
+  /* 键盘和鼠标只到正在用的那一个；同一个窗口再报一次只是调到前面。 */
+  await page.keyboard.type('a');
+  await expect.poll(() => second.inputs.filter(({ type }) => type === 'text').length).toBe(1);
+  assert.deepEqual(
+    capture.inputs.filter(({ type }) => type === 'text'),
+    []
+  );
+  await page.mouse.click(left + 40, top + 390);
+  await expect(window.first().locator('[data-remote-window-keyboard]')).toBeFocused();
+  capture.sink.shape('opened', { window: 32, x: 90, y: 60, width: 420, height: 320 });
+  await expect(opened).toHaveClass(/front/u);
+  await expect(windows).toHaveCount(2);
+  assert.equal(host.captures.length, 2);
+
+  /* 那边不肯马上关（在问要不要保存）就留着；肯关时，桌面上的窗口跟着消失，主窗口不受影响。 */
+  second.refuses = true;
+  await opened.locator('.tl .c').click();
+  await expect.poll(() => second.arranged.at(-1)?.action).toBe('close');
+  await page.waitForTimeout(300);
+  await expect(windows).toHaveCount(2);
+  host.list.shift();
+  second.sink.ended('closed');
+  await expect(windows).toHaveCount(1);
+  assert.equal(capture.closed, false);
+  assert.equal(remote.size[0], 420);
+
+  /* 在那边直接关掉主窗口，桌面上的也关掉。 */
+  host.list.length = 0;
+  capture.sink.ended('closed');
+  await expect(windows).toHaveCount(0);
   assert.deepEqual(fixture.errors, []);
 });
 
@@ -488,6 +922,8 @@ test('顶栏可配对，显示延迟与多个获准应用，并缓存原生图�
     icon
   );
   await wechat.press('Enter');
+  assert.deepEqual((await fixture.capture(0)).target, { window: 31, app: WECHAT, control: false });
+  await window.getByRole('button', { name: 'Stop Viewing' }).click();
   await expect(window.getByRole('button', { name: /^WeChat login/ })).toBeVisible();
   await expect(window.locator('[data-remote-window-row]')).toHaveCount(1);
 

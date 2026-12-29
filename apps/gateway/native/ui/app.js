@@ -206,12 +206,15 @@ const closings = {
   permission: '屏幕录制授权已撤销，已关闭'
 };
 let screenOn;
+let controllable = true;
 
 function updateScreen() {
   field('screen-on').disabled = !value('screen-hours') || !field('screen-apps').querySelector('input:checked');
+  field('screen-control-missing').hidden = controllable || !field('screen-control').checked;
 }
 
-function showApps({ apps, permitted }) {
+function showApps({ apps, permitted, controllable: operable }) {
+  controllable = operable;
   const chosen = new Set([...field('screen-apps').querySelectorAll('input:checked')].map(input => input.value));
   field('screen-apps').replaceChildren(
     ...apps.map(({ id, name }) => {
@@ -260,17 +263,20 @@ function setText(id, text) {
 function renderScreen(screen) {
   field('screen').hidden = !screen;
   if (!screen) return (screenOn = undefined);
-  const { enabled, reason, expiresAt, apps, viewer } = screen;
+  const { enabled, mode, reason, expiresAt, apps, viewer } = screen;
+  const control = mode === 'control';
   field('screen-setup').hidden = enabled;
   field('screen-active').hidden = !enabled;
   field('screen-state').classList.toggle('online', enabled);
-  setText('screen-state', enabled ? '已开启 · 只看' : closings[reason]);
+  setText('screen-state', enabled ? `已开启 · ${control ? '可操作' : '只看'}` : closings[reason]);
   if (enabled) {
-    setText('screen-viewer', viewer ? `${viewer.origin} 正在查看「${viewer.app}」的窗口` : '现在没有人在查看');
-    setText('screen-shared', `可以查看：${apps.join('、')}`);
+    const watching = control ? '正在查看并可操作' : '正在查看';
+    setText('screen-viewer', viewer ? `${viewer.origin} ${watching}「${viewer.app}」的窗口` : '现在没有人在查看');
+    setText('screen-shared', `${control ? '可以查看和操作' : '可以查看'}：${apps.join('、')}`);
     setText('screen-remaining', `剩余 ${timeLeft(expiresAt)}`);
   } else if (screenOn !== false) {
     field('screen-hours').value = '';
+    field('screen-control').checked = false;
     field('screen-apps').replaceChildren();
     void readApps();
   }
@@ -404,7 +410,12 @@ field('screen-setup').onsubmit = async event => {
   event.preventDefault();
   if (field('screen-on').disabled) return;
   const apps = [...field('screen-apps').querySelectorAll('input:checked')].map(input => input.value);
-  const result = await askScreen({ action: 'screen_on', hours: Number(value('screen-hours')), apps });
+  const result = await askScreen({
+    action: 'screen_on',
+    hours: Number(value('screen-hours')),
+    apps,
+    control: field('screen-control').checked
+  });
   if (result.error) return readMissing();
   render(result);
   focusButton('screen-off');
@@ -417,6 +428,7 @@ async function readMissing() {
 }
 onAction('screen-refresh', readApps);
 onAction('screen-permission', () => askScreen({ action: 'screen_permission' }));
+onAction('screen-control-permission', () => askScreen({ action: 'screen_permission', input: true }));
 onAction('screen-off', async () => {
   const result = await askScreen({ action: 'screen_off' });
   if (!result.error) render(result);

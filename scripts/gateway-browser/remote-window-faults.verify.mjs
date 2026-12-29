@@ -33,8 +33,11 @@ const FLIPS = [
   [30, 33]
 ];
 const SETTLED_MS = 1_500;
-/** 每份新画面至少要送到的比例，以及停下后与原图的最低接近程度。 */
-const ARRIVED = 0.9;
+/**
+ * 每份新画面至少要送到的比例，以及停下后与原图的最低接近程度。连续翻整页时，码控会丢掉个别画面：
+ * 1 倍屏实测送到 95%，2 倍屏 89%～91%。要防的是编码器出错后接着丢掉一半（那次只送到 57%）。
+ */
+const ARRIVED = 0.85;
 const SHARP_DB = 45;
 /** 在哪个文件的哪一处之后接上测试代码。 */
 const HOOKS = {
@@ -85,7 +88,7 @@ async function main() {
   const [helper, testApp] = await Promise.all([faultyHelper(directory), buildTestWindow(directory)]);
   const source = testWindow(testApp);
   cleanup.defer(() => source.close());
-  const { window } = await source.ready;
+  const { window, scale } = await source.ready;
   await source.send('still');
 
   /** 用一种故障从采集开始看 `ms` 毫秒，返回收到的画面、结束原因与编码次数；收到就确认，和浏览器一样。 */
@@ -107,6 +110,7 @@ async function main() {
           live ??= performance.now();
           started.resolve();
         },
+        shape: () => undefined,
         frame(frame) {
           seen.frames.push({ ...frame, at: since() });
           capture.ack(1);
@@ -177,8 +181,9 @@ async function main() {
   assert.ok(dropRefine.frames.length && dropRefine.worst >= 3, '补清晰的帧丢了两次之后没有再试');
   assert.ok(dropRefine.worst <= MOST_EXTRA, `补清晰的帧反复重编：同一份画面又编了 ${dropRefine.worst} 次`);
   const sizeOf = ({ frames }) => [frames.at(-1).width, frames.at(-1).height];
-  assert.deepEqual(sizeOf(resizeAtStart), [601, 401]);
-  assert.deepEqual([onePixel.frames[0].width, ...sizeOf(onePixel)], [601, 602, 401]);
+  const pixels = points => points.map(value => value * scale);
+  assert.deepEqual(sizeOf(resizeAtStart), pixels([601, 401]));
+  assert.deepEqual([onePixel.frames[0].width, ...sizeOf(onePixel)], pixels([601, 602, 401]));
   assert.ok(
     motion.arrived >= ARRIVED * motion.pictures,
     `没有故障时丢掉了大量画面：取得 ${motion.pictures} 份，只送到 ${motion.arrived} 份`

@@ -1,6 +1,7 @@
 // Mica 随附的采集程序（ADESK-US-220）。由网关进程启动，只经标准输入输出往来，不开网络端口。
 //   check    退出码 0 表示已有屏幕录制授权
 //   request  弹出系统授权框，并打开系统设置里的对应页面
+//   check-input、request-input  同上，换成操作鼠标和键盘要用的「辅助功能」授权
 //   serve    逐行读 JSON 命令，直到标准输入关闭
 import AppKit
 
@@ -10,14 +11,20 @@ signal(SIGPIPE, SIG_IGN)
 _ = CGMainDisplayID()
 
 let output = Output()
-var capture: (session: UInt32, run: Capture)?
+/// 正在查看的窗口，每个窗口一路。
+var captures: [UInt32: Capture] = [:]
 
 func number(_ request: [String: Any], _ key: String) -> Int? { (request[key] as? NSNumber)?.intValue }
+func real(_ request: [String: Any], _ key: String) -> Double { (request[key] as? NSNumber)?.doubleValue ?? 0 }
+
+func openPrivacy(_ page: String) {
+  URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)").map { _ = NSWorkspace.shared.open($0) }
+}
 
 func handle(_ request: [String: Any]) {
   let id = number(request, "id") ?? 0
   let session = UInt32(truncatingIfNeeded: number(request, "session") ?? 0)
-  let current = capture?.session == session ? capture?.run : nil
+  let current = captures[session]
   switch request["cmd"] as? String {
   case "apps": output.json(["id": id, "apps": Windows.apps()])
   case "icons": output.json(["id": id, "icons": Windows.icons(Set(request["apps"] as? [String] ?? []))])
@@ -28,16 +35,18 @@ func handle(_ request: [String: Any]) {
       output.json(["id": id, "windows": Windows.list(content, apps: apps)])
     }
   case "start":
-    capture?.run.stop()
     guard let window = number(request, "window"), let app = request["app"] as? String else { return }
-    let run = Capture(session: session, window: CGWindowID(window), app: app, output: output)
-    capture = (session, run)
+    let control = request["control"] as? Bool ?? false
+    let run = Capture(session: session, window: CGWindowID(window), app: app, control: control, output: output) {
+      DispatchQueue.main.async { captures[session] = nil }
+    }
+    captures[session] = run
     run.start()
   case "ack": current?.acknowledge(number(request, "count") ?? 0)
   case "refresh": current?.refresh()
-  case "stop":
-    current?.stop()
-    if current != nil { capture = nil }
+  case "input": current?.operate(request)
+  case "arrange": current?.arrange(request)
+  case "stop": current?.stop()
   default: break
   }
 }
@@ -45,10 +54,12 @@ func handle(_ request: [String: Any]) {
 switch CommandLine.arguments.dropFirst().first {
 case "check": exit(CGPreflightScreenCaptureAccess() ? 0 : 1)
 case "request":
-  if !CGRequestScreenCaptureAccess(),
-    let page = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-  {
-    NSWorkspace.shared.open(page)
+  if !CGRequestScreenCaptureAccess() { openPrivacy("Privacy_ScreenCapture") }
+  exit(0)
+case "check-input": exit(Input.permitted ? 0 : 1)
+case "request-input":
+  if !AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary) {
+    openPrivacy("Privacy_Accessibility")
   }
   exit(0)
 case "serve":
@@ -59,7 +70,11 @@ case "serve":
       guard let request = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
       DispatchQueue.main.async { handle(request) }
     }
-    exit(0)
+    // 网关退出或关掉了标准输入：先处理完已经收到的命令，别让目标应用里留着按下的键。
+    DispatchQueue.main.async {
+      captures.values.forEach { $0.leave() }
+      exit(0)
+    }
   }.start()
   // 正在运行的应用列表要靠主线程的事件循环更新。
   RunLoop.main.run()

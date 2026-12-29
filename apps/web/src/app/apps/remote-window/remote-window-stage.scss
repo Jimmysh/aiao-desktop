@@ -1,0 +1,134 @@
+:host {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+p {
+  margin: 0;
+}
+
+.rw-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--txt) 10%, var(--win));
+}
+
+.rw-window {
+  position: absolute;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 菜单在最上层，可以伸到桌面窗口外面；只有这么大，四周点得到下面的东西。 */
+.rw-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+  border: 0;
+  filter: drop-shadow(0 6px 16px rgb(0 0 0 / 22%));
+
+  &:not(:popover-open) {
+    display: none;
+  }
+}
+
+.rw-lights {
+  position: absolute;
+}
+
+.rw-strip {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+/* 键盘输入落在这里，平时看不见。本机输入法组字时盖在远程的输入光标上，看起来就像直接打在远程窗口里。 */
+.rw-keyboard {
+  position: absolute;
+  min-width: 1ch;
+  field-sizing: content;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--rw-ink, var(--txt));
+  font-family: inherit;
+  line-height: 1.28;
+  white-space: pre;
+  background: var(--rw-paper, var(--win));
+  border: 0;
+  outline: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+
+  &.rw-composing {
+    opacity: 1;
+  }
+}
+
+/* 有工具栏时，键盘交给了远程窗口就把整个画面区域标出来；没有工具栏时，窗口在前台就是在用它，远程的光标也看得见。 */
+.rw-stage:has(.rw-keyboard:focus):not(:has(.rw-lights)) {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.rw-keys {
+  padding: 4px 16px;
+  color: var(--rw-muted);
+  border-bottom: 0.5px solid var(--line);
+}
+
+.rw-blocked {
+  position: absolute;
+  inset: auto 12px 12px;
+  padding: 10px 14px;
+  color: var(--red);
+  background: var(--win);
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
+
+.rw-phase {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+
+  p {
+    max-width: 48ch;
+  }
+}
+
+/* 实时画面上不盖文字；状态和说明仍留给读屏。 */
+.rw-live,
+.rw-hidden {
+  position: absolute;
+  inset: auto;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+}

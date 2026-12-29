@@ -2066,6 +2066,17 @@ export const a11y = {
       const panel = page.getByRole('dialog', { name: 'Remote Gateway', exact: true });
       const settings = panel.getByRole('button', { name: 'Remote Target Settings…', exact: true });
       await expect(settings).toBeVisible();
+      /* 还没有登记目标时也能在这里下载 Mica。 */
+      for (const [chip, arch] of [
+        ['Apple silicon', 'arm64'],
+        ['Intel', 'x64']
+      ]) {
+        const name = `Download Mica · ${chip}`;
+        if ((await active())?.name !== name) expect((await tabTo(info => info.name === name)).found).toBe(true);
+        const link = panel.getByRole('link', { name, exact: true });
+        await expect(link).toBeFocused();
+        await expect(link).toHaveAttribute('href', new RegExp(`/Mica-[\\d.]+-macos-${arch}\\.dmg$`, 'u'));
+      }
       if ((await active())?.name !== 'Remote Target Settings…')
         expect((await tabTo(info => info.name === 'Remote Target Settings…')).found).toBe(true);
       await expect(settings).toBeFocused();

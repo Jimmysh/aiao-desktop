@@ -1,10 +1,36 @@
+import type { ScreenInput } from './remote-window-input';
+import {
+  type Box,
+  type ScreenArrangement,
+  type ScreenOpened,
+  type ScreenScene,
+  type ScreenShape,
+  isOpened,
+  isScene,
+  isShape,
+  readCaret
+} from './remote-window-shape';
+
 /** 画面的状态：等第一帧、实时、窗口不在屏幕上、被控端锁屏、已结束。 */
 export type ScreenPhase = 'opening' | 'live' | 'offscreen' | 'locked' | 'ended';
 
 export interface ScreenViewerEvents {
-  /** 画一帧；`width`、`height` 是窗口的实际像素，编码补齐的偶数边不画。 */
-  draw(frame: VideoFrame, width: number, height: number): void;
+  /**
+   * 画一帧；`width`、`height` 是画面的实际像素，编码补齐的偶数边不画。
+   * `scene` 是这一帧拍的范围；旧版 Mica 不说明，整张画面就是窗口。
+   */
+  draw(frame: VideoFrame, width: number, height: number, scene?: ScreenScene): void;
   phase(phase: ScreenPhase, reason?: string): void;
+  /** 被控端开启时选的方式：`true` 可操作，`false` 只看。 */
+  control(allowed: boolean): void;
+  /** 被控端挡下了输入的原因；恢复后为 `null`。 */
+  blocked(reason: string | null): void;
+  /** 窗口的大小、按钮位置；0.5.0 及更早的 Mica 不报告，也不接受 {@link ScreenViewer.arrange}。 */
+  shape(shape: ScreenShape): void;
+  /** 远程的输入光标在窗口里的位置；不知道就是 `null`。 */
+  caret(caret: Box | null): void;
+  /** 那个应用新开了一个窗口，或把另一个窗口提到了最前面。 */
+  opened(opened: ScreenOpened): void;
 }
 
 interface Picture {
@@ -13,6 +39,10 @@ interface Picture {
   readonly width: number;
   readonly height: number;
   readonly data: Uint8Array<ArrayBuffer>;
+}
+
+interface Shown extends Picture {
+  readonly scene?: ScreenScene;
 }
 
 const HEADER_BYTES = 20;
@@ -66,11 +96,15 @@ export function warmUpDecoder(): void {
 export class ScreenViewer {
   private readonly lifetime = new AbortController();
   private readonly socket: WebSocket;
-  private readonly sizes = new Map<number, Picture>();
+  private readonly sizes = new Map<number, Shown>();
+  /** 最近收到的取景，对后面收到的每一帧都有效。 */
+  private scene?: ScreenScene;
   private decoder?: VideoDecoder;
   private format = '';
   private failures = 0;
   private phase: ScreenPhase = 'opening';
+  private controllable = false;
+  private shown = 0;
 
   constructor(
     address: string,
@@ -82,7 +116,10 @@ export class ScreenViewer {
     const { signal } = this.lifetime;
     this.socket = new WebSocket(url.href);
     this.socket.binaryType = 'arraybuffer';
-    this.socket.addEventListener('open', () => this.send({ kind: 'auth_screen', token }), { once: true, signal });
+    this.socket.addEventListener('open', () => this.send({ kind: 'auth_screen', token, shapes: true }), {
+      once: true,
+      signal
+    });
     this.socket.addEventListener('message', event => this.receive(event.data), { signal });
     this.socket.addEventListener('close', () => this.finish('disconnected'), { once: true, signal });
   }
@@ -92,6 +129,22 @@ export class ScreenViewer {
     this.lifetime.abort();
     this.dropDecoder();
     this.socket.close();
+  }
+
+  /** 画布上现在是第几帧；还没有画面时为 0。 */
+  frame(): number {
+    return this.shown;
+  }
+
+  /** 只有被控端开启了「可操作」、画面又是实时的才发送；全部松开随时可以发。 */
+  input(input: ScreenInput): void {
+    if (!this.controllable || (this.phase !== 'live' && input.type !== 'release')) return;
+    this.send({ kind: 'screen_input', ...input });
+  }
+
+  /** 对窗口本身的操作；窗口不在屏幕上时也要能还原它。 */
+  arrange(arrangement: ScreenArrangement): void {
+    if (this.controllable && this.phase !== 'ended') this.send({ kind: 'screen_arrange', ...arrangement });
   }
 
   private send(frame: object): void {
@@ -121,8 +174,26 @@ export class ScreenViewer {
     }
   }
 
-  private control(frame: { kind?: unknown; state?: unknown; reason?: unknown }): void {
-    if (frame.kind === 'screen_started') return;
+  private control(frame: {
+    kind?: unknown;
+    state?: unknown;
+    reason?: unknown;
+    mode?: unknown;
+    blocked?: unknown;
+  }): void {
+    if (frame.kind === 'screen_started') {
+      this.controllable = frame.mode === 'control';
+      return this.events.control(this.controllable);
+    }
+    if (frame.kind === 'screen_input')
+      return this.events.blocked(typeof frame.blocked === 'string' ? frame.blocked : null);
+    if (frame.kind === 'screen_window' && isShape(frame)) return this.events.shape(frame);
+    if (frame.kind === 'screen_caret') return this.events.caret(readCaret((frame as { caret?: unknown }).caret));
+    if (frame.kind === 'screen_opened' && isOpened(frame)) return this.events.opened(frame);
+    if (frame.kind === 'screen_scene' && isScene(frame)) {
+      this.scene = frame;
+      return;
+    }
     if (frame.kind === 'screen_ended' && typeof frame.reason === 'string') return this.finish(frame.reason);
     if (frame.kind !== 'screen_status') throw new Error('protocol');
     if (frame.state === 'offscreen' || frame.state === 'locked') return this.enter(frame.state);
@@ -136,7 +207,7 @@ export class ScreenViewer {
     if (!this.decoder && !picture.key) return;
     try {
       if (picture.key) this.configure(picture);
-      this.sizes.set(picture.sequence, picture);
+      this.sizes.set(picture.sequence, { ...picture, scene: this.scene });
       this.decoder?.decode(
         new EncodedVideoChunk({
           type: picture.key ? 'key' : 'delta',
@@ -175,7 +246,10 @@ export class ScreenViewer {
     for (const key of this.sizes.keys()) if (key <= sequence) this.sizes.delete(key);
     // 锁屏或离开屏幕之后才解出来的旧画面不再画。
     const shown = !!picture && (this.phase === 'opening' || this.phase === 'live');
-    if (shown) this.events.draw(frame, picture.width, picture.height);
+    if (shown) {
+      this.shown = sequence;
+      this.events.draw(frame, picture.width, picture.height, picture.scene);
+    }
     frame.close();
     this.failures = 0;
     this.send({ kind: 'screen_ack', sequence });

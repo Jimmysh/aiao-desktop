@@ -1,0 +1,91 @@
+@let phase = view()?.phase;
+
+@if (session().control()) {
+  <p class="rw-keys" [class.rw-hidden]="bare()" [id]="keysId" data-remote-window-keys>
+    {{ i18n.t('apps.remoteWindow.keys') }}
+  </p>
+} @else if (phase === 'live') {
+  <p class="rw-keys" data-remote-window-view-only>
+    {{ i18n.t('apps.remoteWindow.viewOnlyHint', { target: targetName() }) }}
+  </p>
+}
+
+<section class="rw-stage" #stage [attr.aria-label]="i18n.t('apps.remoteWindow.viewing')">
+  <div
+    class="rw-window"
+    [style.border-radius.px]="bare() ? corner() : null"
+    [style.height.px]="place().height"
+    [style.left.px]="place().left"
+    [style.top.px]="place().top"
+    [style.width.px]="place().width"
+  >
+    @if (bare()) {
+      <app-traffic-lights
+        class="rw-lights"
+        [minimizable]="session().shape()?.minimizable ?? true"
+        [style.--tl-gap.px]="lights().gap * place().zoom"
+        [style.--tl-size.px]="lights().size * place().zoom"
+        [style.left.px]="lights().left * place().zoom"
+        [style.top.px]="lights().top * place().zoom"
+        [zoomFirst]="true"
+      />
+    }
+    <canvas
+      #canvas
+      [attr.aria-label]="i18n.t('apps.remoteWindow.picture', { app: view()?.window?.app ?? '', target: targetName() })"
+      [hidden]="phase !== 'live'"
+      data-remote-window-picture
+      role="img"
+    ></canvas>
+    @if (session().control()) {
+      <textarea
+        class="rw-keyboard"
+        #keyboard
+        [attr.aria-describedby]="keysId"
+        [attr.aria-label]="i18n.t('apps.remoteWindow.keyboard', { app: view()?.window?.app ?? '' })"
+        [class.rw-composing]="ink()"
+        [style.--rw-ink]="ink()?.text"
+        [style.--rw-paper]="ink()?.paper"
+        [style.font-size.px]="typing().height * 0.78"
+        [style.height.px]="typing().height"
+        [style.left.px]="typing().left"
+        [style.max-width.px]="typing().room"
+        [style.top.px]="typing().top"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        data-remote-window-keyboard
+        rows="1"
+        spellcheck="false"
+        tabindex="0"
+      ></textarea>
+    }
+    <div class="rw-phase" [attr.data-phase]="phase" [class.rw-live]="phase === 'live'">
+      <p data-remote-window-phase role="status">{{ phaseText() }}</p>
+      @if (restorable()) {
+        <button
+          class="btn"
+          (click)="session().arrange({ action: 'restore' })"
+          data-remote-window-restore
+          tabindex="0"
+          type="button"
+        >
+          {{ i18n.t('apps.remoteWindow.restore') }}
+        </button>
+      }
+      @if (reopenable()) {
+        <button class="btn" (click)="reopen.emit()" tabindex="0" type="button">
+          {{ i18n.t('apps.remoteWindow.reopen') }}
+        </button>
+      }
+    </div>
+    <!-- 盖在远程标题栏上：拖它是移动桌面窗口，双击是填满桌面，单击仍然落到远程窗口。 -->
+    <div class="rw-strip" #strip [hidden]="!bare()" [style.height.px]="lights().bar * place().zoom" data-drag></div>
+  </div>
+  @if (session().blocked(); as blocked) {
+    <p class="rw-blocked" data-remote-window-blocked role="alert">
+      {{ i18n.t('apps.remoteWindow.blocked.' + blocked, { target: targetName() }) }}
+    </p>
+  }
+</section>
+<canvas class="rw-popup" #popup aria-hidden="true" data-remote-window-popup popover="manual"></canvas>

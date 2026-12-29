@@ -140,6 +140,20 @@
         "command": "node scripts/gateway-browser/remote-window.verify.mjs"
       }
     },
+    "gateway-window-control-verify": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
+      "options": {
+        "cwd": ".",
+        "command": "node scripts/gateway-browser/remote-window-control.verify.mjs"
+      }
+    },
     "gateway-window-faults-verify": {
       "executor": "nx:run-commands",
       "cache": false,

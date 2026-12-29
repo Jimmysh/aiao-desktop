@@ -315,7 +315,8 @@ main p {
   overflow-y: auto;
   padding: 4px;
 }
-#screen-apps label {
+#screen-apps label,
+#screen .choice {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -324,17 +325,21 @@ main p {
   font-weight: 400;
   overflow-wrap: anywhere;
 }
-#screen-apps input {
+#screen-apps input,
+#screen .choice input {
   flex: none;
   width: auto;
 }
-#screen-missing {
+#screen .choice {
+  margin-top: 12px;
+}
+#screen .missing {
   margin-top: 12px;
   padding: 12px 14px;
   background: #fff4ec;
   border-radius: 10px;
 }
-#screen-missing button,
+#screen .missing button,
 #screen-off button,
 #screen-setup > .row {
   margin-top: 10px;

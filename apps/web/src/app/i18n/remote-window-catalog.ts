@@ -2,10 +2,12 @@ import { featureCatalog } from './feature-catalog';
 
 /** 「远程窗口」（ADESK-US-220）的界面文案；应用名在壳层目录（启动台、Dock 也要用）。 */
 export const REMOTE_WINDOW_EN = {
-  'apps.remoteWechat.howTo': 'Open WeChat on that Mac and select it in Mica → Remote Window to view it live here.',
+  'apps.remoteWechat.howTo':
+    'Open WeChat on that Mac and select it in Mica → Remote Window to view it live here. Get Mica from Gateway in the menu bar.',
   'apps.remoteWechat.windows': 'WeChat Windows',
   'apps.remoteWechat.empty': 'Open WeChat on that Mac, share it in Mica → Remote Window, then refresh this list.',
-  'apps.remoteWechat.update': 'Update Mica on that Mac to identify its WeChat windows.',
+  'apps.remoteWechat.update':
+    'Update Mica on that Mac to identify its WeChat windows. Get it from Gateway in the menu bar.',
   'apps.remoteWindow.connection': 'Gateway connection',
   'apps.remoteWindow.targetLabel': 'Target',
   'apps.remoteWindow.chooseRemote': 'Choose a remote target',
@@ -39,7 +41,7 @@ export const REMOTE_WINDOW_EN = {
   'apps.remoteWindow.share.permission':
     '{target} no longer has the Screen Recording permission, so remote windows are off.',
   'apps.remoteWindow.share.howTo':
-    'Turn them on in Mica on that Mac: choose how long, and which apps can be viewed. They cannot be turned on from here.',
+    'Turn them on in Mica on that Mac: choose how long, which apps, and whether they can be controlled. They cannot be turned on from here.',
   'apps.remoteWindow.share.until': 'Open until {time}',
   'apps.remoteWindow.windows': 'Windows',
   'apps.remoteWindow.refresh': 'Refresh',
@@ -48,6 +50,21 @@ export const REMOTE_WINDOW_EN = {
   'apps.remoteWindow.listFailed': 'The window list could not be loaded: {reason}',
   'apps.remoteWindow.untitled': 'Untitled',
   'apps.remoteWindow.viewOnly': 'View only',
+  'apps.remoteWindow.viewOnlyHint':
+    'Clicks and typing are not sent: {target} shares this window as view only. To control it, stop sharing in Mica there and turn it on again with mouse and keyboard control. This needs Mica 0.6.0 or later.',
+  'apps.remoteWindow.control': 'Can control',
+  'apps.remoteWindow.keys':
+    'Click the picture to control this window. Typing then goes to it; press ⇧Esc to return the keyboard to this desktop. Shortcuts the browser keeps for itself are in the Send Keys menu.',
+  'apps.remoteWindow.keyboard': 'Keyboard for the remote {app} window',
+  'apps.remoteWindow.sendKeys': 'Send Keys',
+  'apps.remoteWindow.menu': 'Remote',
+  'apps.remoteWindow.leave': 'Return Keyboard to Desktop',
+  'apps.remoteWindow.restore': 'Restore Window',
+  'apps.remoteWindow.blocked.accessibility':
+    'Clicks and typing do not reach {target}: Mica no longer has the Accessibility permission there. Allow it in System Settings → Privacy & Security → Accessibility on that Mac.',
+  'apps.remoteWindow.blocked.hidden':
+    'The last click or key was dropped because the window was not on screen on {target}.',
+  'apps.remoteWindow.blocked.failed': '{target} dropped the last click or key.',
   'apps.remoteWindow.viewing': 'Remote window view',
   'apps.remoteWindow.picture': 'Live picture of a {app} window on {target}',
   'apps.remoteWindow.stop': 'Stop Viewing',
@@ -77,10 +94,11 @@ export const REMOTE_WINDOW_EN = {
 } as const;
 
 export const REMOTE_WINDOW_ZH = {
-  'apps.remoteWechat.howTo': '在那台 Mac 上打开微信，再到 Mica 的「远程窗口」勾选微信并开启，即可在这里看实时画面。',
+  'apps.remoteWechat.howTo':
+    '在那台 Mac 上打开微信，再到 Mica 的「远程窗口」勾选微信并开启，即可在这里看实时画面。没有 Mica 时，点顶栏的「网关」下载。',
   'apps.remoteWechat.windows': '微信窗口',
   'apps.remoteWechat.empty': '请在那台 Mac 上打开微信，在 Mica 的「远程窗口」里共享微信，再刷新列表。',
-  'apps.remoteWechat.update': '请更新那台 Mac 上的 Mica，以识别微信窗口。',
+  'apps.remoteWechat.update': '请更新那台 Mac 上的 Mica，以识别微信窗口。点顶栏的「网关」下载。',
   'apps.remoteWindow.connection': '网关连接',
   'apps.remoteWindow.targetLabel': '目标',
   'apps.remoteWindow.chooseRemote': '选择远程目标',
@@ -111,7 +129,8 @@ export const REMOTE_WINDOW_ZH = {
   'apps.remoteWindow.share.expired': '「{target}」允许的时长已到，远程窗口已关闭。',
   'apps.remoteWindow.share.shutdown': '「{target}」上的 Mica 已停止服务，远程窗口已关闭。',
   'apps.remoteWindow.share.permission': '「{target}」的「屏幕录制」授权已撤销，远程窗口已关闭。',
-  'apps.remoteWindow.share.howTo': '请到那台 Mac 的 Mica 里开启：选好时长和可以查看的应用。这里不能远程开启。',
+  'apps.remoteWindow.share.howTo':
+    '请到那台 Mac 的 Mica 里开启：选好时长、应用，以及只看还是可操作。这里不能远程开启。',
   'apps.remoteWindow.share.until': '开放到 {time}',
   'apps.remoteWindow.windows': '窗口',
   'apps.remoteWindow.refresh': '刷新',
@@ -120,6 +139,20 @@ export const REMOTE_WINDOW_ZH = {
   'apps.remoteWindow.listFailed': '无法读取窗口列表：{reason}',
   'apps.remoteWindow.untitled': '无标题',
   'apps.remoteWindow.viewOnly': '只看',
+  'apps.remoteWindow.viewOnlyHint':
+    '点击和按键不会送出：「{target}」把这个窗口开启为只看。要操作它，请在那台 Mac 的 Mica 里停止共享，再勾选「允许操作鼠标和键盘」重新开启。需要 Mica 0.6.0 或更高版本。',
+  'apps.remoteWindow.control': '可操作',
+  'apps.remoteWindow.keys':
+    '点击画面即可操作这个窗口，之后键盘输入也发给它；按 ⇧Esc 把键盘交还桌面。浏览器自己占用的快捷键在「发送按键」菜单里。',
+  'apps.remoteWindow.keyboard': '向远程的 {app} 窗口输入',
+  'apps.remoteWindow.sendKeys': '发送按键',
+  'apps.remoteWindow.menu': '远程',
+  'apps.remoteWindow.leave': '把键盘交还桌面',
+  'apps.remoteWindow.restore': '还原窗口',
+  'apps.remoteWindow.blocked.accessibility':
+    '点击和按键没有送到「{target}」：那台 Mac 上的 Mica 没有「辅助功能」授权了。请在它的「系统设置 → 隐私与安全性 → 辅助功能」里允许 Mica。',
+  'apps.remoteWindow.blocked.hidden': '刚才的点击或按键没有送出：窗口当时不在「{target}」的屏幕上。',
+  'apps.remoteWindow.blocked.failed': '「{target}」没有接受刚才的点击或按键。',
   'apps.remoteWindow.viewing': '远程窗口画面',
   'apps.remoteWindow.picture': '「{target}」上 {app} 窗口的实时画面',
   'apps.remoteWindow.stop': '停止查看',

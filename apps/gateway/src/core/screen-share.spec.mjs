@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { fakeScreenHost } from '../../test/support/screen-host.mjs';
-import { createScreenShare } from './screen-share.mjs';
+import { MAX_VIEWS, createScreenShare } from './screen-share.mjs';
 
 const HOUR = 3_600_000;
 
@@ -254,4 +254,59 @@ test('网关停止时用单独的原因结束，桌面不会当成配对出错',
   await share.close();
   assert.equal(signal.reason, 'shutdown');
   assert.deepEqual(seen, ['on', 'shutdown']);
+});
+
+test('可操作要另有「辅助功能」授权，缺了就不开启，也不降成只看；已开启的只看不能自己变成可操作', async t => {
+  const { share, host } = await shared(t);
+  const request = { hours: 1, apps: ['com.apple.TextEdit'] };
+  host.controllable = false;
+  assert.deepEqual(await share.enable({ ...request, control: true }), { error: 'accessibility' });
+  assert.equal(share.state().enabled, false);
+  assert.deepEqual(await share.enable({ ...request, control: 'yes' }), { error: 'invalid' });
+  assert.deepEqual(await share.enable(request), {});
+  assert.equal(share.state().mode, 'view');
+  const sink = { ended: () => undefined };
+  const { window } = await share.find(11);
+  assert.ok(!share.view({ window, origin: 'https://desktop.test' }, sink).input);
+  host.controllable = true;
+  assert.deepEqual(await share.enable({ ...request, control: true }), {});
+  assert.equal(share.state().mode, 'control');
+  const viewing = share.view({ window, origin: 'https://desktop.test' }, sink);
+  viewing.input({ type: 'release' });
+  assert.deepEqual(host.captures.at(-1).inputs, [{ type: 'release' }]);
+});
+
+test('同一个桌面可以同时看几个窗口；同一个窗口再开、或换了桌面，新的顶替旧的', async t => {
+  const { share, host } = await shared(t);
+  await share.enable({ hours: 1, apps: ['com.apple.TextEdit'], control: true });
+  const ended = [];
+  const { window } = await share.find(11);
+  const view = (desktop, id, appName = 'TextEdit') =>
+    share.view(
+      { window: { ...window, id, appName }, origin: 'https://desktop.test', desktop },
+      { ended: reason => ended.push([id, reason]), shape: (event, shape) => ended.push([id, event, shape]) }
+    );
+  const [mine, other] = [{}, {}];
+  view(mine, 11).arrange({ action: 'minimize' });
+  view(mine, 12, 'Safari');
+  assert.deepEqual(host.captures[0].arranged, [{ action: 'minimize' }]);
+  assert.deepEqual(share.viewer(), { origin: 'https://desktop.test', app: 'TextEdit、Safari' });
+  assert.deepEqual(ended, []);
+  host.captures[1].sink.shape('caret', { caret: null });
+  assert.deepEqual(ended.splice(0), [[12, 'caret', { caret: null }]]);
+  view(mine, 11);
+  assert.deepEqual(ended.splice(0), [[11, 'replaced']]);
+  assert.deepEqual(
+    host.captures.map(capture => capture.closed),
+    [true, false, false]
+  );
+  view(other, 12);
+  assert.deepEqual(ended.splice(0), [
+    [12, 'replaced'],
+    [11, 'replaced']
+  ]);
+  for (let id = 100; id < 100 + MAX_VIEWS; id += 1) view(other, id);
+  assert.deepEqual(ended.splice(0), [[12, 'replaced']], '到上限时顶替最早的');
+  share.disable();
+  assert.equal(share.state().enabled, false);
 });

@@ -35,8 +35,13 @@ fn screen_notice(status: &Value) -> Option<(&'static str, String)> {
     if screen["enabled"] != true {
         return None;
     }
+    let control = screen["mode"] == "control";
     let viewer = &screen["viewer"];
     Some(match (viewer["origin"].as_str(), viewer["app"].as_str()) {
+        (Some(origin), Some(app)) if control => (
+            "正在被操作",
+            format!("{origin} 正在查看并可操作「{app}」的窗口"),
+        ),
         (Some(origin), Some(app)) => ("正在被查看", format!("{origin} 正在查看「{app}」的窗口")),
         _ => ("远程窗口已开启", "现在没有人在查看".into()),
     })
@@ -376,6 +381,15 @@ mod tests {
             Some((
                 "正在被查看",
                 "https://desktop.aiao.io 正在查看「文本编辑」的窗口".into()
+            ))
+        );
+        assert_eq!(
+            screen_notice(
+                &json!({"screen":{"enabled":true,"mode":"control","viewer":{"origin":"https://desktop.aiao.io","app":"微信"}}})
+            ),
+            Some((
+                "正在被操作",
+                "https://desktop.aiao.io 正在查看并可操作「微信」的窗口".into()
             ))
         );
     }

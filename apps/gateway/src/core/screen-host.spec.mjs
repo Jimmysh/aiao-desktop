@@ -23,6 +23,8 @@ function recorder() {
     sink: {
       frame: frame => push(['frame', frame]),
       status: state => push(['status', state]),
+      blocked: reason => push(['blocked', reason]),
+      shape: (event, shape) => push([event, shape]),
       ended: reason => push(['ended', reason])
     },
     async next() {
@@ -125,6 +127,78 @@ test('画面拆包后仍完整；确认、刷新与停止传给采集程序，�
   const second = recorder();
   host.capture({ window: 404, app: 'a' }, second.sink);
   assert.deepEqual(await second.next(), ['ended', 'closed']);
+});
+
+test('输入传给采集程序，丢弃的原因传回来；停止后的输入不再送出', async t => {
+  const host = await start(t);
+  assert.equal(await host.checkInput(), true);
+  await host.requestInput();
+  const record = recorder();
+  const capture = host.capture({ window: 1, app: 'a' }, record.sink);
+  assert.deepEqual(await record.next(), ['status', 'live']);
+  await record.next();
+  capture.input({ type: 'key', code: 12, down: true, modifiers: 8 });
+  assert.deepEqual(JSON.parse((await record.next())[1].data), {
+    cmd: 'input',
+    type: 'key',
+    code: 12,
+    down: true,
+    modifiers: 8
+  });
+  capture.close();
+  capture.input({ type: 'release' });
+  const next = recorder();
+  host.capture({ window: 1, app: 'a' }, next.sink);
+  assert.deepEqual(await next.next(), ['status', 'live']);
+  assert.equal((await next.next())[1].sequence, 1);
+
+  const viewOnly = await start(t, 'view');
+  assert.equal(await viewOnly.check(), true);
+  assert.equal(await viewOnly.checkInput(), false);
+  const blocked = recorder();
+  const refused = viewOnly.capture({ window: 1, app: 'a' }, blocked.sink);
+  await blocked.next();
+  await blocked.next();
+  refused.input({ type: 'text', text: 'a' });
+  assert.deepEqual(await blocked.next(), ['blocked', 'accessibility']);
+});
+
+test('可以同时采集几个窗口，画面和事件各归各的；停掉一个不影响另一个，程序退出时全部结束', async t => {
+  const host = await start(t);
+  const [first, second] = [recorder(), recorder()];
+  const one = host.capture({ window: 1, app: 'a', control: true }, first.sink);
+  const two = host.capture({ window: 2, app: 'a', control: true }, second.sink);
+  for (const record of [first, second]) {
+    assert.deepEqual(await record.next(), ['status', 'live']);
+    assert.equal((await record.next())[1].sequence, 1);
+  }
+  two.arrange({ action: 'resize', width: 700, height: 500, asked: 3 });
+  assert.deepEqual(await second.next(), ['window', { width: 700, height: 500, asked: 3 }]);
+  one.arrange({ action: 'minimize' });
+  assert.deepEqual(JSON.parse((await first.next())[1].data), { cmd: 'arrange', action: 'minimize' });
+  one.close();
+  two.ack(4);
+  assert.deepEqual([...(await second.next())[1].data], [4]);
+  await host.close();
+  assert.deepEqual(await second.next(), ['ended', 'unavailable']);
+});
+
+test('先列应用、后给辅助功能授权时，换一个采集进程再操作', async t => {
+  const { path, granted, starts } = await screenHelper(t, 'later');
+  const host = screenHost(path);
+  t.after(() => host.close());
+  await host.apps();
+  assert.equal(await host.checkInput(), false);
+  await writeFile(granted, '');
+  assert.equal(await host.check(), true);
+  await host.windows(['a']);
+  assert.equal(await starts(), 2);
+  assert.equal(await host.checkInput(), true);
+  await host.windows(['a']);
+  assert.equal(await starts(), 3, '上一个进程启动时，还不知道已有这项授权');
+  assert.equal(await host.checkInput(), true);
+  await host.windows(['a']);
+  assert.equal(await starts(), 3);
 });
 
 test('采集程序崩溃或回错长度时，画面以不可用结束，下一次请求重新启动', async t => {

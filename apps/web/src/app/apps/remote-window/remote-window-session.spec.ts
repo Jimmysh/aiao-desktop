@@ -12,6 +12,7 @@ const target: RemoteTarget = {
   address: 'http://127.0.0.1:4414',
   capabilities: ['screen']
 };
+const hooks = () => ({ draw: vi.fn(), opened: vi.fn() });
 const row = { id: 11, app: 'TextEdit', title: 'Notes.txt', width: 600, height: 400 };
 
 function fixture() {
@@ -33,9 +34,16 @@ function fixture() {
     }),
     isPaired: vi.fn(() => false)
   };
-  const viewers: { token: string; events: ScreenViewerEvents; close: ReturnType<typeof vi.fn> }[] = [];
+  const viewers: {
+    token: string;
+    events: ScreenViewerEvents;
+    close: ReturnType<typeof vi.fn>;
+    input: ReturnType<typeof vi.fn>;
+    arrange: ReturnType<typeof vi.fn>;
+    frame(): number;
+  }[] = [];
   const session = new RemoteWindowSession(gateways, (_address, token, events) => {
-    const viewer = { token, events, close: vi.fn() };
+    const viewer = { token, events, close: vi.fn(), input: vi.fn(), arrange: vi.fn(), frame: () => 7 };
     viewers.push(viewer);
     return viewer;
   });
@@ -96,8 +104,7 @@ describe('RemoteWindowSession', () => {
 
   it('打开窗口先换票据再接画面；状态和结束原因跟着画面走，停止后回到列表', async () => {
     await use.share();
-    const draw = vi.fn();
-    const opening = use.session.open(row, draw);
+    const opening = use.session.open(row, hooks());
     expect(use.sent.at(-1)).toMatchObject({ kind: 'screen_open', window: 11 });
     expect(use.session.view()).toEqual({ window: row, phase: 'opening' });
     use.answer({ kind: 'screen_ticket', token: 'once' });
@@ -112,13 +119,73 @@ describe('RemoteWindowSession', () => {
     expect(use.sent.at(-1)!.kind).toBe('screen_windows');
   });
 
+  it('能不能操作以被控端为准；输入交给当前画面，结束或停止后不再可操作', async () => {
+    await use.share();
+    expect(use.session.share()).toMatchObject({ enabled: true, control: false });
+    use.receive({ kind: 'screen_state', enabled: true, mode: 'control', expiresAt: 5000 });
+    expect(use.session.share()).toMatchObject({ enabled: true, control: true });
+    expect(use.session.frame()).toBe(0);
+    use.session.send({ type: 'release' });
+    const opening = use.session.open(row, hooks());
+    use.answer({ kind: 'screen_ticket', token: 'once' });
+    await opening;
+    expect(use.session.control()).toBe(false);
+    const [viewer] = use.viewers;
+    viewer.events.control(true);
+    expect(use.session.control()).toBe(true);
+    expect(use.session.frame()).toBe(7);
+    use.session.send({ type: 'text', text: '你好' });
+    expect(viewer.input).toHaveBeenCalledExactlyOnceWith({ type: 'text', text: '你好' });
+    viewer.events.blocked('accessibility');
+    expect(use.session.blocked()).toBe('accessibility');
+    viewer.events.blocked('<b>raw</b>');
+    expect(use.session.blocked()).toBe('failed');
+    viewer.events.blocked(null);
+    expect(use.session.blocked()).toBeNull();
+    viewer.events.phase('ended', 'stopped');
+    expect(use.session.control()).toBe(false);
+    viewer.events.control(true);
+    void use.session.closeView();
+    expect(use.session.control()).toBe(false);
+  });
+
+  it('窗口的样子和输入光标跟着当前画面，结束后清空；对窗口的操作交给当前画面', async () => {
+    await use.share();
+    const events = hooks();
+    const opening = use.session.open(row, events);
+    use.answer({ kind: 'screen_ticket', token: 'once' });
+    await opening;
+    const [viewer] = use.viewers;
+    const shape = { width: 600, height: 400, buttons: [], resizable: true, minimizable: true, radius: 16 };
+    viewer.events.shape(shape);
+    viewer.events.caret([10, 20, 1, 16]);
+    expect([use.session.shape(), use.session.caret()]).toEqual([shape, [10, 20, 1, 16]]);
+    const opened = { window: 12, x: 1, y: 2, width: 300, height: 200 };
+    viewer.events.opened(opened);
+    expect(events.opened).toHaveBeenCalledExactlyOnceWith(opened);
+    use.session.arrange({ action: 'minimize' });
+    expect(viewer.arrange).toHaveBeenCalledExactlyOnceWith({ action: 'minimize' });
+    viewer.events.phase('ended', 'closed');
+    expect([use.session.shape(), use.session.caret()]).toEqual([null, null]);
+  });
+
+  it('同一条连接上又开了一个远程窗口，原样再来一遍的状态不重取列表', async () => {
+    await use.share();
+    const before = use.sent.length;
+    use.receive({ kind: 'screen_state', enabled: true, mode: 'view', expiresAt: 5000 });
+    expect(use.sent).toHaveLength(before);
+    expect(use.session.windows()).toEqual([row]);
+    use.receive({ kind: 'screen_state', enabled: true, mode: 'view', expiresAt: 6000 });
+    expect(use.sent.at(-1)!.kind).toBe('screen_windows');
+  });
+
   it('被拒绝的窗口显示原因；等票据时停止，迟到的票据不再接画面', async () => {
     await use.share();
-    const refused = use.session.open(row, vi.fn());
+    const refused = use.session.open(row, hooks());
     use.answer({ kind: 'screen_error', error: 'refused' });
     await refused;
     expect(use.session.view()).toEqual({ window: row, phase: 'ended', reason: 'refused' });
-    const opening = use.session.open(row, vi.fn());
+    const opening = use.session.open(row, hooks());
     const requestId = use.sent.at(-1)!['requestId'];
     void use.session.closeView();
     use.receive({ kind: 'screen_ticket', token: 'late', requestId });
@@ -129,10 +196,10 @@ describe('RemoteWindowSession', () => {
 
   it('同一时间只有一个画面；打开另一个会先关掉旧的，旧的消息不再影响界面', async () => {
     await use.share();
-    const first = use.session.open(row, vi.fn());
+    const first = use.session.open(row, hooks());
     use.answer({ kind: 'screen_ticket', token: 'a' });
     await first;
-    const second = use.session.open({ ...row, id: 12 }, vi.fn());
+    const second = use.session.open({ ...row, id: 12 }, hooks());
     expect(use.viewers[0].close).toHaveBeenCalled();
     use.viewers[0].events.phase('ended', 'replaced');
     expect(use.session.view()?.phase).toBe('opening');
@@ -143,7 +210,7 @@ describe('RemoteWindowSession', () => {
 
   it('断线后可重连并重新核对；配对被撤销或关闭应用时收掉连接和画面', async () => {
     await use.share();
-    const opening = use.session.open(row, vi.fn());
+    const opening = use.session.open(row, hooks());
     use.answer({ kind: 'screen_ticket', token: 'a' });
     await opening;
     use.lost('disconnected');

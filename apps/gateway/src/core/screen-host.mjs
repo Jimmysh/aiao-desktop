@@ -43,6 +43,9 @@ function readFrame(bytes) {
   };
 }
 
+/** 采集程序报告的窗口样子、画面取景、输入光标和新开的窗口：只有位置、大小和窗口编号，原样交给桌面。 */
+const SHAPES = ['window', 'scene', 'caret', 'opened'];
+
 /**
  * Mica 随附的采集程序（ADESK-US-220）。查看、列应用和窗口、采集都由它完成，经匿名管道往来；
  * 它的错误输出直接丢弃，窗口标题和系统错误不进任何日志。
@@ -53,10 +56,13 @@ export function screenHost(path) {
   let closed = false;
   let nextId = 0;
   let nextSession = 0;
-  let active;
+  /** 正在采集的窗口，按会话编号；一个窗口一路。 */
+  const active = new Map();
   /* 最近一次检查是否已有授权；现有采集进程是否在有授权之后启动、并且一直没有失败过。 */
   let permitted = false;
   let trusted = false;
+  /* 最近一次检查是否已有「辅助功能」授权。 */
+  let controllable = false;
 
   /** 退出码 0 为真、1 为假；超时、崩溃或程序不见了都是出错，不能当成「没有授权」。 */
   const run = action =>
@@ -73,9 +79,9 @@ export function screenHost(path) {
     return permitted;
   }
 
-  function end(reason) {
-    const { sink } = active ?? {};
-    active = undefined;
+  function end(session, reason) {
+    const sink = active.get(session);
+    active.delete(session);
     if (reason === 'unavailable') trusted = false;
     sink?.ended(reason);
   }
@@ -85,20 +91,22 @@ export function screenHost(path) {
     child = undefined;
     for (const { reject } of pending.values()) reject(new Error('unavailable'));
     pending.clear();
-    end('unavailable');
+    for (const session of [...active.keys()]) end(session, 'unavailable');
   }
 
   function receive(type, body) {
     if (type === 1) {
       const { session, ...frame } = readFrame(body);
-      if (active?.session === session) active.sink.frame(frame);
-      return;
+      return active.get(session)?.frame(frame);
     }
     const message = JSON.parse(body.toString('utf8'));
     if (message.event) {
-      if (active?.session !== message.session) return;
-      if (message.event === 'status') active.sink.status(message.state);
-      if (message.event === 'ended') end(message.reason);
+      const { event, session, ...shape } = message;
+      const sink = active.get(session);
+      if (event === 'status') sink?.status(message.state);
+      if (event === 'input') sink?.blocked(message.blocked ?? null);
+      if (SHAPES.includes(event)) sink?.shape(event, shape);
+      if (event === 'ended') end(session, message.reason);
       return;
     }
     const request = pending.get(message.id);
@@ -121,7 +129,7 @@ export function screenHost(path) {
    */
   function launch() {
     if (closed) throw new Error('unavailable');
-    if (child && (trusted || !permitted || pending.size || active)) return child;
+    if (child && (trusted || !permitted || pending.size || active.size)) return child;
     if (child) retire(child);
     trusted = permitted;
     const started = spawn(path, ['serve'], { ...options, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -160,23 +168,35 @@ export function screenHost(path) {
     async request() {
       await run('request');
     },
+    /** 有没有「辅助功能」授权；没有它，系统会丢掉全部鼠标和键盘事件。 */
+    async checkInput() {
+      const before = controllable;
+      controllable = await run('check-input');
+      /* 和屏幕录制一样，在授权之前启动的采集进程发不出输入，要换一个新的。 */
+      if (controllable && !before) trusted = false;
+      return controllable;
+    },
+    async requestInput() {
+      await run('request-input');
+    },
     apps: async () => (await request({ cmd: 'apps' })).apps,
     icons: async apps => (await request({ cmd: 'icons', apps })).icons,
     windows: async apps => (await request({ cmd: 'windows', apps })).windows,
     capture(target, sink) {
       const session = ++nextSession;
-      const mine = { session, sink };
-      const tell = command => active === mine && child && write({ ...command, session });
+      const tell = command => active.has(session) && child && write({ ...command, session });
       if (!closed) launch();
-      active = mine;
-      if (closed) queueMicrotask(() => active === mine && end('unavailable'));
+      active.set(session, sink);
+      if (closed) queueMicrotask(() => end(session, 'unavailable'));
       else write({ cmd: 'start', session, ...target });
       return {
         ack: count => tell({ cmd: 'ack', count }),
         refresh: () => tell({ cmd: 'refresh' }),
+        input: command => tell({ ...command, cmd: 'input' }),
+        arrange: command => tell({ ...command, cmd: 'arrange' }),
         close() {
           tell({ cmd: 'stop' });
-          if (active === mine) active = undefined;
+          active.delete(session);
         }
       };
     },

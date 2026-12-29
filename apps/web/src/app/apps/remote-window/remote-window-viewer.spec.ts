@@ -72,6 +72,22 @@ function picture(sequence: number, key: boolean, width = 601, height = 401, body
 describe('ScreenViewer', () => {
   const phases: [ScreenPhase, string | undefined][] = [];
   const drawn: [number, number][] = [];
+  const scenes: unknown[] = [];
+  const told: unknown[] = [];
+  const events = {
+    draw: (_frame: VideoFrame, width: number, height: number, scene?: unknown) => {
+      drawn.push([width, height]);
+      scenes.push(scene);
+    },
+    phase: (phase: ScreenPhase, reason?: string) => phases.push([phase, reason]),
+    control: (allowed: boolean) => controls.push(allowed),
+    blocked: (reason: string | null) => blocks.push(reason),
+    shape: (shape: unknown) => told.push(['shape', shape]),
+    caret: (caret: unknown) => told.push(['caret', caret]),
+    opened: (opened: unknown) => told.push(['opened', opened])
+  };
+  const controls: boolean[] = [];
+  const blocks: (string | null)[] = [];
   let viewer: ScreenViewer;
   const decoder = () => FakeDecoder.all.at(-1)!;
 
@@ -88,11 +104,8 @@ describe('ScreenViewer', () => {
     );
     FakeDecoder.all = [];
     FakeDecoder.broken = false;
-    phases.length = drawn.length = 0;
-    viewer = new ScreenViewer('http://127.0.0.1:4414', 'ticket', {
-      draw: (_frame, width, height) => drawn.push([width, height]),
-      phase: (phase, reason) => phases.push([phase, reason])
-    });
+    phases.length = drawn.length = controls.length = blocks.length = scenes.length = told.length = 0;
+    viewer = new ScreenViewer('http://127.0.0.1:4414', 'ticket', events);
     FakeSocket.last.dispatchEvent(new Event('open'));
   });
   afterEach(() => {
@@ -107,7 +120,7 @@ describe('ScreenViewer', () => {
 
   it('用一次性票据接入独立的画面地址，票据不进地址栏', () => {
     expect(FakeSocket.last.url).toBe('ws://127.0.0.1:4414/screen');
-    expect(FakeSocket.last.sent).toEqual([{ kind: 'auth_screen', token: 'ticket' }]);
+    expect(FakeSocket.last.sent).toEqual([{ kind: 'auth_screen', token: 'ticket', shapes: true }]);
     expect(FakeSocket.last.binaryType).toBe('arraybuffer');
   });
 
@@ -127,6 +140,28 @@ describe('ScreenViewer', () => {
     expect(phases).toHaveLength(1);
   });
 
+  it('可操作时才发输入，并带上画布上是第几帧；没有实时画面时只发「全部松开」', () => {
+    const sent = () => FakeSocket.last.sent.filter(frame => frame['kind'] === 'screen_input');
+    live();
+    expect(controls).toEqual([false]);
+    FakeSocket.last.receive(picture(4, true));
+    decoder().output(4);
+    viewer.input({ type: 'text', text: 'a' });
+    expect(sent()).toEqual([]);
+    FakeSocket.last.receive({ kind: 'screen_started', mode: 'control' });
+    expect(controls).toEqual([false, true]);
+    expect(viewer.frame()).toBe(4);
+    viewer.input({ type: 'text', text: 'a' });
+    expect(sent()).toEqual([{ kind: 'screen_input', type: 'text', text: 'a' }]);
+    FakeSocket.last.receive({ kind: 'screen_input', blocked: 'accessibility' });
+    FakeSocket.last.receive({ kind: 'screen_input', blocked: null });
+    expect(blocks).toEqual(['accessibility', null]);
+    FakeSocket.last.receive({ kind: 'screen_status', state: 'locked' });
+    viewer.input({ type: 'text', text: 'b' });
+    viewer.input({ type: 'release' });
+    expect(sent().slice(1)).toEqual([{ kind: 'screen_input', type: 'release' }]);
+  });
+
   it('窗口尺寸变化时按新的关键帧重新配置，并用新尺寸裁切', () => {
     live();
     FakeSocket.last.receive(picture(1, true));
@@ -138,6 +173,55 @@ describe('ScreenViewer', () => {
       [601, 401],
       [901, 640]
     ]);
+  });
+
+  it('取景对它之后收到的每一帧有效；画出来的那一帧用收到它时的取景', () => {
+    live();
+    const scene = { kind: 'screen_scene', scale: 2, x: 0, y: 0, width: 300, height: 200, panes: [] };
+    const wider = { ...scene, x: -40, panes: [[-40, 10, 120, 80, 12]] };
+    FakeSocket.last.receive(scene);
+    FakeSocket.last.receive(picture(1, true));
+    FakeSocket.last.receive(wider);
+    FakeSocket.last.receive(picture(2, false));
+    decoder().output(1);
+    decoder().output(2);
+    expect(scenes).toEqual([scene, wider]);
+    FakeSocket.last.receive({ ...scene, scale: 0 });
+    expect(phases.at(-1)).toEqual(['ended', 'failed']);
+  });
+
+  it('上报窗口的样子、输入光标和新开的窗口；可操作时才能改窗口，不在屏幕上也能还原', () => {
+    const arranged = () => FakeSocket.last.sent.filter(frame => frame['kind'] === 'screen_arrange');
+    live();
+    const buttons = [[8, 8, 16, 16], null, null];
+    const shape = {
+      kind: 'screen_window',
+      width: 600,
+      height: 400,
+      buttons,
+      resizable: true,
+      minimizable: false,
+      radius: null
+    };
+    const opened = { kind: 'screen_opened', window: 12, x: 5, y: 6, width: 300, height: 200 };
+    FakeSocket.last.receive(shape);
+    FakeSocket.last.receive({ kind: 'screen_caret', caret: [1, 2, 3, 4] });
+    FakeSocket.last.receive({ kind: 'screen_caret', caret: null });
+    FakeSocket.last.receive(opened);
+    expect(told).toEqual([
+      ['shape', shape],
+      ['caret', [1, 2, 3, 4]],
+      ['caret', null],
+      ['opened', opened]
+    ]);
+    viewer.arrange({ action: 'restore' });
+    expect(arranged()).toEqual([]);
+    FakeSocket.last.receive({ kind: 'screen_started', mode: 'control' });
+    FakeSocket.last.receive({ kind: 'screen_status', state: 'offscreen' });
+    viewer.arrange({ action: 'restore' });
+    expect(arranged()).toEqual([{ kind: 'screen_arrange', action: 'restore' }]);
+    FakeSocket.last.receive({ ...shape, buttons: [[1, 2]] });
+    expect(phases.at(-1)).toEqual(['ended', 'failed']);
   });
 
   it('不在屏幕上或锁屏时立即改状态，恢复后要等新画面才回到实时', () => {
@@ -184,10 +268,7 @@ describe('ScreenViewer', () => {
     expect(FakeDecoder.all).toHaveLength(0);
 
     phases.length = 0;
-    const second = new ScreenViewer('https://10.0.0.8:4500', 'b', {
-      draw: () => undefined,
-      phase: (phase, reason) => phases.push([phase, reason])
-    });
+    const second = new ScreenViewer('https://10.0.0.8:4500', 'b', events);
     expect(FakeSocket.last.url).toBe('wss://10.0.0.8:4500/screen');
     FakeSocket.last.drop();
     expect(phases).toEqual([['ended', 'disconnected']]);
@@ -207,10 +288,7 @@ describe('ScreenViewer', () => {
     FakeSocket.last.receive(new ArrayBuffer(8));
     expect(phases).toEqual([['ended', 'failed']]);
     phases.length = 0;
-    const quiet = new ScreenViewer('http://127.0.0.1:4414', 'c', {
-      draw: () => undefined,
-      phase: (phase, reason) => phases.push([phase, reason])
-    });
+    const quiet = new ScreenViewer('http://127.0.0.1:4414', 'c', events);
     quiet.close();
     FakeSocket.last.drop();
     expect(phases).toEqual([]);

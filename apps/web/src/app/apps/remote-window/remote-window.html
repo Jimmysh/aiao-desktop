@@ -3,20 +3,23 @@
 @let view = session.view();
 @let share = session.share();
 
-<header class="tb tall rw-toolbar" data-drag>
-  <app-traffic-lights />
-  <span class="rw-title">{{ appName() }}</span>
-  @if (view) {
-    <span class="rw-badge" data-remote-window-mode>
-      {{ targetName() }} · {{ i18n.t('apps.remoteWindow.viewOnly') }}
-    </span>
-    <button class="btn" #stopButton (click)="stop()" data-nodrag data-remote-window-stop tabindex="0" type="button">
-      {{ i18n.t(view.phase === 'ended' ? 'apps.remoteWindow.back' : 'apps.remoteWindow.stop') }}
-    </button>
-  }
-</header>
+@if (!bare()) {
+  <header class="tb tall rw-toolbar" data-drag>
+    <app-traffic-lights />
+    <span class="rw-title">{{ appName() }}</span>
+    @if (view) {
+      <span class="rw-badge" data-remote-window-mode>
+        {{ targetName() }} ·
+        {{ i18n.t(session.control() ? 'apps.remoteWindow.control' : 'apps.remoteWindow.viewOnly') }}
+      </span>
+      <button class="btn" #stopButton (click)="stop()" data-nodrag data-remote-window-stop tabindex="0" type="button">
+        {{ i18n.t(view.phase === 'ended' ? 'apps.remoteWindow.back' : 'apps.remoteWindow.stop') }}
+      </button>
+    }
+  </header>
+}
 
-@if (!view) {
+@if (!view && !bare()) {
   <section class="rw-connection" [attr.aria-label]="i18n.t('apps.remoteWindow.connection')">
     @if (wechat && !share) {
       <p class="rw-note">{{ i18n.t('apps.remoteWechat.howTo') }}</p>
@@ -100,7 +103,9 @@
     >
       <div class="rw-heading">
         <h2>{{ i18n.t(wechat ? 'apps.remoteWechat.windows' : 'apps.remoteWindow.windows') }}</h2>
-        <span class="rw-note">{{ i18n.t('apps.remoteWindow.viewOnly') }} · {{ until() }}</span>
+        <span class="rw-note">
+          {{ i18n.t(share.control ? 'apps.remoteWindow.control' : 'apps.remoteWindow.viewOnly') }} · {{ until() }}
+        </span>
         <button class="btn" (click)="session.refresh()" data-remote-window-refresh tabindex="0" type="button">
           {{ i18n.t('apps.remoteWindow.refresh') }}
         </button>
@@ -129,20 +134,12 @@
   }
 }
 
-<section class="rw-stage" [attr.aria-label]="i18n.t('apps.remoteWindow.viewing')" [hidden]="!view">
-  <canvas
-    #canvas
-    [attr.aria-label]="i18n.t('apps.remoteWindow.picture', { app: view?.window?.app ?? '', target: targetName() })"
-    [hidden]="view?.phase !== 'live'"
-    data-remote-window-picture
-    role="img"
-  ></canvas>
-  <div class="rw-phase" [attr.data-phase]="view?.phase" [class.rw-live]="view?.phase === 'live'">
-    <p data-remote-window-phase role="status">{{ phaseText() }}</p>
-    @if (view && reopenable()) {
-      <button class="btn" (click)="open(view.window)" tabindex="0" type="button">
-        {{ i18n.t('apps.remoteWindow.reopen') }}
-      </button>
-    }
-  </div>
-</section>
+<app-remote-window-stage
+  [bare]="bare()"
+  [hidden]="!view && !bare()"
+  [reopenable]="reopenable()"
+  [session]="session"
+  [targetName]="targetName()"
+  (exit)="leave()"
+  (reopen)="reopen()"
+/>

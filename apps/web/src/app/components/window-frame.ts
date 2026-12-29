@@ -100,6 +100,7 @@ const pointerDistance = (a: PointerEvent, b: PointerEvent): number =>
     '[class.front]': 'focused()',
     '[class.viewport-fullscreen]': 'win().fullscreenMode() === "viewport"',
     '[style.z-index]': 'win().zIndex() || 1',
+    '[style.--win-radius.px]': 'win().radius()',
     '(focusin)': 'focusEntered($event)',
     '(pointerdown)': 'startDrag($event)',
     '(dblclick)': 'titleDoubleClick($event)'
@@ -315,6 +316,19 @@ export class WindowFrame implements OnDestroy, OnInit, WindowFrameHandle {
     this.commitBox();
   }
 
+  /** 左上角不动；变大后右边或下边会伸到屏幕外面时，往回挪到放得下。 */
+  resizeTo(width: number, height: number): void {
+    const win = this.win();
+    if (win.zoomed() || win.fullscreen()) return;
+    const top = this.wm.menubarHeight();
+    const before = this.measure();
+    const box = { ...before, width: Math.min(width, innerWidth), height: Math.min(height, innerHeight - top) };
+    if (box.width > before.width) box.left = Math.min(box.left, Math.max(0, innerWidth - box.width));
+    if (box.height > before.height) box.top = Math.min(box.top, Math.max(top, innerHeight - box.height));
+    this.setBox(box);
+    this.commitBox();
+  }
+
   /** 先请求浏览器全屏。接口不可用或拒绝请求时，使用页面内全屏。 */
   requestFullscreen(): void {
     const win = this.win();
@@ -359,12 +373,13 @@ export class WindowFrame implements OnDestroy, OnInit, WindowFrameHandle {
     }
     const start = { x: event.clientX, y: event.clientY, ...this.measure() };
     const mb = this.wm.menubarHeight();
-    /* 窄屏上应用声明的最小尺寸可能比视口还大：缩放不能把窗口撑出屏幕，最小尺寸以视口为上限。 */
-    const minWidth = Math.min(win.minWidth, innerWidth - OPEN_WIDTH_MARGIN);
-    const minHeight = Math.min(win.minHeight, innerHeight - mb - OPEN_HEIGHT_MARGIN);
     this.renderer.addClass(this.host, 'rsz');
+    win.resizing.set(true);
     document.body.style.cursor = CURSORS[edge];
     const move = (ev: PointerEvent): void => {
+      /* 窄屏上应用声明的最小尺寸可能比视口还大：缩放不能把窗口撑出屏幕，最小尺寸以视口为上限。内容在拖动途中也可能改它。 */
+      const minWidth = Math.min(win.minWidth, innerWidth - OPEN_WIDTH_MARGIN);
+      const minHeight = Math.min(win.minHeight, innerHeight - mb - OPEN_HEIGHT_MARGIN);
       const dx = ev.clientX - start.x;
       const dy = ev.clientY - start.y;
       let { left, top, width, height } = start;
@@ -390,6 +405,7 @@ export class WindowFrame implements OnDestroy, OnInit, WindowFrameHandle {
       this.renderer.removeClass(this.host, 'rsz');
       document.body.style.cursor = '';
       this.commitBox();
+      win.resizing.set(false);
       win.afterResize.next();
     };
     addEventListener('pointermove', move, true);
@@ -547,8 +563,10 @@ export class WindowFrame implements OnDestroy, OnInit, WindowFrameHandle {
       vx *= 0.86;
       vy *= 0.86;
       [x, y] = place(x + vx, y + vy);
-      if (Math.hypot(vx, vy) > 0.4) requestAnimationFrame(tick);
-      else this.commitBox();
+      if (Math.hypot(vx, vy) > 0.4) return void requestAnimationFrame(tick);
+      /* 停在整像素上：落在半个像素的位置，窗口里的文字和画面会发虚。 */
+      place(Math.round(x), Math.round(y));
+      this.commitBox();
     };
     requestAnimationFrame(tick);
   }

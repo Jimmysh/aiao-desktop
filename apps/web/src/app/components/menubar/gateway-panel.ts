@@ -1,10 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { type GatewayApp, GatewayConnections } from '../../services/gateway-connections';
+import { MICA_INSTALLERS } from '../../services/mica-installers';
 import { type RemoteTarget, RemoteTargets } from '../../services/remote-targets';
 import { WindowManager } from '../../services/window-manager';
 import { StatusPanel } from './status-panel';
 
+/** 远程连接的统一入口（ADESK-US-220）：下载 Mica、登记与配对、连接状态，以及打开 Mica 已授权的应用。 */
 @Component({
   selector: 'app-gateway-panel',
   providers: [RemoteTargets],
@@ -36,6 +38,20 @@ import { StatusPanel } from './status-panel';
     }
     .slow {
       color: var(--blue);
+    }
+    .gateway-download {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      font-size: 13px;
+    }
+    .gateway-download a {
+      color: var(--txt);
+      text-underline-offset: 3px;
+    }
+    .sub {
+      margin: 4px 0 0;
+      line-height: 1.45;
     }
   `,
   template: `
@@ -93,7 +109,26 @@ import { StatusPanel } from './status-panel';
           {{ i18n.t('shell.gateway.connect') }}
         </button>
       </form>
+    } @else if (!connected().length) {
+      <p class="sub">{{ i18n.t('shell.gateway.empty') }}</p>
     }
+    <div class="sep"></div>
+    <div class="gateway-download">
+      <strong>{{ i18n.t('shell.gateway.download') }}</strong>
+      @for (item of installers; track item.arch) {
+        <a
+          #link
+          [attr.aria-label]="i18n.t('shell.gateway.download') + ' · ' + i18n.t(item.label)"
+          [href]="item.href"
+          (keydown.space)="$event.preventDefault(); link.click()"
+          rel="noopener noreferrer"
+          tabindex="0"
+          target="_blank"
+          >{{ i18n.t(item.label) }}</a
+        >
+      }
+    </div>
+    <p class="sub">{{ i18n.t('shell.gateway.downloadHint') }}</p>
     <div class="sep"></div>
     <button class="row" (click)="openSettings('remote-targets')" tabindex="0" type="button">
       {{ i18n.t('shell.gateway.settings') }}
@@ -110,6 +145,10 @@ export class GatewayPanel extends StatusPanel {
       .map(target => ({ target, status: status.find(item => item.address === target.address) }));
   });
   protected readonly gateways = inject(GatewayConnections);
+  protected readonly installers = [
+    { arch: 'arm64', href: MICA_INSTALLERS.arm64, label: 'shell.gateway.apple' },
+    { arch: 'x64', href: MICA_INSTALLERS.x64, label: 'shell.gateway.intel' }
+  ] as const;
   protected readonly selected = signal('');
   protected readonly connected = computed(() =>
     this.targetStatus().flatMap(({ target, status }) => (status?.state === 'connected' ? [{ target, status }] : []))

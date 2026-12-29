@@ -7,6 +7,8 @@ const EXPIRY_CHECK_MS = 500;
 /** 两个时钟的正常误差；超过它就当作有人把电脑的时间往回拨了。 */
 const CLOCK_DRIFT_MS = 1000;
 const MAX_APPS = 64;
+/** 一个桌面同时最多看这么多个窗口：每个都要占一路采集和一个编码器。 */
+export const MAX_VIEWS = 8;
 
 /** 桌面只会看到这几个原因，不带窗口标题或系统错误正文。 */
 export class ScreenError extends Error {
@@ -26,7 +28,8 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
   const watchers = new Set();
   let grant;
   let reason = 'off';
-  let viewer;
+  /** 正在看的窗口；都属于同一个桌面。 */
+  const views = new Set();
   let closed = false;
   /** 被停止过几次；开启途中它变了，这次开启就作废。到期不算：那是上一次开启自己结束。 */
   let stops = 0;
@@ -45,7 +48,8 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
 
   function state() {
     const active = current();
-    return active ? { enabled: true, mode: 'view', expiresAt: active.expiresAt } : { enabled: false, reason };
+    if (!active) return { enabled: false, reason };
+    return { enabled: true, mode: active.control ? 'control' : 'view', expiresAt: active.expiresAt };
   }
 
   function notify() {
@@ -72,14 +76,17 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
     return (await host.apps()).filter(row => shareable(row.id)).map(({ id, name }) => ({ id, name }));
   }
 
-  async function enable({ hours, apps: chosen } = {}) {
+  /** `control` 为真才允许鼠标和键盘，要另有 macOS「辅助功能」授权；缺了就不开启，不悄悄降成只看。 */
+  async function enable({ hours, apps: chosen, control = false } = {}) {
     if (!SCREEN_HOURS.includes(hours) || !Array.isArray(chosen) || !chosen.length || chosen.length > MAX_APPS)
       return { error: 'invalid' };
+    if (typeof control !== 'boolean') return { error: 'invalid' };
     const before = stops;
     let listed;
     let permitted;
+    let controllable;
     try {
-      [listed, permitted] = await Promise.all([apps(), host.check()]);
+      [listed, permitted, controllable] = await Promise.all([apps(), host.check(), !control || host.checkInput()]);
     } catch {
       return { error: 'unavailable' };
     }
@@ -88,12 +95,14 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
     const names = new Map(listed.map(({ id, name }) => [id, name]));
     if (!chosen.every(id => names.has(id))) return { error: 'invalid' };
     if (!permitted) return { error: 'permission' };
+    if (!controllable) return { error: 'accessibility' };
     const icons = (await host.icons?.([...new Set(chosen)]).catch(() => ({}))) ?? {};
     if (closed || stops !== before) return { error: closed ? 'unavailable' : 'stopped' };
     revoke('stopped');
     grant = {
       apps: new Map(chosen.map(id => [id, names.get(id)])),
       icons,
+      control,
       expiresAt: now() + hours * HOUR_MS,
       until: uptime() + hours * HOUR_MS,
       lifetime: new AbortController(),
@@ -133,23 +142,32 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
     return { window, signal: grant.lifetime.signal };
   }
 
-  /** 开始向一个桌面送画面；同一时间只有一个，新的顶替旧的。 */
-  function view({ window, origin }, sink) {
-    viewer?.end('replaced');
+  /**
+   * 开始向一个桌面送画面。同一时间只有一个桌面能看，由 `desktop`（它的配对）区分：换了桌面，或者同一个窗口再开一次，
+   * 新的顶替旧的；同一个桌面可以同时看几个窗口，到上限时顶替最早的。
+   * 只有开启为「可操作」时才给 `input` 和 `arrange`。
+   */
+  function view({ window, origin, desktop }, sink) {
+    for (const other of [...views]) if (other.desktop !== desktop || other.id === window.id) other.end('replaced');
+    if (views.size >= MAX_VIEWS) [...views][0].end('replaced');
     const finish = cause => {
-      if (viewer !== entry) return;
-      viewer = undefined;
+      if (!views.delete(entry)) return;
       capture.close();
       sink.ended(cause);
     };
-    const entry = { origin, app: window.appName, end: finish };
-    viewer = entry;
-    const live = run => value => viewer === entry && run(value);
+    const entry = { id: window.id, origin, desktop, app: window.appName, end: finish };
+    views.add(entry);
+    const live =
+      run =>
+      (...values) =>
+        views.has(entry) && run(...values);
     const capture = host.capture(
-      { window: window.id, app: window.app },
+      { window: window.id, app: window.app, control: !!grant?.control },
       {
         frame: live(sink.frame),
         status: live(sink.status),
+        blocked: live(sink.blocked),
+        shape: live(sink.shape),
         ended: live(cause => {
           finish(cause);
           // 本人用 macOS 菜单栏停止了共享：不能让桌面马上又打开。
@@ -158,7 +176,8 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
         })
       }
     );
-    return { ack: capture.ack, refresh: capture.refresh, end: finish };
+    const operate = grant?.control ? { input: capture.input, arrange: capture.arrange } : {};
+    return { ack: capture.ack, refresh: capture.refresh, ...operate, end: finish };
   }
 
   return {
@@ -174,10 +193,16 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
     find,
     view,
     check: () => host.check(),
+    checkInput: () => host.checkInput(),
     request: () => host.request(),
+    requestInput: () => host.requestInput(),
     /** 给被控端界面用：已开启的应用名称。 */
     shared: () => (current() ? [...grant.apps.values()] : []),
-    viewer: () => (viewer ? { origin: viewer.origin, app: viewer.app } : null),
+    /** 给被控端界面用：谁在看，看的是哪些应用。 */
+    viewer() {
+      const [first] = views;
+      return first ? { origin: first.origin, app: [...new Set([...views].map(({ app }) => app))].join('、') } : null;
+    },
     watch(watcher) {
       watchers.add(watcher);
       return () => watchers.delete(watcher);
