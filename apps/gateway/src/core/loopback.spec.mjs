@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
+import { connect } from 'node:net';
 import { test } from 'node:test';
 import { startLoopback } from './loopback.mjs';
 
@@ -110,4 +112,21 @@ test('an operator-configured fixed code exchanges for a fresh session through th
     headers: { Origin: origin, Authorization: `Bearer ${now.token}` }
   });
   assert.equal(probe.status, 401, '换码后，用旧码配对的桌面立即失效');
+});
+
+test('关闭途中才发完的请求照常拒绝，不会让网关进程退出', async () => {
+  const gateway = await startLoopback(origin);
+  const { host, hostname, port } = new URL(gateway.url);
+  const socket = connect(Number(port), hostname);
+  const replies = [];
+  socket.on('data', chunk => replies.push(String(chunk)));
+  /* 一个完整的请求接着半个请求一起发：收到第一个的响应，说明后半个也已经到了网关。 */
+  const request = `GET /session HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${origin}\r\n`;
+  socket.write(`${request}\r\n${request}`);
+  await once(socket, 'data');
+  replies.length = 0;
+  const closed = Promise.all([gateway.close(), once(socket, 'close')]);
+  socket.write('\r\n');
+  await closed;
+  assert.match(replies.join(''), /^HTTP\/1\.1 401 /u);
 });

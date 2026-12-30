@@ -182,6 +182,13 @@ describe('保存', () => {
     expect(Object.keys(contents(saved)).sort()).toEqual(['docs/guide/new.md', 'src/main.ts']);
   });
 
+  it('一次删掉全部文件', async () => {
+    const { remote, load, save } = await setup();
+    const opened = await load();
+    expect(contents(await save(opened, {}, Object.keys(contents(opened))))).toEqual({});
+    expect([remote.items.has('notes.txt'), remote.items.has('src/main.ts')]).toEqual([false, false]);
+  });
+
   it('没收到上一次的结果，拿着更早的一份再存一次，也能存好', async () => {
     const { remote, load, save, write } = await setup();
     const opened = await load();

@@ -36,7 +36,7 @@ AIAO_VSCODE_DIST=<aiao-vscode>/apps/aiao-vscode/dist/browser \
 
 ### 还不能做的
 
-- **很多代码文件只能看、不能编辑。** Aiao Code 按扩展名决定哪些是文本：JavaScript、TypeScript、Vue、HTML、CSS、JSON、SVG、Markdown、TXT、YAML、TOML、`.lock`、LICENSE 和 `.gitignore` 可以编辑。Python、Go、Rust、Java、C、Shell、SQL、SCSS、XML、Makefile 等显示为「二进制文件」。这些文件可以在 Finder 里用文本编辑打开。放宽要改 Aiao Code（AC#16）。
+- **很多代码文件只能看、不能编辑。** Aiao Code 按扩展名决定哪些是文本：JavaScript、TypeScript、Vue、HTML、CSS、JSON、SVG、Markdown、TXT、YAML、TOML、`.lock`、LICENSE 和 `.gitignore` 可以编辑。Python、Go、Rust、Java、C、Shell、SQL、SCSS、XML、Makefile 等显示为「二进制文件」。这些文件可以在 Finder 里用文本编辑打开。Aiao Code 已改成按内容判断，等发布（[AC#16](#更多文本类型ac16)）。
 - **不能在 Aiao Code 里删除文件夹。** 它没有这个命令，可以在 Finder 里删除。
 - 用 CRLF 和 LF 混合换行的文件，编辑后全部变成 LF。
 - Aiao Code 的状态栏写着「已保存在此浏览器」，对远程文件夹不准确；内容其实已经写到远程。
@@ -53,7 +53,17 @@ AIAO_VSCODE_DIST=<aiao-vscode>/apps/aiao-vscode/dist/browser \
 | 按下保存到远程文件内容变过来 | 0.87、1.13、1.19 秒，3 次 |
 | 每次保存向网关写几个文件     | 1 个；没改的不传          |
 
-保存要一秒左右，是因为现有协议每次都把全部文件从 Aiao Code 传给桌面。阶段 B 改成按需载入后不再需要。
+保存要一秒左右，是因为 Aiao Code 每次都把全部文件传给桌面。阶段 B 改成按需载入后不再需要。
+
+### 更多文本类型（AC#16）
+
+2026-12-30 在本机用改好的 Aiao Code 正式构建验证，桌面和网关不用改。那份代码还没有合并，CI 固定的版本仍不能编辑这些文件，所以用例暂不加入本仓库。
+
+- Python、Go、Shell、没有扩展名的脚本、Makefile，以及带 BOM 和 CRLF 的批处理文件：各改一行后保存，远程文件的字节与预期完全一致，Shell 脚本的可执行权限不变。
+- GBK 编码的文本仍显示为二进制文件，字节不变。
+- 原有的 6 个用例也都通过。
+
+要能用上，还需要 aiao-vscode 合并并发布，再升级 CI 里固定的 Aiao Code 版本、加入用例。
 
 ### 实现中查出并修掉的问题
 

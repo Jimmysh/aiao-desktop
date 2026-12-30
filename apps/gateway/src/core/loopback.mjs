@@ -33,7 +33,9 @@ export async function startGateway(origin, config, tls) {
   const pairing = createPairing(origin, Date.now, config?.pairingCode);
   const closing = new AbortController();
   const host = tls?.host ?? '127.0.0.1';
-  const endpoint = () => new URL(`${tls ? 'https' : 'http'}://${host}:${server.address().port}`);
+  /* 监听后记下：关闭途中仍会收到发到一半的请求，那时 server.address() 已是 null。 */
+  let port = 0;
+  const endpoint = () => new URL(`${tls ? 'https' : 'http'}://${host}:${port}`);
   const hostMatches = req => req.headers.host === endpoint().host;
   const allowed = req => hostMatches(req) && req.headers.origin === (origin ?? pairing.pairedOrigin());
   const handler = (req, res) => {
@@ -95,6 +97,7 @@ export async function startGateway(origin, config, tls) {
   );
   server.listen(tls?.port ?? config?.loopbackPort ?? 0, host);
   await once(server, 'listening');
+  port = server.address().port;
   return {
     url: endpoint().origin,
     pairedOrigin: pairing.pairedOrigin,

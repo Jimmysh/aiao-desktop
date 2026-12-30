@@ -496,7 +496,7 @@ export class RemoteWorkspace {
       (found, file) => (found && found.size >= file.size ? found : file),
       null
     );
-    if (saving && (files.length > LIMITS.files || total > LIMITS.totalBytes || largest!.size > LIMITS.fileBytes))
+    if (saving && (files.length > LIMITS.files || total > LIMITS.totalBytes || (largest?.size ?? 0) > LIMITS.fileBytes))
       throw this.say('remoteWorkspace.saveTooLarge', {
         files: LIMITS.files,
         file: formatSize(LIMITS.fileBytes),

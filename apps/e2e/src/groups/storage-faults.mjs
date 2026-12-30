@@ -337,6 +337,7 @@ export const storageFaults = {
     await firstAid.getByRole('button', { name: 'Done', exact: true }).click();
     await disk().getByRole('button', { name: 'Erase', exact: true }).click();
     const erase = page.getByRole('dialog', { name: 'Erase Macintosh HD', exact: true });
+    await expect(erase).toBeVisible();
     const eraseAxe = await new AxeBuilder({ page }).include('app-erase-panel').analyze();
     result.eraseDialogsAccessible = [...aidAxe.violations, ...eraseAxe.violations].map(issue => issue.id);
     await erase.getByRole('button', { name: 'Cancel', exact: true }).click();
