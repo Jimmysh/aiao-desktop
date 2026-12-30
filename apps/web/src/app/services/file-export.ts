@@ -3,7 +3,7 @@ import { DOCUMENT, Service, inject } from '@angular/core';
 
 import { isNativeDesktop } from '../data/desktop-runtime';
 import { isPackageName } from '../disk/disk-kinds';
-import { type DiskPath } from '../disk/disk-path';
+import { isRemotePath, type DiskPath } from '../disk/disk-path';
 import { type FsNode } from '../disk/disk-tree';
 import { FileSystem, describeDiskError } from './file-system';
 import { Toast } from './toast';
@@ -66,14 +66,17 @@ export class FileExport {
   /** 使用浏览器下载文件的原始字节。 */
   async download(node: FsNode | null | undefined): Promise<void> {
     if (!exportableFile(node)) return;
-    try {
-      const bytes = await this.fs.read(node.path);
-      const url = URL.createObjectURL(new Blob([bytes.slice()], { type: 'application/octet-stream' }));
+    const deliver = (data: Blob): void => {
+      const url = URL.createObjectURL(data.slice(0, data.size, 'application/octet-stream'));
       const link = this.document.createElement('a');
       link.href = url;
       link.download = node.name;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 0);
+    };
+    try {
+      if (isRemotePath(node.path)) await this.fs.remoteFiles.export(node.path, deliver);
+      else deliver(new Blob([(await this.fs.read(node.path)).slice()]));
     } catch (error) {
       this.showError(error);
     }

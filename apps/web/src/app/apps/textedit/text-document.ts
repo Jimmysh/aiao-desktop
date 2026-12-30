@@ -39,15 +39,20 @@ export class TextDocument {
     this.text.set(text);
   }
 
-  async load(path: DiskPath): Promise<boolean> {
+  /** `quiet`：文件在别处变了，悄悄换成新内容。读的时候照常可以编辑；一旦编辑或保存过，这次读到的就作废。 */
+  async load(path: DiskPath, quiet = false): Promise<boolean> {
     if (this.pendingSave || this.disposed) return false;
     const round = ++this.reading;
     const revision = this.revision;
-    this.status.set('loading');
-    this.error.set(null);
+    const stamp = this.stamp();
+    if (!quiet) {
+      this.status.set('loading');
+      this.error.set(null);
+    }
     try {
       const result = await this.files.snapshot(path, Number.MAX_SAFE_INTEGER);
       if (this.disposed || round !== this.reading) return false;
+      if (quiet && (revision !== this.revision || stamp !== this.stamp() || this.pendingSave)) return false;
       if (revision !== this.revision) return this.cancel();
       if (result.kind === 'missing')
         throw new Error(
@@ -62,6 +67,8 @@ export class TextDocument {
       this.stamp.set(result.stamp);
       this.text.set(text);
       this.savedText.set(this.text());
+      if (result.conflict) return this.conflicted();
+      this.error.set(null);
       this.status.set('ready');
       return true;
     } catch (error) {
@@ -70,10 +77,11 @@ export class TextDocument {
     }
   }
 
-  save(asCopy = false): Promise<boolean> {
+  /** `overwrite`：不管原文件变成了什么都换成现在的内容，只在用户明确选择时用。 */
+  save(asCopy = false, overwrite = false): Promise<boolean> {
     if (this.pendingSave) return this.pendingSave;
     if (this.disposed || this.status() === 'loading') return Promise.resolve(false);
-    this.pendingSave = this.write(asCopy).finally(() => (this.pendingSave = null));
+    this.pendingSave = this.write(asCopy, overwrite).finally(() => (this.pendingSave = null));
     return this.pendingSave;
   }
 
@@ -82,7 +90,7 @@ export class TextDocument {
     this.reading++;
   }
 
-  private async write(asCopy: boolean): Promise<boolean> {
+  private async write(asCopy: boolean, overwrite: boolean): Promise<boolean> {
     this.status.set('saving');
     this.error.set(null);
     const path = this.path();
@@ -92,16 +100,9 @@ export class TextDocument {
       const revision = this.revision;
       const text = target?.content ?? this.text();
       const bytes = new TextEncoder().encode(text);
-      const result = target ? await this.files.create(target.path, bytes, target.replace) : await this.replace(bytes);
-      if (result.kind === 'changed')
-        return this.fail(
-          this.message(
-            'error.textedit.fileChanged',
-            undefined,
-            'This file changed in another window. Reload or Save As a copy.'
-          ),
-          'conflict'
-        );
+      const result =
+        target ? await this.files.create(target.path, bytes, target.replace) : await this.replace(bytes, overwrite);
+      if (result.kind === 'changed') return this.conflicted();
       if (result.kind === 'missing')
         throw new Error(
           this.message(
@@ -138,7 +139,18 @@ export class TextDocument {
     }
   }
 
-  private replace(bytes: Uint8Array) {
+  private conflicted(): false {
+    return this.fail(
+      this.message(
+        'error.textedit.fileChanged',
+        undefined,
+        'This file changed in another window. Reload or Save As a copy.'
+      ),
+      'conflict'
+    );
+  }
+
+  private replace(bytes: Uint8Array, overwrite: boolean) {
     const path = this.path();
     const stamp = this.stamp();
     if (!path || !stamp)
@@ -149,7 +161,7 @@ export class TextDocument {
           'Load the original file before saving, or Save As a copy.'
         )
       );
-    return this.files.replace(path, bytes, stamp);
+    return this.files.replace(path, bytes, overwrite ? undefined : stamp);
   }
 
   private cancel(): false {

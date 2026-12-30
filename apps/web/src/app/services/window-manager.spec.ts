@@ -137,7 +137,7 @@ describe('WindowManager 打开窗口', () => {
     expect(wm.recentApps()).toEqual(['notes', 'preview', 'textedit', 'finder', 'terminal']);
   });
 
-  it('远程应用新开的窗口开在指定的位置，之后再点图标不拿它来复用', () => {
+  it('远程应用按目标和应用复用窗口；它新开的窗口开在指定的位置，不拿来复用', () => {
     const { wm } = setup();
     const request = { targetId: 'mac', name: 'Notes', bundleId: 'notes' };
     const main = open(wm, 'notes', { remoteWindow: request });
@@ -146,6 +146,13 @@ describe('WindowManager 打开窗口', () => {
     expect(child.initialBox).toEqual({ ...at, width: 500, height: 400 });
     expect(open(wm, 'notes', { remoteWindow: { ...request } })).toBe(main);
     expect(child.remoteWindowRequest()?.window).toBe(12);
+    const list = open(wm, 'notes');
+    expect([main, child]).not.toContain(list);
+    expect(open(wm, 'notes')).toBe(list);
+    const others = [{ bundleId: 'mail' }, { targetId: 'studio' }].map(change =>
+      open(wm, 'notes', { remoteWindow: { ...request, ...change } })
+    );
+    expect(new Set([main, child, list, ...others]).size).toBe(5);
     const beyond = open(wm, 'notes', { force: true, w: 500, h: 400, at: { left: 5000, top: -50 } });
     expect([beyond.initialBox.left, beyond.initialBox.top]).toEqual([1440 - 500 - 14, wm.menubarHeight() + 6]);
   });

@@ -2573,6 +2573,10 @@ button.sw {
   scroll-padding-block-start: var(--finder-content-inset);
   background: var(--win);
 }
+/* 远程文件夹的说明条高度会变，列表接在它下面，不再伸到工具栏底下。 */
+.finder-remote + .fx-body {
+  --finder-content-inset: 0px;
+}
 .finder-hidden .art,
 .finder-hidden > .shot {
   opacity: 0.55;
@@ -7565,4 +7569,37 @@ app-mail-compose input:focus-visible {
 .sbar .si.drop {
   background: var(--win-2);
   box-shadow: inset 0 0 0 2px var(--blue);
+}
+
+/* 远程文件夹（ADESK-US-219）：读不了、等着上传或有冲突的条目，图标右下角有标记。 */
+.fitem .art .finder-remote-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--line-2);
+  border-radius: 50%;
+  background: var(--win-2);
+  color: var(--txt-2);
+}
+.fitem .art .finder-remote-badge svg {
+  width: 11px;
+  height: 11px;
+}
+.fx .finder-remote-mark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: 5px;
+  color: var(--txt-3);
+}
+.fx [data-mark='conflict'] {
+  color: var(--red);
+}
+.fx .sel .finder-remote-mark {
+  color: inherit;
 }

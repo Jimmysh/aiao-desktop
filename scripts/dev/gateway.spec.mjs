@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstat, mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startDevGateway } from './gateway.mjs';
-import { services } from './services.mjs';
+import { services, webUrl } from './services.mjs';
 
 const modelEnv = { ANTHROPIC_API_KEY: 'fixture', AIAO_GATEWAY_PAIRING_CODE: 'fixture-dev-code' };
 
@@ -30,6 +30,26 @@ test('开发网关首次启动时创建 GitHub 默认克隆目录并用作项目
   assert.equal(gateway.status.projectsRoot, projectsRoot);
   assert.equal(gateway.status.worktree, undefined);
   assert.ok((await lstat(projectsRoot)).isDirectory());
+});
+
+test('开发网关共享环境变量里的文件夹，桌面配对后能列出', async t => {
+  const directory = await sandbox(t);
+  const site = join(directory, 'Site');
+  await mkdir(site);
+  const gateway = await startDevGateway(directory, { ...modelEnv, AIAO_SHARED_FOLDERS_WRITABLE: site });
+  t.after(gateway.close);
+
+  const request = (path, secret, options) =>
+    fetch(`${gateway.status.address}${path}`, {
+      ...options,
+      headers: { origin: webUrl, authorization: `Bearer ${secret}` }
+    });
+  const { token } = await (await request('/pair', gateway.code, { method: 'POST' })).json();
+  const { shares } = await (await request('/files/v1/shares', token)).json();
+  assert.deepEqual(
+    shares.map(({ name, writable }) => [name, writable]),
+    [['Site', true]]
+  );
 });
 
 test('开发网关仍支持显式指定单个 GitHub 工作树', async t => {

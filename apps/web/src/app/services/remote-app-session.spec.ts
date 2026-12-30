@@ -14,7 +14,7 @@ import { BindOptions, DesktopAppContext } from './app-context';
 import { ApplicationRuntime } from './application-runtime';
 import { DesktopOpenOptions, WebAppManifest } from './desktop-apps';
 import { DesktopWindow } from './desktop-window';
-import { RemoteAppSession } from './remote-app-session';
+import { RemoteAppSession, type RemoteAppSessionOptions } from './remote-app-session';
 import { SystemState } from './system-state';
 
 const abort = new AbortController().signal;
@@ -28,6 +28,7 @@ interface Setup {
   readonly frame?: 'standard' | 'transparent';
   readonly effectiveCapabilities?: readonly DesktopCapability[];
   readonly openOptions?: DesktopOpenOptions;
+  readonly prepareWorkspace?: RemoteAppSessionOptions['prepareWorkspace'];
 }
 
 function setup({
@@ -35,7 +36,8 @@ function setup({
   capabilities = CODE,
   frame = 'transparent',
   effectiveCapabilities,
-  openOptions = {}
+  openOptions = {},
+  prepareWorkspace
 }: Setup = {}) {
   const registry = {
     ...testApps({
@@ -87,7 +89,14 @@ function setup({
       });
     }
   };
-  const session = new RemoteAppSession({ win, app: win.app as WebAppManifest, orbit, runtime, contexts });
+  const session = new RemoteAppSession({
+    win,
+    app: win.app as WebAppManifest,
+    orbit,
+    runtime,
+    contexts,
+    prepareWorkspace
+  });
   const container = {} as HTMLElement;
   return { session, win, orbit, runtime, windows, focused, system, container, services, bound };
 }
@@ -124,6 +133,36 @@ describe('RemoteAppSession：一次启动', () => {
     await started;
     expect(win.state()).toBe(opened ? 'ready' : 'failed');
     if (!opened) expect(win.failure()).toContain('未打开终端指定的工作区');
+  });
+
+  it('远程文件夹先确认能载入再启动应用；是仓库时按项目打开，读不到时窗口直接说明原因', async () => {
+    vi.stubGlobal('navigator', { onLine: false });
+    vi.stubGlobal('location', { origin: 'https://desktop.aiao.io' });
+    const openOptions = { projectId: 'remote-1', workspaceName: 'Site — Mini', workspacePath: ['Volumes', 'web'] };
+    const prepareWorkspace = vi.fn(async () => ({ repository: true }));
+    const { session, win, orbit, container } = setup({ appId: 'vscode', openOptions, prepareWorkspace });
+    prepareWorkspace.mockRejectedValueOnce(new Error('文件夹太大'));
+    await session.start(container);
+    expect([win.state(), win.failure(), orbit.created.length]).toEqual(['failed', '文件夹太大', 0]);
+    void session.retry();
+    await flush();
+    expect(orbit.last.options.props).toMatchObject({ workspaceName: 'Site — Mini' });
+    expect(orbit.last.options.props).not.toHaveProperty('workspaceKind');
+  });
+
+  it('还在确认远程文件夹时关闭窗口，不再启动应用', async () => {
+    const { promise, resolve } = Promise.withResolvers<{ repository: boolean }>();
+    const openOptions = { projectId: 'remote-1', workspacePath: ['Volumes', 'web'] };
+    const { session, win, orbit, container } = setup({
+      appId: 'vscode',
+      openOptions,
+      prepareWorkspace: () => promise
+    });
+    const started = session.start(container);
+    win.state.set('closing');
+    resolve({ repository: false });
+    await started;
+    expect(orbit.created).toHaveLength(0);
   });
 
   it('显式工作区不允许在缺少工作区能力时退回最近项目', async () => {

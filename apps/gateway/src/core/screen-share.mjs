@@ -7,6 +7,9 @@ const EXPIRY_CHECK_MS = 500;
 /** 两个时钟的正常误差；超过它就当作有人把电脑的时间往回拨了。 */
 const CLOCK_DRIFT_MS = 1000;
 const MAX_APPS = 64;
+/** 随应用清单一起给的小图标，和单独取的大图标（像素）。 */
+const CATALOG_ICON = 48;
+const LARGE_ICON = 128;
 /** 一个桌面同时最多看这么多个窗口：每个都要占一路采集和一个编码器。 */
 export const MAX_VIEWS = 8;
 
@@ -72,44 +75,98 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
     if (revoke(cause)) notify();
   }
 
-  async function apps() {
-    return (await host.apps()).filter(row => shareable(row.id)).map(({ id, name }) => ({ id, name }));
-  }
+  const listed = rows => rows.filter(row => shareable(row.id)).map(({ id, name }) => ({ id, name }));
+  const apps = async () => listed(await host.apps());
+  /** 按应用标识或文件路径认应用，不能共享的不返回。没有运行的也认得，打开时再启动。 */
+  const describe = async wanted => listed(await host.describe(wanted));
+
+  const chosen = apps => Array.isArray(apps) && apps.length > 0 && apps.length <= MAX_APPS;
+  /** 图标取不到不影响共享。 */
+  const iconsOf = ids => host.icons(ids, CATALOG_ICON).catch(() => ({}));
 
   /** `control` 为真才允许鼠标和键盘，要另有 macOS「辅助功能」授权；缺了就不开启，不悄悄降成只看。 */
-  async function enable({ hours, apps: chosen, control = false } = {}) {
-    if (!SCREEN_HOURS.includes(hours) || !Array.isArray(chosen) || !chosen.length || chosen.length > MAX_APPS)
-      return { error: 'invalid' };
-    if (typeof control !== 'boolean') return { error: 'invalid' };
+  async function enable({ hours, apps: ids, control = false } = {}) {
+    if (!SCREEN_HOURS.includes(hours) || !chosen(ids) || typeof control !== 'boolean') return { error: 'invalid' };
     const before = stops;
-    let listed;
+    let known;
     let permitted;
     let controllable;
     try {
-      [listed, permitted, controllable] = await Promise.all([apps(), host.check(), !control || host.checkInput()]);
+      [known, permitted, controllable] = await Promise.all([
+        describe({ apps: ids }),
+        host.check(),
+        !control || host.checkInput()
+      ]);
     } catch {
       return { error: 'unavailable' };
     }
     if (closed) return { error: 'unavailable' };
     if (stops !== before) return { error: 'stopped' };
-    const names = new Map(listed.map(({ id, name }) => [id, name]));
-    if (!chosen.every(id => names.has(id))) return { error: 'invalid' };
+    const names = new Map(known.map(({ id, name }) => [id, name]));
+    if (!ids.every(id => names.has(id))) return { error: 'invalid' };
     if (!permitted) return { error: 'permission' };
     if (!controllable) return { error: 'accessibility' };
-    const icons = (await host.icons?.([...new Set(chosen)]).catch(() => ({}))) ?? {};
+    const icons = await iconsOf([...new Set(ids)]);
     if (closed || stops !== before) return { error: closed ? 'unavailable' : 'stopped' };
     revoke('stopped');
     grant = {
-      apps: new Map(chosen.map(id => [id, names.get(id)])),
+      apps: new Map(ids.map(id => [id, names.get(id)])),
       icons,
       control,
-      expiresAt: now() + hours * HOUR_MS,
-      until: uptime() + hours * HOUR_MS,
+      ...lasting(hours),
       lifetime: new AbortController(),
       timer: setInterval(current, EXPIRY_CHECK_MS).unref()
     };
     notify();
     return {};
+  }
+
+  const lasting = hours => ({ expiresAt: now() + hours * HOUR_MS, until: uptime() + hours * HOUR_MS });
+
+  /**
+   * 开启期间本人增减应用或重选时长：立即生效，正在看的窗口不断开；拿掉的应用的窗口当场结束。
+   * 只看和可操作之间不能这样改，要重新开启。
+   */
+  async function adjust({ hours, apps: ids } = {}) {
+    const active = current();
+    if (!active) return { error: 'stopped' };
+    if ((hours !== undefined && !SCREEN_HOURS.includes(hours)) || !chosen(ids)) return { error: 'invalid' };
+    /* 只核对新加的：拿掉一个应用不能因为名单里另一个已经卸载而失败。 */
+    const added = ids.filter(id => !active.apps.has(id));
+    const names = new Map(active.apps);
+    try {
+      if (added.length) for (const { id, name } of await describe({ apps: added })) names.set(id, name);
+    } catch {
+      return { error: 'unavailable' };
+    }
+    if (!ids.every(id => names.has(id))) return { error: 'invalid' };
+    const icons = added.length ? { ...active.icons, ...(await iconsOf(added)) } : active.icons;
+    if (current() !== active) return { error: 'stopped' };
+    Object.assign(active, { apps: new Map(ids.map(id => [id, names.get(id)])), icons, ...(hours && lasting(hours)) });
+    for (const view of [...views]) if (!active.apps.has(view.bundleId)) view.end('refused');
+    notify();
+    return {};
+  }
+
+  /** 桌面点了一个没有窗口的应用：启动它，或请它打开窗口。这算操作，只看时不行。 */
+  async function launch(id) {
+    const active = current();
+    if (!active) throw new ScreenError('off');
+    if (!active.control || !active.apps.has(id) || !shareable(id)) throw new ScreenError('refused');
+    try {
+      await host.open(id);
+    } catch {
+      throw new ScreenError('unavailable');
+    }
+  }
+
+  /** 桌面显示大图标用；一次只给一个，不把连接堵住。 */
+  async function icon(id) {
+    const active = current();
+    if (!active) throw new ScreenError('off');
+    if (!active.apps.has(id)) throw new ScreenError('refused');
+    const icons = await host.icons([id], LARGE_ICON).catch(() => ({}));
+    return icons[id];
   }
 
   /**
@@ -155,7 +212,7 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
       capture.close();
       sink.ended(cause);
     };
-    const entry = { id: window.id, origin, desktop, app: window.appName, end: finish };
+    const entry = { id: window.id, origin, desktop, app: window.appName, bundleId: window.app, end: finish };
     views.add(entry);
     const live =
       run =>
@@ -183,8 +240,17 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
   return {
     state,
     apps,
+    installed: async () => listed(await host.installed()),
+    describe,
+    /** 给被控端界面用：应用图标，按标识取。 */
+    icons: (ids, size) => host.icons(ids.filter(shareable), size),
     enable,
+    adjust,
     disable,
+    launch,
+    icon,
+    /** 换票据之后本人可能刚把这个应用拿掉，接入时再核对一次。 */
+    permits: app => !!current()?.apps.has(app),
     windows,
     catalog: () => {
       const active = current();
@@ -196,8 +262,6 @@ export function createScreenShare(host, now = Date.now, uptime = () => performan
     checkInput: () => host.checkInput(),
     request: () => host.request(),
     requestInput: () => host.requestInput(),
-    /** 给被控端界面用：已开启的应用名称。 */
-    shared: () => (current() ? [...grant.apps.values()] : []),
     /** 给被控端界面用：谁在看，看的是哪些应用。 */
     viewer() {
       const [first] = views;

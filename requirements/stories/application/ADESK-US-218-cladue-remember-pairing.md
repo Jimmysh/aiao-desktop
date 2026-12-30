@@ -5,13 +5,15 @@ status: Done
 priority: Medium
 epic: ADESK-EPIC-006
 created: 2026-12-08
-updated: 2026-12-09
+updated: 2026-12-30
 tags: [application, claude, coding, pairing]
 dependsOn: [ADESK-US-217]
 capabilities: []
 ---
 
 # 用户故事：cladue 记住配对
+
+> 2026-12-30 注：本故事已交付。cladue 按 [D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能) 暂停，默认构建里没有入口（[ADESK-US-226](ADESK-US-226-park-claude-coding.md)），代码和数据不变。
 
 ## 作为/我想要/以便
 
@@ -56,7 +58,7 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-配对与备份验证：前端单测 `cladue-pairing.spec.ts`、`coding-session.spec.ts`、`coding-settings.spec.ts` 覆盖读取旧记录、按登记 ID 和来源恢复、授权变化、401 与不可达、复用连接不误记、退出保留和断开清除。`desktop-backup.spec.ts` 验证备份时按键摘除配对记录、连同变更日志中该行历史事件一起摘除、失败时写回及错误处理。备份解包的浏览器验收由冒烟 `backup-storage` 组的 `excludesCladuePairing` / `restoreOmitsCladuePairing` 检查项完成：导出归档不含配对键文本，恢复备份后库中无该记录。
+配对与备份验证：前端单测 `cladue-pairing.spec.ts`、`coding-session.spec.ts`、`coding-settings.spec.ts` 覆盖读取旧记录、按登记 ID 和来源恢复、授权变化、401 与不可达、复用连接不误记、退出保留和断开清除。`desktop-backup.spec.ts` 验证备份时按键摘除配对记录、连同变更日志中该行历史事件一起摘除、失败时写回及错误处理。备份解包的浏览器验收由冒烟 `backup-storage` 组的 `excludesPairingCodes` / `restoreOmitsPairingCodes` 检查项完成：导出归档不含配对键文本，恢复备份后库中无该记录。
 
 ## 技术笔记
 
@@ -71,7 +73,7 @@ capabilities: []
 
 ## 验收证据
 
-- `scripts/gateway-browser/coding-models.spec.mjs` 验证正式构建在退出或页面刷新后自动连接；覆盖直接填写端口、通过设置登记并配对回环网关和断开即忘记。切换已保存端口会重新读取模型目录。
+- `scripts/gateway-browser/coding/coding-models.spec.mjs` 验证正式构建在退出或页面刷新后自动连接；覆盖直接填写端口、通过设置登记并配对回环网关和断开即忘记。切换已保存端口会重新读取模型目录。
 - `cladue-pairing.spec.ts` 验证兼容旧版记录，区分本机端口和已登记的回环网关，撤销只影响该网关。
 
 ## 实现文件
@@ -81,7 +83,7 @@ capabilities: []
 - `apps/web/src/app/services/desktop-backup.ts`（快照摘除/写回；归档格式本身不变）
 - `apps/web/src/app/i18n/coding-catalog.ts` / `messages-zh.ts` / `messages-en.ts`
 - `apps/web/src/app/apps/settings/panes/remote-target-pane.ts`（设置内配对、断开）
-- `scripts/gateway-browser/coding-models.spec.mjs`（浏览器冒烟）
+- `scripts/gateway-browser/coding/coding-models.spec.mjs`（浏览器冒烟）
 
 ## References
 

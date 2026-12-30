@@ -88,15 +88,16 @@ function setupExport(href: string) {
   const bytes = new Uint8Array([0x49, 0x44, 0x33, 0x00, 0xff]);
   const read = vi.fn<FileSystem['read']>(async () => bytes);
   const show = vi.fn<Toast['show']>();
+  const remote = vi.fn(async (_path: unknown, deliver: (data: Blob) => void) => deliver(new Blob(['abc'])));
   const link = { href: '', download: '', click: vi.fn() };
   const defaultView = Object.assign(new EventTarget(), { location: { href }, innerWidth: 800, innerHeight: 600 });
   configureServices([
     FileExport,
-    { provide: FileSystem, useValue: { read } },
+    { provide: FileSystem, useValue: { read, remoteFiles: { export: remote } } },
     { provide: Toast, useValue: { show } },
     { provide: DOCUMENT, useValue: { defaultView, createElement: () => link } }
   ]);
-  return { exporter: TestBed.inject(FileExport), bytes, read, show, link, defaultView };
+  return { exporter: TestBed.inject(FileExport), bytes, read, show, link, defaultView, remote };
 }
 
 describe('FileExport', () => {
@@ -113,6 +114,18 @@ describe('FileExport', () => {
     expect(actual).toBeDefined();
     expect(new Uint8Array(await actual!)).toEqual(bytes);
     expect(exporter.track(file, vi.fn())).toBeUndefined();
+  });
+
+  it('远程文件由远程那一侧取内容，不经过本地磁盘', async () => {
+    const { exporter, read, link, remote } = setupExport('https://desktop.aiao.io/');
+    let size = 0;
+    link.click.mockImplementation(() => void fetch(link.href).then(async reply => (size = (await reply.blob()).size)));
+    const path = ['Volumes', 'web', 'big.bin'];
+    await exporter.download({ ...file, path, name: 'big.bin' });
+    expect(remote).toHaveBeenCalledExactlyOnceWith(path, expect.any(Function));
+    expect(read).not.toHaveBeenCalled();
+    expect(link.download).toBe('big.bin');
+    await vi.waitFor(() => expect(size).toBe(3));
   });
 
   it('进入原生拖放时发送原文件名与二进制字节', async () => {

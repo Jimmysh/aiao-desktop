@@ -3,23 +3,42 @@
   <head>
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1" name="viewport" />
+    <meta content="light dark" name="color-scheme" />
     <title>Mica</title>
     <link href="style.css" rel="stylesheet" />
     <script defer src="app.js"></script>
   </head>
   <body>
-    <header>
-      <img alt="" height="50" src="mark.svg" width="50" />
-      <div>
-        <h1>Mica</h1>
-        <p>本机连接服务</p>
-      </div>
-      <strong id="state" role="status">未启动</strong>
-    </header>
-    <main>
-      <section aria-label="管理服务">
-        <div id="preparing">
-          <h2>准备运行环境</h2>
+    <ui-tabs id="pages" default-value="folders" orientation="vertical">
+      <header>
+        <h1>
+          <img alt="" height="34" src="mark.svg" width="34" />
+          Mica
+        </h1>
+        <ui-tabs-list aria-label="Mica 的页面">
+          <ui-tabs-tab value="folders"><button tabindex="0" type="button">远程文件夹</button></ui-tabs-tab>
+          <ui-tabs-tab value="windows"><button type="button">远程窗口</button></ui-tabs-tab>
+          <ui-tabs-tab value="pairing"><button type="button">配对</button></ui-tabs-tab>
+          <!-- coding -->
+          <ui-tabs-tab value="coding"><button type="button">Claude 编码</button></ui-tabs-tab>
+          <!-- /coding -->
+          <ui-tabs-tab value="settings"><button type="button">设置</button></ui-tabs-tab>
+          <ui-tabs-tab value="help"><button type="button">帮助</button></ui-tabs-tab>
+        </ui-tabs-list>
+        <div id="service">
+          <strong id="state" role="status">正在准备</strong>
+          <span id="connected"></span>
+          <ui-button id="start" hidden><button class="primary" tabindex="0" type="button">启动服务</button></ui-button>
+        </div>
+      </header>
+      <main>
+        <div class="notice bad" id="problem" hidden>
+          <p id="error" role="alert"></p>
+          <ui-button id="retry" hidden><button tabindex="0" type="button">重试</button></ui-button>
+        </div>
+        <p id="notice" role="status"></p>
+        <section class="card" id="preparing" aria-labelledby="preparing-title">
+          <h2 id="preparing-title">准备运行环境</h2>
           <p id="stage" role="status">正在检查这台 Mac 上的 Node.js…</p>
           <div id="transfer" hidden>
             <ui-progress id="progress" aria-label="运行环境下载进度" max="100" value="0">
@@ -28,61 +47,274 @@
             </ui-progress>
             <p id="amount"></p>
           </div>
-          <p>只下载缺少的组件，校验通过后保存在这台 Mac 上。准备期间请保持 Mica 开启。</p>
-          <div id="recovery" hidden>
-            <ui-button id="retry"><button class="primary" tabindex="0" type="button">重试</button></ui-button>
+          <p>只下载缺少的组件，校验通过后保存在这台 Mac 上。准备期间请保持 Mica 打开。</p>
+        </section>
+
+        <ui-tabs-panel value="folders">
+          <div class="title">
+            <div>
+              <h2>远程文件夹</h2>
+              <p>在网页桌面的「网络」里使用这台 Mac 上的文件夹。</p>
+            </div>
+            <ui-button id="folder-add" disabled>
+              <button class="primary" tabindex="0" type="button">添加文件夹…</button>
+            </ui-button>
           </div>
-        </div>
-        <div id="offer" hidden>
-          <strong>外部链接建议使用以下 Base URL</strong>
-          <p id="suggestion" dir="ltr" role="status"></p>
-          <p>请核对地址。确认后将切换到 API 模式，需重新输入密钥。</p>
-          <p id="stop-first" hidden>请先停止服务，再更换地址。</p>
-          <div class="row">
-            <ui-button id="accept" disabled><button tabindex="0" type="button">使用此地址</button></ui-button>
-            <ui-button id="dismiss"><button tabindex="0" type="button">忽略</button></ui-button>
+          <div class="card" id="folders-empty" hidden>
+            <strong>还没有共享文件夹</strong>
+            <p>配对过的桌面只看得到你添加在这里的文件夹。新添加的都是只读，需要时再改。</p>
           </div>
-        </div>
-        <form id="setup" autocomplete="off" hidden>
-          <h2>服务设置</h2>
-          <p id="sources"></p>
-          <fieldset class="services" aria-describedby="services-hint">
-            <legend>选择要启用的服务</legend>
-            <label id="window-service" hidden>
-              <input id="service-screen" tabindex="0" type="checkbox" />
-              远程窗口
-            </label>
-            <label>
-              <input id="service-coding" checked tabindex="0" type="checkbox" />
-              Claude 编码
-            </label>
-            <p id="services-hint">
-              启用远程窗口后，可在主界面选择微信等正在运行的应用。只使用远程窗口无需模型 API Key。
-            </p>
-          </fieldset>
-          <div id="coding-settings">
-            <label id="auth-label" for="auth">认证方式</label>
+          <ul id="folders" aria-label="共享的文件夹"></ul>
+          <p id="folders-hint">把文件夹从「访达」拖进这个窗口，也能添加。</p>
+          <section class="card" id="webdav" aria-labelledby="webdav-title">
+            <div class="line">
+              <h3 id="webdav-title">在访达里打开（WebDAV）</h3>
+              <strong id="webdav-state" role="status">未开启</strong>
+            </div>
+            <p>不开网页桌面，也能把上面的文件夹挂载成一个磁盘，权限与上面设的相同。</p>
+            <p data-lan="off">现在只能从这台 Mac 连接。要从另一台电脑连接，先到「设置」开启局域网服务。</p>
+            <p data-lan="on" hidden>同一网络里的电脑都能连接，要先在那台电脑上信任你选的证书。</p>
+            <div id="webdav-login" hidden>
+              <dl>
+                <div>
+                  <dt>服务器地址</dt>
+                  <dd>
+                    <span id="webdav-address" dir="ltr"></span>
+                    <ui-button id="webdav-copy-address">
+                      <button class="link" aria-label="复制服务器地址" tabindex="0" type="button">复制</button>
+                    </ui-button>
+                  </dd>
+                </div>
+                <div>
+                  <dt>名称</dt>
+                  <dd id="webdav-user" dir="ltr"></dd>
+                </div>
+                <div>
+                  <dt>密码</dt>
+                  <dd>
+                    <span id="webdav-password" dir="ltr"></span>
+                    <ui-button id="webdav-copy-password">
+                      <button class="link" aria-label="复制密码" tabindex="0" type="button">复制</button>
+                    </ui-button>
+                  </dd>
+                </div>
+              </dl>
+              <p>
+                在访达里选「前往 →
+                连接服务器」，填服务器地址，再以注册用户的身份输入名称和密码。知道这些的人不用配对就能访问，请不要发给别人。
+              </p>
+            </div>
             <div class="row">
-              <ui-segmented-control
-                id="auth"
-                aria-describedby="login"
-                aria-labelledby="auth-label"
-                default-value="auto"
-              >
-                <ui-segmented-control-item tabindex="0" value="auto">自动</ui-segmented-control-item>
-                <ui-segmented-control-item value="local">本机 Console</ui-segmented-control-item>
+              <ui-button id="webdav-on"><button tabindex="0" type="button">开启挂载</button></ui-button>
+              <ui-button id="webdav-replace" hidden><button tabindex="0" type="button">更换密码</button></ui-button>
+              <ui-button id="webdav-off" hidden>
+                <button class="danger" tabindex="0" type="button">关闭挂载</button>
+              </ui-button>
+            </div>
+          </section>
+          <ui-collapsible>
+            <ui-collapsible-trigger>
+              <button aria-expanded="false" tabindex="0" type="button">对方能做什么？</button>
+            </ui-collapsible-trigger>
+            <ui-collapsible-panel hidden keep-mounted>
+              <p>
+                只读时能浏览、搜索和下载。可读写时还能保存、上传、改名、移动和删除，也能初始化
+                Git、提交、推送和拉取，不会每次都来问你。
+              </p>
+              <p>
+                密钥文件只显示名字，不能打开；指向文件夹外面的链接打不开。改权限和移除当场生效。移除只是不再共享，不会删除这台
+                Mac 上的文件。
+              </p>
+            </ui-collapsible-panel>
+          </ui-collapsible>
+        </ui-tabs-panel>
+
+        <ui-tabs-panel value="windows">
+          <div class="title">
+            <div>
+              <h2>远程窗口</h2>
+              <p>在网页桌面里打开这台 Mac 上的应用。</p>
+            </div>
+            <ui-button id="screen-on" disabled>
+              <button class="primary" aria-describedby="screen-scope" tabindex="0" type="button">开启远程窗口</button>
+            </ui-button>
+            <ui-button id="screen-off" hidden>
+              <button class="danger" tabindex="0" type="button">停止共享</button>
+            </ui-button>
+          </div>
+
+          <div class="card" id="sharing">
+            <div class="line">
+              <strong id="screen-state" role="status">未开启</strong>
+              <span id="screen-remaining"></span>
+            </div>
+            <p id="screen-viewer" role="status"></p>
+            <div class="choices">
+              <div>
+                <span id="mode-label">对方可以</span>
+                <ui-segmented-control id="screen-mode" aria-labelledby="mode-label" default-value="view">
+                  <ui-segmented-control-item tabindex="0" value="view">只看</ui-segmented-control-item>
+                  <ui-segmented-control-item value="control">查看和操作</ui-segmented-control-item>
+                </ui-segmented-control>
+              </div>
+              <div>
+                <span id="hours-label">开启多久</span>
+                <ui-segmented-control id="screen-hours" aria-labelledby="hours-label" default-value="4">
+                  <ui-segmented-control-item tabindex="0" value="1">1 小时</ui-segmented-control-item>
+                  <ui-segmented-control-item value="4">4 小时</ui-segmented-control-item>
+                  <ui-segmented-control-item value="8">8 小时</ui-segmented-control-item>
+                </ui-segmented-control>
+              </div>
+            </div>
+            <p id="screen-scope">
+              对方能看到所选应用的全部窗口，包括消息、文件和密码；选「查看和操作」时，对方能像坐在这台 Mac
+              前一样使用它们。
+            </p>
+          </div>
+
+          <div class="notice warn" id="screen-missing" hidden>
+            <p>
+              <strong>缺少 macOS「屏幕录制」授权</strong>
+              请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里允许 Mica。
+            </p>
+            <ui-button id="screen-permission"><button tabindex="0" type="button">打开屏幕录制设置</button></ui-button>
+          </div>
+          <div class="notice warn" id="control-missing" hidden>
+            <p>
+              <strong>缺少 macOS「辅助功能」授权，不能操作鼠标和键盘</strong>
+              请在「系统设置 → 隐私与安全性 → 辅助功能」里允许 Mica，或改成「只看」。
+            </p>
+            <ui-button id="control-permission"><button tabindex="0" type="button">打开辅助功能设置</button></ui-button>
+          </div>
+
+          <div class="title small">
+            <h3 id="apps-title">可以打开的应用</h3>
+            <span id="apps-count"></span>
+          </div>
+          <ul id="apps" aria-labelledby="apps-title"></ul>
+          <p id="apps-hint">把应用从「访达」拖进这个窗口，也能添加。</p>
+          <ui-collapsible>
+            <ui-collapsible-trigger>
+              <button aria-expanded="false" tabindex="0" type="button">共享时要注意什么？</button>
+            </ui-collapsible-trigger>
+            <ui-collapsible-panel hidden keep-mounted>
+              <p>
+                应用名单用来减少误选，不是隔离：编辑器自带的终端也会被看到，可操作时对方能在里面执行命令。系统设置、Mica
+                和已知的终端、密码管理软件不能添加；名单不可能齐全，看到其他终端或密码管理软件也不要加。
+              </p>
+              <p>
+                有人查看期间，这台 Mac 的屏幕会保持点亮。到时间、停止共享、更换配对码、停止服务或退出 Mica
+                后，远程窗口都会关闭；应用名单会记住，下次由你重新开启。
+              </p>
+            </ui-collapsible-panel>
+          </ui-collapsible>
+        </ui-tabs-panel>
+
+        <ui-tabs-panel value="pairing">
+          <div class="title">
+            <div>
+              <h2>配对</h2>
+              <p data-lan="off">每台桌面只需输入一次配对码，以后自动连接。</p>
+              <p data-lan="on" hidden>从另一台电脑连接时，每次打开桌面都要输入配对码。</p>
+            </div>
+          </div>
+          <div class="card">
+            <span id="code-label">配对码</span>
+            <output id="code" aria-labelledby="code-label"></output>
+            <div class="row">
+              <ui-button id="copy"><button class="primary" tabindex="0" type="button">复制配对码</button></ui-button>
+              <ui-button id="replace"><button tabindex="0" type="button">更换…</button></ui-button>
+            </div>
+            <p data-lan="off">
+              它一直有效，直到你更换。知道配对码的人可以从这台 Mac 的浏览器连接 Mica，请不要发给别人。
+            </p>
+            <p data-lan="on" hidden>
+              它一直有效，直到你更换。同一网络里知道配对码的人都可以连接 Mica，请不要发给别人。
+            </p>
+          </div>
+          <dl class="card">
+            <div>
+              <dt>已连接的桌面</dt>
+              <dd id="paired"></dd>
+            </div>
+            <div>
+              <dt>连接地址</dt>
+              <dd id="address" dir="ltr"></dd>
+            </div>
+            <div>
+              <dt>允许配对的桌面</dt>
+              <dd>
+                <span id="active-origin"></span>
+                <ui-button id="edit-origin"><button class="link" tabindex="0" type="button">更改</button></ui-button>
+              </dd>
+            </div>
+          </dl>
+          <h3>怎样连接</h3>
+          <ol>
+            <li data-lan="on" hidden>在另一台电脑上信任你选的证书，再用浏览器打开网页桌面。</li>
+            <li data-lan="on" hidden>
+              第一次用时，先到桌面的「设置 → 远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。
+            </li>
+            <li data-lan="off">
+              在这台 Mac 的浏览器里打开网页桌面。第一次用时，先到「设置 →
+              远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。
+            </li>
+            <li>从顶栏的「网关」进入配对。在「访达」的「网络」或「远程窗口」里也可以。</li>
+            <li data-lan="off">选刚添加的目标，填入配对码，点「连接」。以后打开桌面就会自动连上。</li>
+            <li data-lan="on" hidden>选刚添加的目标，填入配对码，点「连接」。</li>
+          </ol>
+        </ui-tabs-panel>
+
+        <!-- coding -->
+        <ui-tabs-panel value="coding">
+          <div class="title">
+            <div>
+              <h2>Claude 编码</h2>
+              <p>让桌面的编码应用使用这台 Mac 上的 Claude Code。不用远程编码时不必启用。</p>
+            </div>
+            <strong id="coding-state" role="status">未启用</strong>
+          </div>
+          <div class="notice" id="offer" hidden>
+            <p>
+              <strong>外部链接建议使用以下 Base URL</strong>
+              <span id="suggestion" dir="ltr" role="status"></span>
+              请核对地址。确认后切换到 API Key，需要重新输入密钥。
+            </p>
+            <div class="row">
+              <ui-button id="accept"><button tabindex="0" type="button">使用此地址</button></ui-button>
+              <ui-button id="dismiss"><button tabindex="0" type="button">忽略</button></ui-button>
+            </div>
+          </div>
+          <div class="card" id="coding-intro">
+            <p>
+              需要 Claude Code，以及 Claude Console 登录或 API Key。这台 Mac 上没有合适的 Claude Code 时会下载一份，只供
+              Mica 使用。两种登录方式都可能产生 API 费用。
+            </p>
+            <ui-button id="coding-setup"><button tabindex="0" type="button">开始设置</button></ui-button>
+          </div>
+          <div class="card" id="coding-active" hidden>
+            <p id="active-auth"></p>
+            <div class="row">
+              <ui-button id="coding-edit"><button tabindex="0" type="button">更改设置</button></ui-button>
+              <ui-button id="coding-off"><button class="danger" tabindex="0" type="button">停用</button></ui-button>
+            </div>
+          </div>
+          <form class="card" id="coding-form" autocomplete="off" hidden>
+            <span id="auth-label">认证方式</span>
+            <div class="row">
+              <ui-segmented-control id="auth" aria-describedby="login" aria-labelledby="auth-label" default-value="api">
+                <ui-segmented-control-item tabindex="0" value="local">本机 Console</ui-segmented-control-item>
                 <ui-segmented-control-item value="api">API Key</ui-segmented-control-item>
               </ui-segmented-control>
               <ui-button id="detect" disabled><button tabindex="0" type="button">重新检测</button></ui-button>
             </div>
             <p id="login" role="status">正在检测本机登录…</p>
-            <div id="credentials" hidden>
+            <div id="credentials">
               <label for="base">Base URL</label>
               <div class="row">
                 <ui-input id="provider">
                   <input
                     id="base"
-                    disabled
                     maxlength="2048"
                     required
                     spellcheck="false"
@@ -93,7 +325,7 @@
                 <ui-button id="reset"><button tabindex="0" type="button">恢复官方地址</button></ui-button>
               </div>
               <label for="key">模型 API Key</label>
-              <ui-password-input class="row" id="secret" disabled required>
+              <ui-password-input class="row" id="secret" required>
                 <input
                   id="key"
                   aria-describedby="privacy"
@@ -109,7 +341,7 @@
                   </button>
                 </ui-password-input-toggle>
               </ui-password-input>
-              <p id="privacy">密钥只发往上方地址，不存盘，不传给桌面。换地址需重新输入。</p>
+              <p id="privacy">密钥只发往上方地址，不存盘，不传给桌面。退出 Mica 或换地址后需重新输入。</p>
             </div>
             <label for="projects">
               Git 项目目录
@@ -122,241 +354,328 @@
               <ui-button id="choose"><button tabindex="0" type="button">选择目录</button></ui-button>
             </div>
             <p>配对后可访问此目录及其子目录中的 Git 项目。只选你愿意授权的目录。</p>
-          </div>
-          <ui-collapsible id="advanced">
-            <ui-collapsible-trigger>
-              <button aria-expanded="false" tabindex="0" type="button">高级设置</button>
-            </ui-collapsible-trigger>
-            <ui-collapsible-panel hidden keep-mounted>
-              <label for="port">本机端口</label>
-              <input id="port" max="65535" min="1024" required type="number" value="4414" />
-              <label for="origin">允许配对的桌面来源（可选）</label>
-              <ui-input>
-                <input
-                  id="origin"
-                  aria-describedby="origin-hint"
-                  placeholder="例如 http://127.0.0.1:4411"
-                  spellcheck="false"
-                  type="url"
-                  value="https://desktop.aiao.io"
-                />
-              </ui-input>
-              <p id="origin-hint">留空时，用一次性配对码即可连接。填写地址时只允许该桌面来源。</p>
-            </ui-collapsible-panel>
-          </ui-collapsible>
-          <ui-button id="start" disabled>
-            <button class="primary" tabindex="0" type="submit">启动服务</button>
-          </ui-button>
-        </form>
-        <div id="running" hidden>
-          <section id="screen" aria-labelledby="screen-title" hidden>
-            <div class="endpoint">
-              <h2 id="screen-title">远程窗口</h2>
-              <strong id="screen-state" role="status">未开启</strong>
+            <div class="row">
+              <ui-button id="coding-on" disabled>
+                <button class="primary" aria-describedby="restarts" tabindex="0" type="submit">启用 Claude 编码</button>
+              </ui-button>
+              <ui-button id="coding-cancel"><button tabindex="0" type="button">取消</button></ui-button>
             </div>
-            <form id="screen-setup">
-              <p id="screen-scope">
-                开启后，已配对的桌面可以查看所选应用的全部窗口，包括里面的消息、文件和密码。应用名单用来减少误选，不是隔离：编辑器自带的终端也会被看到。有人查看期间，这台
-                Mac 的屏幕会保持点亮。
-              </p>
-              <label for="screen-hours">开启时长</label>
-              <select id="screen-hours" required tabindex="0">
-                <option value="">请选择</option>
-                <option value="1">1 小时</option>
-                <option value="4">4 小时</option>
-                <option value="8">8 小时</option>
-              </select>
-              <fieldset aria-describedby="screen-hint">
-                <legend>选择允许查看的应用</legend>
-                <div id="screen-apps"></div>
-                <p id="screen-empty" hidden>先在这台 Mac 打开应用，再点「刷新应用」。</p>
-              </fieldset>
-              <p id="screen-hint">
-                只列正在运行的应用。系统设置、Mica
-                和已知的终端、密码管理软件不会列出；名单不可能齐全，看到其他终端或密码管理软件也不要选。到期、撤销配对、停止服务或重启电脑后自动关闭。
-              </p>
-              <label class="choice" for="screen-control">
-                <input id="screen-control" aria-describedby="screen-control-hint" tabindex="0" type="checkbox" />
-                允许操作鼠标和键盘
-              </label>
-              <p id="screen-control-hint">
-                不勾选时对方只能看。勾选后，对方可以像坐在这台 Mac
-                前一样使用所选应用，包括发消息、改文件，以及在编辑器自带的终端里执行命令。
-              </p>
-              <div class="missing" id="screen-missing" hidden>
-                <p>
-                  <strong>缺少 macOS「屏幕录制」授权。</strong>
-                  请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里允许 Mica，再回来开启。
-                </p>
-                <ui-button id="screen-permission">
-                  <button tabindex="0" type="button">打开系统设置</button>
-                </ui-button>
-              </div>
-              <div class="missing" id="screen-control-missing" hidden>
-                <p>
-                  <strong>缺少 macOS「辅助功能」授权，不能操作鼠标和键盘。</strong>
-                  请在「系统设置 → 隐私与安全性 → 辅助功能」里允许 Mica，再回来开启。
-                </p>
-                <ui-button id="screen-control-permission">
-                  <button tabindex="0" type="button">打开辅助功能设置</button>
-                </ui-button>
-              </div>
-              <div class="row">
-                <ui-button id="screen-on" disabled>
-                  <button class="primary" aria-describedby="screen-scope" tabindex="0" type="submit">
-                    开启远程窗口
-                  </button>
-                </ui-button>
-                <ui-button id="screen-refresh"><button tabindex="0" type="button">刷新应用</button></ui-button>
-              </div>
-            </form>
-            <div id="screen-active" hidden>
-              <p id="screen-viewer" role="status"></p>
-              <p id="screen-shared"></p>
-              <p id="screen-remaining"></p>
-              <ui-button id="screen-off"><button tabindex="0" type="button">停止并关闭远程窗口</button></ui-button>
+            <p id="restarts">启用和停用都要重启服务：桌面会自动重新连接，正在开启的远程窗口会关闭。</p>
+          </form>
+          <section class="card" id="diagnostics" aria-labelledby="check-title" hidden>
+            <div class="line">
+              <h3 id="check-title">模型检查</h3>
+              <ui-button id="list-models">
+                <button aria-describedby="check-hint" tabindex="0" type="button">读取模型列表</button>
+              </ui-button>
             </div>
-            <p id="screen-error" role="alert"></p>
+            <p id="check-hint">无需配对。读取列表不会发送消息。</p>
+            <p id="catalog" role="status"></p>
+            <div id="choices" hidden>
+              <label for="models">可用模型</label>
+              <select id="models" size="4" tabindex="0"></select>
+              <div id="test-action">
+                <ui-button id="test-model"><button tabindex="0" type="button">测试模型</button></ui-button>
+              </div>
+              <div id="confirmation" hidden>
+                <p id="cost"></p>
+                <div class="row">
+                  <ui-button id="cancel-test"><button tabindex="0" type="button">取消</button></ui-button>
+                  <ui-button id="confirm-test">
+                    <button class="primary" aria-describedby="cost" tabindex="0" type="button">确认发送</button>
+                  </ui-button>
+                </div>
+              </div>
+              <p id="test-result" role="status"></p>
+            </div>
           </section>
-          <h2>连接桌面</h2>
-          <div class="endpoint">
-            <span>网关端口</span>
-            <strong id="active-port"></strong>
-          </div>
-          <p id="endpoint"></p>
-          <p>
-            允许配对的桌面来源：
-            <strong id="active-origin"></strong>
-          </p>
-          <p id="active-auth"></p>
-          <label for="code">一次性配对码</label>
-          <input id="code" placeholder="请重新生成配对码" readonly spellcheck="false" />
-          <p id="expiry"></p>
-          <div class="row">
-            <ui-button id="copy"><button class="primary" tabindex="0" type="button">复制配对码</button></ui-button>
-            <ui-button id="issue"><button tabindex="0" type="button">重新生成</button></ui-button>
-          </div>
-          <p id="notice" role="status"></p>
-          <div class="row controls">
-            <ui-button id="revoke"><button tabindex="0" type="button">撤销配对</button></ui-button>
-            <ui-button id="stop"><button tabindex="0" type="button">停止服务</button></ui-button>
-          </div>
-          <p>
-            撤销会立即断开当前会话，并让未使用的配对码失效。切换认证方式请先停止服务，再启动并重新配对。关闭窗口也会停止服务。
-          </p>
-        </div>
-        <p id="error" role="alert"></p>
-      </section>
-      <aside aria-label="模型检查与使用帮助">
-        <section id="diagnostics" aria-labelledby="check-title" hidden>
-          <div class="endpoint">
-            <h2 id="check-title">模型检查</h2>
-            <ui-button id="list-models">
-              <button aria-describedby="check-hint" tabindex="0" type="button">读取模型列表</button>
-            </ui-button>
-          </div>
-          <p id="check-hint">无需配对。读取列表不会发送消息。</p>
-          <p id="catalog" role="status"></p>
-          <div id="choices" hidden>
-            <label for="models">可用模型</label>
-            <select id="models" size="4" tabindex="0"></select>
-            <div id="test-action">
-              <ui-button id="test-model"><button tabindex="0" type="button">测试模型</button></ui-button>
+        </ui-tabs-panel>
+        <!-- /coding -->
+
+        <ui-tabs-panel value="settings">
+          <div class="title">
+            <div>
+              <h2>设置</h2>
+              <p>关闭窗口后 Mica 继续运行；按 ⌘Q 退出时停止服务。</p>
             </div>
-            <div id="confirmation" hidden>
-              <p id="cost"></p>
+            <ui-button id="stop" hidden><button class="danger" tabindex="0" type="button">停止服务</button></ui-button>
+          </div>
+          <div class="notice warn" id="unsaved" hidden>
+            <p>
+              <strong>设置没有保存</strong>
+              这次可以照常使用，但下次打开时配对码会变。请检查主目录下 .aiao-gateway 文件夹的权限和磁盘空间。
+            </p>
+          </div>
+          <form class="card" id="settings-form" autocomplete="off">
+            <label for="origin">允许配对的桌面</label>
+            <input
+              id="origin"
+              aria-describedby="origin-hint"
+              placeholder="不限，只凭配对码"
+              spellcheck="false"
+              tabindex="0"
+              type="url"
+            />
+            <p id="origin-hint">
+              填浏览器地址栏里的协议、域名和端口，例如 https://desktop.aiao.io 或
+              http://localhost:4410。留空时不限来源，只凭配对码连接。
+            </p>
+            <label for="port">本机端口</label>
+            <input id="port" aria-describedby="port-hint" max="65535" min="1024" required tabindex="0" type="number" />
+            <div id="port-hint">
+              <p data-lan="off">换了端口，桌面「设置 → 远程目标」里的目标也要改成同一个。</p>
+              <p data-lan="on" hidden>开启局域网服务期间不用这个端口。</p>
+            </div>
+            <ui-button id="save" disabled>
+              <button class="primary" tabindex="0" type="submit">保存并重启服务</button>
+            </ui-button>
+          </form>
+          <form class="card" id="lan-form" aria-labelledby="lan-title" autocomplete="off" novalidate>
+            <div class="line">
+              <h3 id="lan-title">从另一台电脑连接（局域网）</h3>
+              <strong id="lan-state" role="status">未开启</strong>
+            </div>
+            <div data-lan="off">
+              <p>
+                现在只有这台 Mac 上的浏览器能连接。开启后改用加密的局域网地址，这台 Mac
+                上的浏览器也要用新地址。同一网络里知道配对码的人都能连接。
+              </p>
+              <label for="lan-host">这台 Mac 的地址</label>
+              <select id="lan-host" tabindex="0"></select>
+              <p id="lan-offline" hidden>这台 Mac 现在没有局域网地址。请先连上 Wi-Fi 或网线。</p>
+              <label for="lan-port">局域网端口</label>
+              <input id="lan-port" max="65535" min="1024" tabindex="0" type="number" />
+              <label for="lan-cert">证书</label>
               <div class="row">
-                <ui-button id="cancel-test"><button tabindex="0" type="button">取消</button></ui-button>
-                <ui-button id="confirm-test">
-                  <button class="primary" aria-describedby="cost" tabindex="0" type="button">确认发送</button>
+                <input id="lan-cert" aria-describedby="lan-files" spellcheck="false" tabindex="0" />
+                <ui-button id="lan-choose-cert">
+                  <button aria-label="选择证书…" tabindex="0" type="button">选择…</button>
                 </ui-button>
               </div>
+              <label for="lan-key">私钥</label>
+              <div class="row">
+                <input id="lan-key" aria-describedby="lan-files" spellcheck="false" tabindex="0" />
+                <ui-button id="lan-choose-key">
+                  <button aria-label="选择私钥…" tabindex="0" type="button">选择…</button>
+                </ui-button>
+              </div>
+              <p id="lan-files">都是 PEM 文件。证书里要写着上面选的地址，另一台电脑也要信任它，做法见「帮助」。</p>
             </div>
-            <p id="test-result" role="status"></p>
+            <div data-lan="on" hidden>
+              <dl>
+                <div>
+                  <dt>连接地址</dt>
+                  <dd>
+                    <span id="lan-address" dir="ltr"></span>
+                    <ui-button id="lan-copy">
+                      <button class="link" aria-label="复制连接地址" tabindex="0" type="button">复制</button>
+                    </ui-button>
+                  </dd>
+                </div>
+                <div>
+                  <dt>证书</dt>
+                  <dd id="lan-using" dir="ltr"></dd>
+                </div>
+              </dl>
+              <p>换了网络、地址或证书时，先关闭，改好再开启。</p>
+            </div>
+            <p id="lan-restarts">开启和关闭都会重启服务，正在开启的远程窗口会关闭。</p>
+            <p class="bad" id="lan-error" role="alert"></p>
+            <div class="row">
+              <ui-button id="lan-on" data-lan="off">
+                <button aria-describedby="lan-restarts" tabindex="0" type="submit">开启局域网服务</button>
+              </ui-button>
+              <ui-button id="lan-off" data-lan="on" hidden>
+                <button class="danger" aria-describedby="lan-restarts" tabindex="0" type="button">
+                  关闭局域网服务
+                </button>
+              </ui-button>
+            </div>
+          </form>
+          <p id="sources"></p>
+        </ui-tabs-panel>
+
+        <ui-tabs-panel value="help">
+          <div class="title"><h2>帮助</h2></div>
+          <div class="card">
+            <ui-collapsible>
+              <ui-collapsible-trigger>
+                <button aria-expanded="false" tabindex="0" type="button">连接不上怎么办？</button>
+              </ui-collapsible-trigger>
+              <ui-collapsible-panel hidden keep-mounted>
+                <p>
+                  先看左侧是不是「服务运行中」。「配对」页里允许配对的桌面，要与浏览器地址栏的协议、域名和端口完全一致。浏览器询问时，允许桌面访问本地网络。
+                </p>
+                <p>端口被占用时，在「设置」里换一个，桌面也要填同一个。</p>
+                <p>
+                  从另一台电脑连接时，两台电脑要在同一网络，那台电脑要信任你选的证书。这台 Mac
+                  开着防火墙时，要允许传入连接。
+                </p>
+              </ui-collapsible-panel>
+            </ui-collapsible>
+            <ui-collapsible>
+              <ui-collapsible-trigger>
+                <button aria-expanded="false" tabindex="0" type="button">怎样准备局域网的证书？</button>
+              </ui-collapsible-trigger>
+              <ui-collapsible-panel hidden keep-mounted>
+                <p>
+                  可以用 mkcert 这个工具。在这台 Mac 的终端里运行 mkcert 加这台 Mac 的地址，例如 mkcert
+                  192.168.1.20，会得到证书和私钥两个文件。
+                </p>
+                <p>
+                  再运行 mkcert -CAROOT，把显示的文件夹里的 rootCA.pem 复制到另一台
+                  Mac，用「钥匙串访问」打开并设为始终信任。同一个文件夹里的 rootCA-key.pem 不要给任何人。
+                </p>
+                <p>路由器可能会换掉这台 Mac 的地址，换了就要重新签发。最好在路由器里把地址固定下来。</p>
+              </ui-collapsible-panel>
+            </ui-collapsible>
+            <ui-collapsible>
+              <ui-collapsible-trigger>
+                <button aria-expanded="false" tabindex="0" type="button">首次启动需要下载什么？</button>
+              </ui-collapsible-trigger>
+              <ui-collapsible-panel hidden keep-mounted>
+                <p>只需要 Node.js。优先使用签名、版本和架构匹配的本机 Node.js，没有兼容版本时才下载。</p>
+                <!-- coding -->
+                <p>启用 Claude 编码时，Claude Code 也是这样。两者合计最多约 185 MiB。</p>
+                <!-- /coding -->
+                <p>
+                  系统时区在中国大陆时先用国内镜像（npmmirror、华为云），其他地区先用 nodejs.org 和 npm
+                  官方仓库。太慢或中断会自动换源，接着已下载的部分继续。无论从哪里下载，内容都要与安装包内的校验值一致。
+                </p>
+                <p>不会覆盖已有安装。下载失败时，请检查网络和可用磁盘空间，再点「重试」。</p>
+              </ui-collapsible-panel>
+            </ui-collapsible>
+            <!-- coding -->
+            <ui-collapsible>
+              <ui-collapsible-trigger>
+                <button aria-expanded="false" tabindex="0" type="button">如何设置 Base URL？</button>
+              </ui-collapsible-trigger>
+              <ui-collapsible-panel hidden keep-mounted>
+                <p>
+                  默认使用 https://api.anthropic.com，无需添加 /v1。使用兼容服务时，填写可信的 HTTPS
+                  地址，只有本机地址可用 HTTP。请勿在地址中填写密钥。
+                </p>
+                <p>
+                  也可从桌面的「配置 API 地址」打开 Mica，核对地址后点「使用此地址」。本机 Console
+                  登录始终使用官方地址。
+                </p>
+              </ui-collapsible-panel>
+            </ui-collapsible>
+            <ui-collapsible>
+              <ui-collapsible-trigger>
+                <button aria-expanded="false" tabindex="0" type="button">已登录 Claude，为什么还要密钥？</button>
+              </ui-collapsible-trigger>
+              <ui-collapsible-panel hidden keep-mounted>
+                <p>
+                  Claude.ai 聊天订阅不是开发者账号，网关不能使用订阅登录。若已安装 Claude Code，可在终端运行
+                  <code>claude auth login --console</code>
+                  完成开发者登录，再点「重新检测」。也可直接选择「API Key」。
+                </p>
+                <p>仅检测当前用户默认位置的 Console 档案。网关不读取登录令牌，也不会把个人设置或登录信息交给桌面。</p>
+              </ui-collapsible-panel>
+            </ui-collapsible>
+            <!-- /coding -->
+            <ui-collapsible>
+              <ui-collapsible-trigger>
+                <button aria-expanded="false" tabindex="0" type="button">设置保存在哪里？</button>
+              </ui-collapsible-trigger>
+              <ui-collapsible-panel hidden keep-mounted>
+                <p>配对码、共享的文件夹、应用名单和其他设置在 ~/.aiao-gateway/mica.json，只有你能读。</p>
+                <!-- coding -->
+                <p>
+                  模型 API Key 不保存。使用 Git 项目需要本机安装 Git，仓库至少有一次提交。会话保存在
+                  ~/.aiao-gateway/history 和 ~/.claude/projects 下。停止服务不会删除历史。
+                </p>
+                <!-- /coding -->
+              </ui-collapsible-panel>
+            </ui-collapsible>
           </div>
-        </section>
-        <h2>使用帮助</h2>
-        <ol>
-          <li>
-            <strong>在这台 Mac 上启动服务</strong>
-            <p>
-              优先使用本机 Claude Console 登录。没有可用登录时，请填写 API Key。启动前也可手动切换。两种方式都可能产生
-              API 费用。
-            </p>
-          </li>
-          <li>
-            <strong>打开 Aiao Desktop</strong>
-            <p>在同一台 Mac 上打开 Web 桌面，从顶栏「网关」连接。默认只允许 https://desktop.aiao.io 配对。</p>
-            <p>使用本地桌面时，先停止服务，在「高级设置」中填入配对页显示的桌面来源，再启动服务。</p>
-          </li>
-          <li>
-            <strong>输入端口和配对码</strong>
-            <p>复制配对码，在桌面填写网关端口和配对码，点击「连接」。配对码 60 秒内有效，只能用一次。</p>
-          </li>
-        </ol>
-        <ui-collapsible>
-          <ui-collapsible-trigger>
-            <button aria-expanded="false" tabindex="0" type="button">首次启动需要下载什么？</button>
-          </ui-collapsible-trigger>
-          <ui-collapsible-panel hidden keep-mounted>
-            <p>优先使用签名、版本和架构匹配的本机 Node.js 与 Claude Code。没有兼容版本时才下载，合计最多约 185 MiB。</p>
-            <p>
-              系统时区在中国大陆时先用国内镜像（npmmirror、华为云），其他地区先用 nodejs.org 和 npm
-              官方仓库。太慢或中断会自动换源，接着已下载的部分继续。无论从哪里下载，内容都要与安装包内的校验值一致。
-            </p>
-            <p>不会覆盖已有安装。下载失败时，请检查网络和可用磁盘空间，再点「重试」。已校验的组件无需重新下载。</p>
-          </ui-collapsible-panel>
-        </ui-collapsible>
-        <ui-collapsible>
-          <ui-collapsible-trigger>
-            <button aria-expanded="false" tabindex="0" type="button">如何设置 Base URL？</button>
-          </ui-collapsible-trigger>
-          <ui-collapsible-panel hidden keep-mounted>
-            <p>
-              默认使用 https://api.anthropic.com，无需添加 /v1。使用兼容服务时，填写可信的 HTTPS 地址，只有本机地址可用
-              HTTP。请勿在地址中填写密钥。
-            </p>
-            <p>
-              也可从桌面的「配置 API 地址」打开 Mica，核对地址后点「使用此地址」。本机 Console 登录始终使用官方地址。
-            </p>
-          </ui-collapsible-panel>
-        </ui-collapsible>
-        <ui-collapsible>
-          <ui-collapsible-trigger>
-            <button aria-expanded="false" tabindex="0" type="button">已登录 Claude，为什么还要密钥？</button>
-          </ui-collapsible-trigger>
-          <ui-collapsible-panel hidden keep-mounted>
-            <p>
-              Claude.ai 聊天订阅不是开发者账号，网关不能使用订阅登录。若已安装 Claude Code，可在终端运行
-              <code>claude auth login --console</code>
-              完成开发者登录，再点「重新检测」。也可直接选择「使用 API Key」。
-            </p>
-            <p>仅检测当前用户默认位置的 Console 档案。网关不读取登录令牌，也不会把个人设置或登录信息交给桌面。</p>
-          </ui-collapsible-panel>
-        </ui-collapsible>
-        <ui-collapsible>
-          <ui-collapsible-trigger>
-            <button aria-expanded="false" tabindex="0" type="button">连接不上怎么办？</button>
-          </ui-collapsible-trigger>
-          <ui-collapsible-panel hidden keep-mounted>
-            <p>
-              如果端口被占用，在高级设置中换一个端口，桌面也要填同一个。桌面来源要与地址栏的协议、域名和端口完全一致，不含路径。浏览器询问时允许桌面访问本地网络。
-            </p>
-            <p>配对码过期或已用过？重新生成后再连接。仍无法获取模型时，请核对 API Key、模型地址与账户额度。</p>
-          </ui-collapsible-panel>
-        </ui-collapsible>
-        <ui-collapsible>
-          <ui-collapsible-trigger>
-            <button aria-expanded="false" tabindex="0" type="button">项目和历史保存在哪里？</button>
-          </ui-collapsible-trigger>
-          <ui-collapsible-panel hidden keep-mounted>
-            <p>
-              使用 Git 项目需要本机安装 Git，仓库至少有一次提交。会话保存在当前用户的 ~/.aiao-gateway/history 和
-              ~/.claude/projects 下。停止服务不会删除历史。
-            </p>
-          </ui-collapsible-panel>
-        </ui-collapsible>
-      </aside>
-    </main>
+        </ui-tabs-panel>
+      </main>
+    </ui-tabs>
+
+    <div id="drop" aria-hidden="true" hidden><strong id="drop-text"></strong></div>
+
+    <ui-dialog id="picker">
+      <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="dialog tall" hidden>
+        <ui-dialog-title>添加应用</ui-dialog-title>
+        <input
+          id="search"
+          aria-label="搜索应用"
+          autocomplete="off"
+          placeholder="搜索应用"
+          spellcheck="false"
+          tabindex="0"
+          type="search"
+        />
+        <p id="picker-status" role="status"></p>
+        <div id="found"></div>
+        <div class="row end">
+          <ui-button id="browse"><button tabindex="0" type="button">从访达选择…</button></ui-button>
+          <ui-dialog-close><button class="primary" tabindex="0" type="button">完成</button></ui-dialog-close>
+        </div>
+      </ui-dialog-content>
+    </ui-dialog>
+
+    <ui-dialog id="renaming">
+      <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="dialog" hidden>
+        <ui-dialog-title>改名</ui-dialog-title>
+        <ui-dialog-description>只改桌面看到的名称，这台 Mac 上的文件夹不变。</ui-dialog-description>
+        <form class="fields" id="rename-form" autocomplete="off" novalidate>
+          <label for="folder-name">桌面上的名称</label>
+          <input id="folder-name" maxlength="100" spellcheck="false" tabindex="0" />
+          <p class="bad" id="folder-name-error" role="alert"></p>
+          <div class="row end">
+            <ui-dialog-close><button tabindex="0" type="button">取消</button></ui-dialog-close>
+            <ui-button id="rename-now"><button class="primary" tabindex="0" type="submit">改名</button></ui-button>
+          </div>
+        </form>
+      </ui-dialog-content>
+    </ui-dialog>
+
+    <ui-dialog id="allowing">
+      <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="dialog" hidden>
+        <ui-dialog-title id="allow-title"></ui-dialog-title>
+        <ui-dialog-description>
+          对方能修改和删除里面的文件，包括这个文件夹里将来会运行的代码和脚本，不会每次都来问你。只在你信任已配对的桌面时允许。
+        </ui-dialog-description>
+        <div class="row end">
+          <ui-dialog-close><button tabindex="0" type="button">保持只读</button></ui-dialog-close>
+          <ui-button id="allow-now"><button class="danger" tabindex="0" type="button">允许修改</button></ui-button>
+        </div>
+      </ui-dialog-content>
+    </ui-dialog>
+
+    <ui-dialog id="replacing">
+      <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="dialog" hidden>
+        <ui-dialog-title>更换配对码</ui-dialog-title>
+        <ui-dialog-description>
+          旧码立即失效，现在连接的桌面会断开，要用新码重新配对一次。正在开启的远程窗口也会关闭。
+        </ui-dialog-description>
+        <form class="fields" id="replace-form" autocomplete="off" novalidate>
+          <label for="custom">新的配对码</label>
+          <input
+            id="custom"
+            aria-describedby="custom-hint"
+            maxlength="64"
+            placeholder="留空则随机生成"
+            spellcheck="false"
+            tabindex="0"
+          />
+          <p id="custom-hint">
+            自己填写时要有 16 到 64 位，只用字母、数字、下划线和连字符，并且至少有 8 个不同的字符。
+          </p>
+          <p class="bad" id="custom-error" role="alert"></p>
+          <div class="row end">
+            <ui-dialog-close><button tabindex="0" type="button">取消</button></ui-dialog-close>
+            <ui-button id="replace-now"><button class="danger" tabindex="0" type="submit">更换</button></ui-button>
+          </div>
+        </form>
+      </ui-dialog-content>
+    </ui-dialog>
   </body>
 </html>

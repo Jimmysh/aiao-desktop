@@ -1,4 +1,5 @@
 import type { ScreenShare } from './screen-share.mjs';
+import type { SharedFolders } from './shared.mjs';
 import type { TlsOptions } from './tls-listener.mjs';
 
 export interface Gateway {
@@ -7,6 +8,7 @@ export interface Gateway {
   pairedOrigin(): string | null;
   pairingStatus(): { paired: boolean; expiresAt: number | null };
   issue(): string;
+  replaceCode(code: string): string;
   revoke(): void;
   close(): Promise<void>;
 }
@@ -30,6 +32,7 @@ export function operatorGateway(
     overlayRoot?: string;
     loopbackPort: number;
     screen?: ScreenShare;
+    folders?: SharedFolders;
     tls?: TlsOptions;
   }
 ): Promise<Gateway>;

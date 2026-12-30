@@ -12,7 +12,13 @@
   [class.finder-compact]="compactToolbar()"
   [class.sidebar-collapsed]="!sidebarVisible()"
   [class.trash-window]="isTrash()"
-  [inert]="fileOperation() !== null || emptyTrashPrompt() || renameConflict() !== null || deletePrompt() !== null"
+  [inert]="
+    fileOperation() !== null ||
+    emptyTrashPrompt() ||
+    renameConflict() !== null ||
+    deletePrompt() !== null ||
+    ejectPrompt() !== null
+  "
   [style.--finder-sidebar-width]="sidebarLayout.width() + 'px'"
 >
   <app-traffic-lights />
@@ -245,6 +251,28 @@
         </button>
       </div>
     }
+    @if (remotePlace()) {
+      <app-finder-remote-bar
+        [gitOpen]="gitRoot() !== null"
+        [path]="path()"
+        [repository]="repository()"
+        (added)="openComputer($event)"
+        (connected)="focusContent()"
+        (eject)="eject()"
+        (git)="toggleGit()"
+      />
+    }
+    @defer (when gitRoot()) {
+      @if (gitRoot(); as root) {
+        <app-finder-git
+          [initialize]="gitInit()"
+          [path]="path()"
+          [root]="root"
+          (closed)="closeGit()"
+          (repository)="gitChanged($event)"
+        />
+      }
+    }
     <div
       class="fx-body"
       #body
@@ -257,6 +285,7 @@
       [style.--finder-grid-gap]="gridSpacing() + 'px 6px'"
       [style.--finder-icon-size.px]="iconSize()"
       [style.--finder-text-size.px]="textSize()"
+      [style.display]="gitRoot() ? 'none' : ''"
       [style.overflow]="view() === 'column' ? 'hidden' : ''"
       (appContextMenu)="bodyMenu($event)"
       (cdkDropListDropped)="dropFile($event)"
@@ -329,6 +358,11 @@
                   }
                   @if (isAlias(item)) {
                     <span class="finder-alias-badge" aria-hidden="true"></span>
+                  }
+                  @if (remoteMark(item); as mark) {
+                    <span class="finder-remote-badge" [attr.data-mark]="mark">
+                      <svg [appIcon]="remoteIcons[mark]"></svg>
+                    </span>
                   }
                 </div>
                 <div class="nm" [style.visibility]="isRenaming(item) ? 'hidden' : null" data-rename-anchor>
@@ -495,6 +529,9 @@
                     <span [style.visibility]="isRenaming(item) ? 'hidden' : null" data-rename-anchor>
                       {{ displayName(item) }}
                     </span>
+                    @if (remoteMark(item); as mark) {
+                      <svg class="finder-remote-mark" [appIcon]="remoteIcons[mark]" [attr.data-mark]="mark"></svg>
+                    }
                   </div>
                   <div class="c2">{{ finderDate(item.date) }}</div>
                   <div class="c3">{{ item.kind === 'folder' ? '--' : item.size || '--' }}</div>
@@ -586,6 +623,9 @@
                     <span class="nm" [style.visibility]="isRenaming(item) ? 'hidden' : null" data-rename-anchor>
                       {{ displayName(item) }}
                     </span>
+                    @if (remoteMark(item); as mark) {
+                      <svg class="finder-remote-mark" [appIcon]="remoteIcons[mark]" [attr.data-mark]="mark"></svg>
+                    }
                     @if (item.kind === 'folder') {
                       <svg class="ch" appIcon="g-chev-r"></svg>
                     }
@@ -598,7 +638,7 @@
                   </div>
                   @if (!(column.items?.length ?? 0)) {
                     <div role="status" style="padding: 14px; color: var(--txt-3); font-size: 12px; text-align: center">
-                      {{ i18n.t('apps.finder.emptyColumn') }}
+                      {{ columnEmptyText(column.node) }}
                     </div>
                   }
                 </cdk-virtual-scroll-viewport>
@@ -728,6 +768,7 @@
         }
       }
     </div>
+    <app-finder-transfers />
     @if (isTrash()) {
       <div class="fx-status" data-trash-status>
         {{ i18n.t(trashCount() === 1 ? 'apps.finder.itemCount' : 'apps.finder.itemsCount', { count: trashCount() }) }}
@@ -817,9 +858,13 @@
     >
       <svg class="mac-alert-icon" appIcon="app-finder"></svg>
       <h2 class="mac-dialog-title" [id]="alertId + '-delete-title'">
-        {{ i18n.t('apps.finder.deleteTitle', { name: target.name }) }}
+        {{
+          target.nodes.length === 1 ?
+            i18n.t('apps.finder.deleteTitle', { name: target.nodes[0].name })
+          : i18n.t('apps.finder.remote.deleteTitle', { count: target.nodes.length })
+        }}
       </h2>
-      <p class="mac-dialog-message" [id]="alertId + '-delete-message'">{{ i18n.t('apps.finder.deleteMessage') }}</p>
+      <p class="mac-dialog-message" [id]="alertId + '-delete-message'">{{ deleteMessage(target) }}</p>
       <div class="mac-dialog-actions">
         <button
           class="mac-dialog-button"
@@ -837,6 +882,41 @@
           type="button"
         >
           {{ i18n.t('apps.finder.delete') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (ejectPrompt(); as name) {
+  <div class="finder-confirm mac-dialog-backdrop">
+    <div
+      class="mac-dialog mac-alert"
+      [attr.aria-describedby]="alertId + '-eject-message'"
+      [attr.aria-labelledby]="alertId + '-eject-title'"
+      (keydown.escape)="finishEject(null, $event)"
+      appFocusTrap
+      aria-modal="true"
+      role="alertdialog"
+    >
+      <svg class="mac-alert-icon" appIcon="app-finder"></svg>
+      <h2 class="mac-dialog-title" [id]="alertId + '-eject-title'">
+        {{ i18n.t('apps.finder.remote.ejectTitle', { name }) }}
+      </h2>
+      <p class="mac-dialog-message" [id]="alertId + '-eject-message'">
+        {{ i18n.t('apps.finder.remote.ejectMessage') }}
+      </p>
+      <div class="mac-dialog-actions">
+        <button class="mac-dialog-button" (click)="finishEject(null)" data-autofocus tabindex="0" type="button">
+          {{ i18n.t('apps.finder.cancel') }}
+        </button>
+        <button
+          class="mac-dialog-button mac-dialog-button--destructive"
+          (click)="finishEject(name)"
+          tabindex="0"
+          type="button"
+        >
+          {{ i18n.t('apps.finder.remote.discardAndEject') }}
         </button>
       </div>
     </div>

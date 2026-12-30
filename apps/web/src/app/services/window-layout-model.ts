@@ -1,5 +1,5 @@
 import { clamp } from '../shared/format';
-import { DesktopAppId, DesktopAppManifests, DesktopOpenOptions, RestoreOptions } from './desktop-apps';
+import { DesktopAppId, DesktopAppManifests, DesktopOpenOptions, PAUSED_APPS, RestoreOptions } from './desktop-apps';
 import type { WindowBox } from './desktop-window';
 import type { FsNode } from './file-system';
 
@@ -200,6 +200,7 @@ export function buildWindows(sources: readonly WindowSource[]): WindowRecord[] {
 
 /**
  * 读取偏好里保存的布局。清单里已下线的应用、读不懂的窗口记录被跳过（带上原因，由调用方提示），其余窗口保持原来的层叠顺序；
+ * 暂停提供的应用不是出错，直接略过，不提示。
  * 整体不是当前版本的布局时 `unreadable` 为真，不恢复任何窗口。窗口记录只保留认得的字段，应用名以当前清单为准。
  */
 export function parseLayout(raw: unknown, manifests: DesktopAppManifests): ParsedLayout {
@@ -208,6 +209,7 @@ export function parseLayout(raw: unknown, manifests: DesktopAppManifests): Parse
   const windows: WindowRecord[] = [];
   const skipped: SkippedWindow[] = [];
   for (const item of raw['windows'] as readonly unknown[]) {
+    if (isRecord(item) && PAUSED_APPS.some(id => id === item['appId'])) continue;
     const outcome = readWindow(item, manifests);
     if ('reason' in outcome) skipped.push(outcome);
     else windows.push(outcome);

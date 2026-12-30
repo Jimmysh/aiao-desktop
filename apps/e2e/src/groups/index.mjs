@@ -13,7 +13,9 @@ import { browserSessionRestore } from './browser-session-restore.mjs';
 import { calculatorInput } from './calculator-input.mjs';
 import { calendarDrafts } from './calendar-drafts.mjs';
 import { clockAlarms } from './clock-alarms.mjs';
-import { codingEnvironment } from './coding-environment.mjs';
+import { codingEnvironment, codingModels } from './coding-environment.mjs';
+import { codingLanguage } from './coding-language.mjs';
+import { codingPaused } from './coding-paused.mjs';
 import { codingSidebarResize } from './coding-sidebar-resize.mjs';
 import { contacts } from './contacts.mjs';
 import { contentActions } from './content-actions.mjs';
@@ -24,6 +26,7 @@ import { dock } from './dock.mjs';
 import { documentWorkflow } from './document-workflow.mjs';
 import { externalContent } from './external-content.mjs';
 import { fileManagement } from './file-management.mjs';
+import { finderNetwork } from './finder-network.mjs';
 import { finderSidebarResize } from './finder-sidebar-resize.mjs';
 import { finderSidebar } from './finder-sidebar.mjs';
 import { fixtures } from './fixtures.mjs';
@@ -116,12 +119,17 @@ export const GROUPS = [
   { ...fileManagement, weight: 35 },
   { ...imageThumbnails, weight: 25 },
   { ...finderSidebarResize, weight: 10 },
-  { ...codingSidebarResize, weight: 10 },
-  { ...codingEnvironment, weight: 10 },
+  /* cladue 暂停提供（ADESK-US-226）：这几组只在带编码的构建上跑，见 `e2e-coding`。 */
+  { ...codingSidebarResize, default: false, weight: 10 },
+  { ...codingEnvironment, default: false, weight: 10 },
+  { ...codingModels, default: false, weight: 15 },
+  { ...codingLanguage, default: false, engines: ['chromium'], weight: 8 },
+  { ...codingPaused, default: false, weight: 25 },
   { ...sidebarPanes, weight: 20 },
   { ...overlappingSidebarPanes, weight: 7 },
   { ...scrollingHeaders, weight: 10 },
   { ...finderSidebar, weight: 10 },
+  { ...finderNetwork, weight: 6 },
   { ...documentWorkflow, weight: 30 },
   { ...shell, weight: 20 },
   { ...shellInteraction, weight: 40 },

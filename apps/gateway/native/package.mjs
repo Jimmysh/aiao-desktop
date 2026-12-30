@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync } from 'node:fs';
-import { cp, glob, mkdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { cp, glob, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { digest, installer, output, root, targets } from './release.mjs';
 
@@ -49,7 +49,11 @@ async function component(arch, url, file, member, version, checksum, ...integrit
 
 async function stageRuntime(runtime, arch) {
   await mkdir(runtime, { recursive: true });
-  for (const name of ['native.mjs', 'config.mjs', 'core', 'LICENSE']) {
+  /* 除了命令行版的入口和管理页都带上：漏掉一个，安装后服务就起不来。 */
+  const modules = (await readdir(gateway)).filter(
+    name => name.endsWith('.mjs') && !['cli.mjs', 'admin.mjs'].includes(name)
+  );
+  for (const name of [...modules, 'core', 'LICENSE']) {
     await cp(join(gateway, name), join(runtime, name), { recursive: true });
   }
   for (const [name, version] of Object.entries(dependencies)) {
@@ -127,7 +131,7 @@ async function build(arch, target) {
   const file = join(output, installer(arch));
   run('hdiutil', 'create', '-ov', '-volname', 'Mica', '-srcfolder', staging, '-format', 'UDZO', file);
   run('hdiutil', 'verify', file);
-  if ((await stat(file)).size > 10 * 1024 * 1024) throw new Error('轻量安装包超过 10 MiB，请检查是否误装运行环境。');
+  if ((await stat(file)).size > 30 * 1024 * 1024) throw new Error('轻量安装包超过 30 MiB，请检查是否误装运行环境。');
   return `${await digest(createReadStream(file))}  ${installer(arch)}\n`;
 }
 

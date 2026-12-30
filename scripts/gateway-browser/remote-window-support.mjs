@@ -114,3 +114,36 @@ export function testWindow(path) {
     close: () => child.kill()
   };
 }
+
+/**
+ * 在桌面登记被控端，从「远程窗口」工具栏的网关按钮配对（ADESK-US-227）。
+ * 返回应用列表、测试应用的图标，和点开图标后显示它的窗口。
+ */
+export async function connectDesktop(page, { win, launch }, gateway, capabilities = ['远程窗口']) {
+  await launch('系统设置');
+  const settings = win('settings');
+  await settings.locator('[data-sec="remote-targets"]').click();
+  const pane = settings.getByRole('region', { name: '远程目标' });
+  await pane.getByRole('button', { name: '添加目标', exact: true }).click();
+  await pane.getByLabel('目标名称').fill('Studio Mac');
+  await pane.getByLabel('操作系统').fill('macOS');
+  await pane.getByLabel('网关地址').fill(gateway.url);
+  for (const name of capabilities) await pane.getByRole('checkbox', { name, exact: true }).check();
+  await pane.getByLabel('我授权此目标和所选能力').check();
+  await pane.getByRole('button', { name: '登记目标' }).click();
+  await settings.locator('.tl .c').click();
+  await launch('远程窗口');
+  const launcher = win('remote-window').filter({ has: page.locator('app-remote-launcher') });
+  await launcher.locator('[data-remote-window-gateway]').press('Enter');
+  const panel = page.getByRole('dialog', { name: '远程网关', exact: true });
+  await panel.getByLabel('远程目标').selectOption({ label: `Studio Mac · ${gateway.url}` });
+  await panel.getByLabel('配对码').fill(gateway.issue());
+  await panel.getByRole('button', { name: '连接', exact: true }).click();
+  await panel.locator('[data-gateway-latency]').waitFor();
+  await page.keyboard.press('Escape');
+  return {
+    launcher,
+    tile: launcher.locator(`[data-app-id="${TEST_APP}"]`),
+    window: win('remote-window').filter({ has: page.locator('app-remote-app-window') })
+  };
+}

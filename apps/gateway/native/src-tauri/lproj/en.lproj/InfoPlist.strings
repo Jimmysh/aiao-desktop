@@ -1,0 +1,5 @@
+NSDesktopFolderUsageDescription = "You shared a folder here in Mica. Web desktops you paired use it through Mica.";
+NSDocumentsFolderUsageDescription = "You shared a folder here in Mica. Web desktops you paired use it through Mica.";
+NSDownloadsFolderUsageDescription = "You shared a folder here in Mica. Web desktops you paired use it through Mica.";
+NSNetworkVolumesUsageDescription = "You shared a folder here in Mica. Web desktops you paired use it through Mica.";
+NSRemovableVolumesUsageDescription = "You shared a folder here in Mica. Web desktops you paired use it through Mica.";

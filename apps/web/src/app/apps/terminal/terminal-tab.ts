@@ -9,7 +9,7 @@ import {
   computed,
   inject,
   input,
-  signal,
+  linkedSignal,
   viewChild
 } from '@angular/core';
 import { type VivariProcess } from '@vivari/core';
@@ -69,7 +69,7 @@ export class TerminalTab implements OnDestroy {
   protected readonly targets = computed(() =>
     this.registry.entries().filter(item => item.capabilities.includes('terminal'))
   );
-  protected readonly selectedTarget = signal('');
+  protected readonly selectedTarget = linkedSignal(() => this.remoteTarget());
   protected readonly target = computed(() => this.targets().find(item => item.id === this.selectedTarget()));
   protected readonly existingPairing = computed(() => {
     const target = this.target();
@@ -84,6 +84,8 @@ export class TerminalTab implements OnDestroy {
 
   readonly active = input(false);
   readonly remote = input(false);
+  /** 打开时就选好的远程目标。 */
+  readonly remoteTarget = input('');
   readonly canRender = computed(() => this.remote() || this.localShellAvailable);
   readonly cwd = input.required<string>();
   readonly focusOnMount = input.required<boolean>();

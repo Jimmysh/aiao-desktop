@@ -1,4 +1,5 @@
 import { FOLDER_KIND } from '../../disk/disk-kinds';
+import { isRemotePath } from '../../disk/disk-path';
 import { FsNode, visibleChildren } from '../../disk/disk-tree';
 import type { TagColor } from '../../disk/tags';
 import type { FinderView } from '../../services/desktop-menus';
@@ -84,6 +85,7 @@ export interface FinderSidebarGroup {
 }
 
 export const FAVOURITES_GROUP = 'Favourites';
+export const LOCATIONS_GROUP = 'Locations';
 
 export const SIDEBAR: readonly FinderSidebarGroup[] = [
   {
@@ -100,7 +102,7 @@ export const SIDEBAR: readonly FinderSidebarGroup[] = [
   },
   { head: 'iCloud', items: [['iCloud Drive', 'g-icloud-o']] },
   {
-    head: 'Locations',
+    head: LOCATIONS_GROUP,
     items: [
       ['Macintosh HD', 'g-hd'],
       ['Network', 'g-network']
@@ -121,7 +123,7 @@ export const SIDEBAR: readonly FinderSidebarGroup[] = [
 export const VIRTUAL_PLACES = ['iCloud Drive', 'AirDrop', 'Recents', 'Network'];
 export const TAG_PLACES = ['Red', 'Orange', 'Green', 'Blue'];
 
-/** iCloud Drive 与网络里的条目不在本机磁盘上，只是 Finder 画出来的。 */
+/** iCloud Drive 里的条目不在本机磁盘上，只是 Finder 画出来的。 */
 const virtualFolder = (name: string, icon = FOLDER_KIND.icon): FsNode => ({
   name,
   path: null,
@@ -184,7 +186,6 @@ export function folderContents(
   if (place === 'Recents') return fs.recents();
   if (place === 'AirDrop') return [];
   if (place === 'iCloud Drive') return [...ICLOUD];
-  if (place === 'Network') return [virtualFolder('prasen-nas', 'f-hd')];
   const node = fs.get(path);
   const list = query ? fs.deepSearch(node, query).slice(0, 200) : [...finderChildren(node, showHidden)];
   return sortNodes(list, sort, direction);
@@ -209,8 +210,12 @@ export function columnChain(
   const chain: FinderColumn[] = [{ node: root, items: first, file: false }];
   let current = root;
   for (let i = 0; i < selection.length; i++) {
-    const next = finderChildren(current, showHidden).find(child => child.name === selection[i]);
-    if (!next) return { chain, selection: selection.slice(0, i) };
+    const found = finderChildren(current, showHidden).find(child => child.name === selection[i]);
+    if (!found) return { chain, selection: selection.slice(0, i) };
+    /* 「网络」里的共享文件夹还没打开，选中它不展开下一栏。 */
+    if (found.remote?.share) return { chain, selection: selection.slice(0, i + 1) };
+    /* 远程文件夹的条目只列一层，里面有什么要另外取。 */
+    const next = (found.kind === 'folder' && found.path && isRemotePath(found.path) && fs.get(found.path)) || found;
     const items = next.children ? [...finderChildren(next, showHidden)].sort(columnOrder) : null;
     chain.push({ node: next, items, file: next.kind === 'file' });
     current = next;

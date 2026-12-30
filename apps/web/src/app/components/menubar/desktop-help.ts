@@ -1,5 +1,6 @@
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { DesktopData } from '../../data/desktop-data';
+import { CODING } from '../../features';
 import { useHelpI18n } from '../../i18n/help-catalog';
 import { PopoverService } from '../../services/popover';
 import { ExternalContentPage } from './external-content-page';
@@ -78,7 +79,10 @@ export class DesktopHelp {
     return TOPICS.map(id => ({
       id,
       title: this.i18n.t(`shell.help.${id}.title`),
-      text: this.i18n.t(`shell.help.${id}.${this.native && NATIVE_TOPICS.has(id) ? 'nativeText' : 'text'}`)
+      text: [
+        this.i18n.t(`shell.help.${id}.${this.native && NATIVE_TOPICS.has(id) ? 'nativeText' : 'text'}`),
+        ...(CODING && id === 'remote' ? [this.i18n.t('shell.help.remote.coding')] : [])
+      ].join(' ')
     })).filter(topic => `${topic.title} ${topic.text}`.toLocaleLowerCase().includes(needle));
   });
   readonly initialQuery = input('');

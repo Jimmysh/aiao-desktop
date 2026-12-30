@@ -1,3 +1,5 @@
+import { CODING } from '../../features';
+
 /** 侧栏里的一个设置分区。 */
 export interface SettingsSection {
   readonly id: string;
@@ -38,7 +40,7 @@ export const SETTINGS_GROUPS: readonly (readonly SettingsSection[])[] = [
       name: 'settings.section.remoteTargets',
       icon: 'g-desktop',
       bg: '#5865a7',
-      searchTerms: ['gateway', 'pairing code', 'cladue', '网关', '配对码', '远程编码']
+      searchTerms: ['gateway', 'pairing code', 'mica', '网关', '配对码', ...(CODING ? ['cladue', '远程编码'] : [])]
     }
   ],
   [

@@ -2,8 +2,10 @@ import { moveItemInArray } from '@angular/cdk/drag-drop';
 import { Service, computed, inject, signal } from '@angular/core';
 
 import { Preferences } from '../../data/preferences';
+import { VOLUMES } from '../../disk/disk-path';
+import { RemoteVolumes } from '../../remote-folders/remote-volumes';
 import { Toast } from '../../services/toast';
-import { FAVOURITES_GROUP, FinderSidebarGroup, SIDEBAR } from './finder-model';
+import { FAVOURITES_GROUP, FinderSidebarGroup, LOCATIONS_GROUP, SIDEBAR } from './finder-model';
 
 const orderKey = (head: string): string => `finder:sidebar:${head}`;
 const removedKey = (name: string): string => `${orderKey(FAVOURITES_GROUP)}:removed:${name}`;
@@ -23,10 +25,20 @@ function applyOrder(group: FinderSidebarGroup, order: readonly string[]): Finder
 export class FinderSidebarOrder {
   private readonly preferences = inject(Preferences);
   private readonly toast = inject(Toast);
+  private readonly volumes = inject(RemoteVolumes);
   private readonly pending = signal<ReadonlyMap<string, SidebarPreference>>(new Map());
 
-  readonly groups = computed(() =>
+  /** 打开着的远程文件夹跟在「位置」后面，名字写成它的路径。 */
+  private readonly places = computed(() =>
     SIDEBAR.map(group => {
+      if (group.head !== LOCATIONS_GROUP) return group;
+      const mounted = this.volumes.volumes().map(({ name }) => [`${VOLUMES}/${name}`, 'g-network'] as const);
+      return { ...group, items: [...group.items, ...mounted] };
+    })
+  );
+
+  readonly groups = computed(() =>
+    this.places().map(group => {
       const order = this.get(orderKey(group.head), isPlaceOrder);
       const ordered = order ? applyOrder(group, order) : group;
       if (group.head !== FAVOURITES_GROUP) return ordered;

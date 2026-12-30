@@ -34,6 +34,7 @@ export default defineConfig({
       // 非界面代码；Angular 组件与模板（components、apps、pages、shared）由冒烟覆盖，不在统计范围内。
       include: [
         'src/app/{services,disk,vm,data}/**/*.ts',
+        'src/app/remote-folders/**/*.ts',
         'src/app/apps/finder/finder-sidebar-order.ts',
         'src/app/apps/music/local-music-playback.ts',
         'src/app/apps/freeform/freeform-save.ts',
@@ -66,7 +67,7 @@ export default defineConfig({
       ],
       /*
        * 范围内放不进 80% 的胶水文件，一条一个文件、一个理由；不得整目录排除，新增排除项必须在这里写明理由。
-       * 排除项当前只有三处，都是只能在真实浏览器里运行的路径，由冒烟覆盖。
+       * 排除项当前只有四处，都是只能在真实浏览器里运行的路径，由冒烟覆盖。
        */
       exclude: [
         'src/**/*.spec.ts',
@@ -81,7 +82,10 @@ export default defineConfig({
         'src/app/data/sqlite-wasm.worker.ts',
         // desktop-restore.worker.ts：独立 realm 内实际恢复、探测 SQLite 并写入 OPFS。
         // 由正式构建的 backup-storage 组验证完整文件往返，平台备份套件验证各阶段强杀、损坏与清理重试。
-        'src/app/data/desktop-restore.worker.ts'
+        'src/app/data/desktop-restore.worker.ts',
+        // remote-folder-store.ts：QueryCache 比对的是浏览器里真实的 SQLite，内容放在 OPFS，两者都没有 Node 实现；
+        // 由 `scripts/gateway-browser/` 里连着真实网关的 Finder 用例覆盖。
+        'src/app/remote-folders/remote-folder-store.ts'
       ],
       thresholds: { perFile: true, lines: 80, statements: 80 }
     }

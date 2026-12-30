@@ -67,6 +67,24 @@
         "command": "node src/smoke.mjs --group=fixtures"
       }
     },
+    "e2e-coding": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        },
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build-coding"
+        }
+      ],
+      "options": {
+        "cwd": "apps/e2e",
+        "command": "node src/smoke.mjs --dist=../../dist/apps/web-coding/browser --group=coding-sidebar-resize,coding-environment,coding-models,coding-language,coding-paused"
+      }
+    },
     "test": {
       "executor": "nx:run-commands",
       "cache": false,

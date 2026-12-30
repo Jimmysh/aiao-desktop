@@ -48,11 +48,10 @@ async function prepareKit(address) {
 export async function startLanTarget({ address, recovery = false, port = 4499, timestampPort = 4601 }) {
   const { kit, tree, history, cert, key } = await prepareKit(address);
   const model = await lanModelServer(0, recovery ? '--recovery-model' : '--latency-model');
-  const { AIAO_FILES_ROOTS, AIAO_SHELL_DOCKER_SOCKET, AIAO_SHELL_IMAGE_ID, PATH, SystemRoot } = process.env;
+  const { AIAO_SHELL_DOCKER_SOCKET, AIAO_SHELL_IMAGE_ID, PATH, SystemRoot } = process.env;
   const env = {
     PATH,
     ...(SystemRoot && { SystemRoot }),
-    ...(AIAO_FILES_ROOTS && { AIAO_FILES_ROOTS }),
     ...(AIAO_SHELL_DOCKER_SOCKET && { AIAO_SHELL_DOCKER_SOCKET }),
     ...(AIAO_SHELL_IMAGE_ID && { AIAO_SHELL_IMAGE_ID }),
     AIAO_DESKTOP_ORIGIN: DESKTOP,

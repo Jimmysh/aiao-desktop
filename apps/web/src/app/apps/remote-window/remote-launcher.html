@@ -1,0 +1,70 @@
+<header class="tb tall rw-toolbar" data-drag>
+  <app-traffic-lights />
+  <span class="rw-title">{{ i18n.t('apps.remoteWindow.name') }}</span>
+  <app-remote-gateway-button />
+</header>
+
+<div class="rl-body">
+  @for (item of sections(); track item.target.id) {
+    @let name = item.target.name;
+    <section [attr.aria-label]="name">
+      <div class="rl-heading">
+        <h2>{{ name }}</h2>
+        @if (item.share?.enabled) {
+          <span class="rw-note" data-remote-window-share>
+            {{ i18n.t(item.share?.control ? 'apps.remoteWindow.control' : 'apps.remoteWindow.viewOnly') }} ·
+            {{ item.until }}
+          </span>
+        }
+      </div>
+      @if (item.presence !== 'connected') {
+        <p class="rw-message" data-remote-window-status role="status">
+          {{ i18n.t('shell.gateway.state.' + item.presence) }}
+        </p>
+      } @else if (!item.allowed) {
+        <div class="rw-message">
+          <p data-remote-window-add-access>{{ i18n.t('apps.remoteWindow.addAccess') }}</p>
+          <button class="btn" (click)="openSettings()" data-remote-window-settings tabindex="0" type="button">
+            {{ i18n.t('apps.remoteWindow.openSettings') }}
+          </button>
+        </div>
+      } @else if (item.unsupported) {
+        <p class="rw-message" role="status">{{ i18n.t('apps.remoteWindow.status.unsupported') }}</p>
+      } @else if (item.share && !item.share.enabled) {
+        <div class="rw-message" data-remote-window-off role="status">
+          <strong>{{ i18n.t('apps.remoteWindow.share.' + item.share.reason, { target: name }) }}</strong>
+          <p>{{ i18n.t('apps.remoteWindow.share.howTo') }}</p>
+        </div>
+      } @else if (item.apps.length) {
+        <ul class="rl-apps">
+          @for (app of item.apps; track app.id) {
+            <li>
+              <button
+                class="rl-app"
+                [attr.data-app-id]="app.id"
+                (click)="openApp(item.target, app)"
+                data-remote-window-app
+                tabindex="0"
+                type="button"
+              >
+                @if (app.icon) {
+                  <img [src]="app.icon" alt="" />
+                } @else {
+                  <svg appIcon="app-remote-window"></svg>
+                }
+                <span>{{ app.name }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <p class="rw-message" role="status">{{ i18n.t('apps.remoteWindow.apps.empty') }}</p>
+      }
+    </section>
+  } @empty {
+    <div class="rw-message rl-empty" data-remote-window-empty role="status">
+      <strong>{{ i18n.t('apps.remoteWindow.noGateway') }}</strong>
+      <p>{{ i18n.t('apps.remoteWindow.noGateway.howTo') }}</p>
+    </div>
+  }
+</div>

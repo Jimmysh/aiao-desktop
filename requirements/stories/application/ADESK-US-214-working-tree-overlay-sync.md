@@ -1,17 +1,19 @@
 ---
 id: ADESK-US-214
 title: 工作区未提交变更回显与提交清理
-status: In Progress
+status: Blocked
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-01
-updated: 2026-12-03
+updated: 2026-12-30
 tags: [application, remote, sync, rxdb, git, overlay, working-tree]
 dependsOn: [ADESK-US-213]
 capabilities: []
 ---
 
 # 用户故事：工作区未提交变更回显与提交清理
+
+> 2026-12-30 起随 Claude 编码一起暂停（[D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能)）。直接在 Aiao Code 里打开远程文件夹（[ADESK-US-224](ADESK-US-224-remote-folder-in-aiao-code.md)）就能看到未提交的改动，不再需要把它们回显到本地。代码保留，由负责人决定恢复还是取消。
 
 ## 作为/我想要/以便
 
@@ -89,7 +91,7 @@ capabilities: []
 - 冲突语义对齐本仓库已接受的「同步冲突与 git 一致」决策：依托分支与工作树，冲突停在合并状态由用户裁决，不做 CRDT、不改进 LWW。引擎没有逐实体挂起冲突存储（`MERGE`/`DEFER` 整轮 fail-closed 回滚），v1 冲突走应用层：overlay 行冲突标志 + 裁决流，不依赖引擎 conflictResolver；overlay 行也避开默认 LWW（按 `createdAt` 决胜）。
 - 复制通道、大文件上限与断线补齐的具体选型见 [远程编码客户端可行性研究](../../plans/remote-coding-client-feasibility.md)（传输走网关 WebSocket，宿主页 + 一次性票据，Q9 拍板；单文件超过 512 KiB 拒收并提示原因）。
 - 风险：内容哈希对重命名与 CRLF 的判定、`.gitignore` 外文件、大仓库变更捕获的性能；实现阶段以真实仓库规模验证。
-- 有登记分支的目标不用连上就能打开工作区面板。连接完成后面板保留，连接断开或换掉时收起，由[浏览器用例](../../../scripts/gateway-browser/overlay-repository.spec.mjs)守住。
+- 有登记分支的目标不用连上就能打开工作区面板。连接完成后面板保留，连接断开或换掉时收起，由[浏览器用例](../../../scripts/gateway-browser/coding/overlay-repository.spec.mjs)守住。
 
 ## 实现文件
 
@@ -99,8 +101,8 @@ capabilities: []
 
 ## References
 
-- [ADESK-EPIC-006 远程应用仿真与调度](../../epics/ADESK-EPIC-006.md)
-- [ADESK-US-210 远程应用仿真与调度](ADESK-US-210-remote-app-simulation-and-scheduling.md)
+- [ADESK-EPIC-006 远程文件夹与远程应用](../../epics/ADESK-EPIC-006.md)
+- [ADESK-US-210 远程目标登记、能力声明与连接会话](ADESK-US-210-remote-app-simulation-and-scheduling.md)
 - [ADESK-US-213 远程编码客户端](ADESK-US-213-remote-coding-client.md)
 - [US-413 远程代码变更回显](https://github.com/aiao-io/rxdb/blob/3e75ddd35af44a056dc4794555642fde17c15e35/apps/aiao-vscode/requirements/stories/US-413-remote-code-echo.md)
 - [远程编码客户端可行性研究](../../plans/remote-coding-client-feasibility.md)

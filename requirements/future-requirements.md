@@ -10,7 +10,9 @@
 
 [Tauri 原生桌面版与本地运行时](epics/ADESK-EPIC-005.md) 已从候选方向立项并进入开发，三个故事都在进行中，正式安装包尚未验收。首版故事覆盖安装启动、工作区迁移、升级卸载和故障恢复，目标平台先定为 macOS 与 Windows。它不会改变当前浏览器版和 PWA 的交付边界，也不承诺浏览器与安装版实时同步。
 
-[远程应用仿真与调度](epics/ADESK-EPIC-006.md) 已从候选方向立项并进入开发。它把 local-first 桌面扩展为本地控制面和仿真显示面：[ADESK-US-210](stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md) 负责目标登记与连接，远程编码、未提交变更回显、远程终端和远程文件分别由 [US-213](stories/application/ADESK-US-213-remote-coding-client.md)、[US-214](stories/application/ADESK-US-214-working-tree-overlay-sync.md)、[US-215](stories/application/ADESK-US-215-remote-terminal.md) 和 [US-219](stories/application/ADESK-US-219-remote-files.md) 承接，协议与权限边界见 [D-30](decisions.md#d-30远程编码客户端的目标形态)、[D-31](decisions.md#d-31远程网关的授权边界) 和 [D-35](decisions.md#d-35远程文件管理的协议与授权边界)。这些能力已在本机档验收，真实授权机器上的跨机与局域网验收未完成。查看和操作另一台 Mac 上的应用窗口由 [US-220](stories/application/ADESK-US-220-remote-window.md) 承接：本机「只看」已随 Mica 0.4.2 发布，本机鼠标键盘操作已实现、待发布，局域网未开工；整台桌面、跨公网、Windows 被控端、剪贴板和声音是它的候选阶段。远程 Finder、使用远程机器的网络出口和跨会话调度仍是 US-210 的后续阶段，完成范围评审前不进入当前交付承诺。
+[远程文件夹与远程应用](epics/ADESK-EPIC-006.md) 已从候选方向立项，是当前的核心（[D-37](decisions.md#d-37远程文件夹与远程应用是核心功能)）。远程文件夹由 [US-219](stories/application/ADESK-US-219-remote-files.md)、[US-223](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)～[US-225](stories/application/ADESK-US-225-remote-folder-git.md) 承接，待开发。查看和操作另一台 Mac 上的应用窗口由 [US-220](stories/application/ADESK-US-220-remote-window.md) 承接：本机「只看」已随 Mica 0.4.2 发布，本机鼠标键盘操作已实现、待发布，局域网未开工。目标登记与连接由 [US-210](stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)、远程终端由 [US-215](stories/application/ADESK-US-215-remote-terminal.md) 承接，已在本机档验收，跨机未验收。Claude 编码（[US-213](stories/application/ADESK-US-213-remote-coding-client.md)、[US-214](stories/application/ADESK-US-214-working-tree-overlay-sync.md)）暂停。
+
+以下没有立项，完成范围评审前不进入交付承诺：整台桌面、跨公网、Windows 被控端、剪贴板和声音；使用远程机器的网络出口；跨会话调度。
 
 ## 候选方向
 
@@ -24,6 +26,9 @@
   - 要先决定的事：两台设备无法直连时，加密后的数据会经过 Tailscale 的中继，与 [D-36](decisions.md#d-36远程窗口的范围与授权边界)「不经过任何第三方服务器」冲突；启用证书后，机器名会进入公开的证书日志。
   - 最小验收范围草案：①由本人在被控端开启，必须指定桌面来源，仍要配对，不因为在同一个 Tailscale 网络里就放行；②界面写明可能经过中继，以及机器名会公开；③关闭后不能再从 Tailscale 地址访问；④浏览器拒绝本地网络授权时说明原因。
   - 解锁条件：负责人对上面两项拍板并改写 D-36；[US-221](stories/application/ADESK-US-221-gateway-pairing-code.md) 完成；局域网档的异机连接先通过验收。
+- **远程文件夹的后续**：先把 [D-37](decisions.md#d-37远程文件夹与远程应用是核心功能) 的首版做完，再按实际需要逐条立项。
+  - 把选中的文件夹整个留在本地离线使用；删除时移到远程电脑的废纸篓；两台远程电脑之间直接传文件。
+  - 用 GitHub Desktop 应用打开远程仓库；在 Git 面板里处理合并冲突。
 - **用户安装任意 Web 应用**：用户输入网址安装、应用商店、代码签名和批准流程。批准边界仍是 [D-10](decisions.md#d-10应用分三类登记在同一张表里)；这需要独立的安全模型，不是上一条的扩展。
 - **Aiao Code 显式复制已毕业**：[US-208](stories/application/ADESK-US-208-aiao-code-file-copy.md) 使用现有 Orbit 文件面板完成单文件/项目 ZIP 复制，单次 512 KiB，两个存储域独立；嵌入本机文件夹输入与取消失败路径已验收。通用弹窗、持续目录句柄、多选和拖放等仍是候选；GitHub 授权另走 [US-203 #7](stories/application/ADESK-US-203-aiao-code.md#验收标准) 的专用回跳，不扩大 sandbox。
 - **外网内容本地化已毕业**：[US-113](stories/desktop/ADESK-US-113-offline-resources.md) 已完成本地壁纸预缓存、实际断网切换及天气地图真实失败、陈旧状态与重试。远程应用与离线世界地图不在本次范围。

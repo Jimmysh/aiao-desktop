@@ -119,7 +119,7 @@ function setup(options: Options = {}) {
   const files = options.files ?? [];
   const fs = {
     whenReady: vi.fn(() => options.fsReady ?? Promise.resolve()),
-    nodeAt: vi.fn((path: readonly string[]) =>
+    nodeToRestore: vi.fn((path: readonly string[]) =>
       files.some(file => file.join('/') === path.join('/')) ?
         ({ name: path.at(-1), path, kind: 'file' } as unknown as FsNode)
       : null
@@ -680,9 +680,10 @@ describe('WindowLayoutStore 写回', () => {
     });
   });
 
-  it('远程应用自己开出来的窗口不记：刷新后不知道该对应哪一个', async () => {
+  it('远程应用的窗口不记，刷新后从应用列表重新打开', async () => {
     const ctx = await started();
     const remoteWindow = { targetId: 'mac', name: 'Notes', bundleId: 'notes' };
+    ctx.wm.open('notes');
     ctx.wm.open('notes', { remoteWindow });
     ctx.wm.open('notes', { force: true, remoteWindow: { ...remoteWindow, window: 12 } });
     await settle();

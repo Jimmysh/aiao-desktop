@@ -208,3 +208,20 @@ describe('位置', () => {
     expect(startFolder(() => null)).toEqual([]);
   });
 });
+
+describe('远程文件夹', () => {
+  const locked = { writable: true, blocked: 'locked' } as const;
+
+  it('读不到的条目能看见但不能选，说明原因', () => {
+    const folder = folderNode('web', [
+      { ...fileNode('credentials.json'), remote: locked },
+      { ...folderNode('.git'), hidden: false, remote: locked }
+    ]);
+    const entries = panelEntries(folder, options);
+    expect(entries.every(({ reason }) => !!reason)).toBe(true);
+  });
+
+  it('路径从共享文件夹的名字开始', () => {
+    expect(pathLabel(['Volumes', 'web', 'src'])).toBe('web › src');
+  });
+});

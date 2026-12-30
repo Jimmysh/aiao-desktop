@@ -100,6 +100,12 @@
   flex-wrap: nowrap;
 }
 
+/* 选项多、文字长时竖着排，和 macOS 一样。 */
+.mac-alert > .mac-dialog-actions--stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
 .mac-dialog-button {
   min-block-size: 24px;
   max-inline-size: 100%;

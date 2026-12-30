@@ -17,6 +17,7 @@
   "dependencies": {
     "@aiao/orbit": "0.0.33",
     "@aiao/rx": "0.0.33",
+    "@aiao/rx-adapter-http": "0.0.33",
     "@aiao/rx-adapter-sqlite-core": "0.0.33",
     "@aiao/rx-adapter-sqlite-wasm": "0.0.33",
     "@aiao/rx-adapter-tauri": "0.0.33",
@@ -25,7 +26,10 @@
     "@aiao/rx-i18n": "0.0.33",
     "@aiao/rx-i18n-angular": "0.0.33",
     "@aiao/rx-plugin-graph": "0.0.33",
+    "@aiao/rx-plugin-history": "0.0.33",
+    "@aiao/rx-plugin-querycache": "0.0.33",
     "@aiao/rx-plugin-storage": "0.0.33",
+    "@aiao/rx-plugin-sync": "0.0.33",
     "@aiao/rx-plugin-tree": "0.0.33",
     "@aiao/utils": "0.0.33",
     "@angular/cdk": "22.3.5",

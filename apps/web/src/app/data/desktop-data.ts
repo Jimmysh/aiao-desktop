@@ -9,6 +9,7 @@ import {
   browserEraseHost,
   forceDesktopErase,
   pendingEraseGeneration,
+  removeRetiredLibraries,
   resumeDesktopErase,
   resumeDesktopEraseWith,
   tolerantStorage
@@ -128,7 +129,10 @@ export class DesktopData {
   constructor() {
     this.ready = this.start();
     this.ready.then(
-      () => this.stateValue.set('ready'),
+      () => {
+        this.stateValue.set('ready');
+        if (!this.native) removeRetiredLibraries(browserEraseHost()).catch(() => undefined);
+      },
       (error: unknown) => {
         this.errorValue.set(describe(error));
         this.problemValue.set(error instanceof DesktopDataProblemError ? error.problem : this.unavailable(error));

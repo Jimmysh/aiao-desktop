@@ -5,18 +5,19 @@ import { DESKTOP } from '../disk/disk-path';
 import { MAX_IMPORT_BYTES } from '../disk/file-operations';
 import { configureServices } from '../testing/angular';
 import { FileImport } from './file-import';
-import { FileSystem } from './file-system';
+import { FileSystem, isLocked } from './file-system';
 import { Toast } from './toast';
 
 function setup() {
   const importFiles = vi.fn<FileSystem['importFiles']>();
+  const uploadFiles = vi.fn<FileSystem['uploadFiles']>(async (dir, files) => files.map(({ name }) => [...dir, name]));
   const show = vi.fn<Toast['show']>();
   configureServices([
     FileImport,
-    { provide: FileSystem, useValue: { importFiles } },
+    { provide: FileSystem, useValue: { importFiles, uploadFiles, isLocked } },
     { provide: Toast, useValue: { show } }
   ]);
-  return { importer: TestBed.inject(FileImport), importFiles, show };
+  return { importer: TestBed.inject(FileImport), importFiles, uploadFiles, show };
 }
 
 describe('FileImport', () => {
@@ -38,6 +39,18 @@ describe('FileImport', () => {
     ]);
     expect(importer.accepts(DESKTOP)).toBe(true);
     expect(show).toHaveBeenCalledWith('apps.finder.importedFiles', { count: 2 });
+  });
+
+  it('传进远程文件夹时不先读进内存，也不受一次导入的大小限制', async () => {
+    const { importer, importFiles, uploadFiles } = setup();
+    const file = new File(['note'], 'big.bin');
+    vi.spyOn(file, 'size', 'get').mockReturnValue(MAX_IMPORT_BYTES + 1);
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const dir = ['Volumes', 'web'];
+    await expect(importer.importFiles(dir, [file])).resolves.toEqual([[...dir, 'big.bin']]);
+    expect(uploadFiles).toHaveBeenCalledExactlyOnceWith(dir, [{ name: 'big.bin', data: file }]);
+    expect(read).not.toHaveBeenCalled();
+    expect(importFiles).not.toHaveBeenCalled();
   });
 
   it('虚拟位置、只读目录和空文件列表不会读取或写入', async () => {

@@ -1,6 +1,7 @@
 import { addAbortListener } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createHostTickets } from './host-tickets.mjs';
+import { leaseLoss } from './pairing.mjs';
 import { readArrangement, readInput } from './screen-input.mjs';
 import { MAX_VIEWS, ScreenError } from './screen-share.mjs';
 
@@ -34,9 +35,10 @@ function encode({ sequence, key, capturedAt, width, height, data }) {
   return Buffer.concat([header, data]);
 }
 
+/** 顶替的和撤销的对正在看的桌面是一回事：配对没了。 */
 function lossOf(grant, lease) {
   if (grant.aborted) return grant.reason;
-  return lease.reason?.name === 'TimeoutError' ? 'pairing_expired' : 'revoked';
+  return leaseLoss(lease) === 'expired' ? 'pairing_expired' : 'revoked';
 }
 
 /**
@@ -61,6 +63,10 @@ function connect(socket, tickets, share) {
     if (!ticket || ticket.lease.aborted) return close();
     clearTimeout(timeout);
     const { window, grant, lease } = ticket.context;
+    if (!share.permits(window.app)) {
+      send({ kind: 'screen_ended', reason: 'refused' });
+      return socket.close(1000);
+    }
     session = share.view(
       { window, origin: ticket.origin, desktop: lease },
       {
@@ -166,6 +172,13 @@ export function screenChannel(share, allowed) {
         }
         if (frame.kind === 'screen_windows') return void reply(requestId, list);
         if (frame.kind === 'screen_catalog') return send({ kind: 'screen_catalog', requestId, apps: share.catalog() });
+        if (frame.kind === 'screen_icon')
+          return void reply(requestId, async () => ({ kind: 'screen_icon', icon: await share.icon(frame.bundleId) }));
+        if (frame.kind === 'screen_launch')
+          return void reply(requestId, async () => {
+            await share.launch(frame.bundleId);
+            return { kind: 'screen_launched' };
+          });
         if (frame.kind === 'screen_open') return void reply(requestId, () => open(frame.window, frame.bundleId));
         send({ kind: 'screen_error', requestId, error: 'invalid' });
       },

@@ -68,6 +68,10 @@ export class FileOpener {
   }
 
   open(node: FsNode): void {
+    if (node.remote?.blocked) {
+      this.toast.show(`error.remoteFolder.${node.remote.blocked}`);
+      return;
+    }
     if (isPackageName(node.name)) {
       void this.launchPackage(node);
       return;
@@ -121,7 +125,8 @@ export class FileOpener {
   private candidatesOf(node: FsNode): readonly DesktopAppId[] {
     if (node.kind !== 'file' || isPackageName(node.name)) return [];
     const extension = extensionOf(node.name);
-    if (extension === 'html') return ['safari', 'textedit'];
+    /* Safari 只显示本地磁盘上的网页。 */
+    if (extension === 'html') return node.remote ? ['textedit'] : ['safari', 'textedit'];
     if (isTextName(node.name)) return ['textedit'];
     if (PREVIEW.has(extension)) return ['preview'];
     if (MUSIC.has(extension)) return ['music'];

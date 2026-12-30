@@ -51,7 +51,7 @@ async function desktopFixture(t, gatewayAt, certificate) {
     await pane.getByRole('button', { name: 'Register target' }).click();
     await expect(pane.locator('[data-target-id]').filter({ hasText: name })).toBeVisible();
   };
-  await register('Coding only', 'https://coding.example.invalid', 'Coding');
+  await register('Files only', 'https://files.example.invalid', 'Files');
   await register('Build node', gateway.url, 'Terminal');
   await settings.locator('.tl .c').click();
   await launch('Terminal');

@@ -16,10 +16,11 @@ import {
 } from '@angular/core';
 
 import { FINDER_TAG_LABEL_KEYS } from '../apps/finder/finder-menus';
-import { DESKTOP, HOME, displayDiskPath, type DiskPath } from '../disk/disk-path';
+import { DESKTOP, HOME, VOLUMES, displayDiskPath, isRemotePath, type DiskPath } from '../disk/disk-path';
 import { TAG_COLORS, type TagColor } from '../disk/tags';
+import { RemoteVolumes } from '../remote-folders/remote-volumes';
 import { ActiveFilePanel, FilePanels } from '../services/file-panels';
-import { FileSystem, describeDiskError, isLocked } from '../services/file-system';
+import { FileSystem, describeDiskError } from '../services/file-system';
 import { FocusTrap } from '../shared/focus-trap';
 import { Icon } from '../shared/icon';
 import {
@@ -70,6 +71,7 @@ export class FilePanel {
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private readonly disk = inject(FileSystem);
+  private readonly volumes = inject(RemoteVolumes);
   private readonly panels = inject(FilePanels);
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
   private readonly field = viewChild<ElementRef<HTMLInputElement>>('field');
@@ -117,16 +119,19 @@ export class FilePanel {
   });
   protected readonly where = computed(() => pathLabel(this.dir()));
   protected readonly currentFolder = computed(() => folderKey(this.dir()));
-  protected readonly favorites = computed(() => FAVORITES.filter(path => this.disk.nodeAt(path)?.kind === 'folder'));
+  protected readonly favorites = computed(() => [
+    ...FAVORITES.filter(path => this.disk.nodeAt(path)?.kind === 'folder'),
+    ...this.volumes.volumes().map(({ name }) => [VOLUMES, name])
+  ]);
   protected readonly locations = computed(() => {
     const dir = this.dir();
-    const folders = [...this.favorites(), ...dir.map((_, index) => dir.slice(0, index + 1))];
+    const folders = [...this.favorites(), ...this.levelsOf(dir)];
     return Array.from(new Map(folders.map(path => [folderKey(path), path])).values());
   });
   protected readonly canGoBack = computed(() => this.historyIndex() > 0);
   protected readonly canGoForward = computed(() => this.historyIndex() < this.history().length - 1);
   protected readonly auxiliary = computed(() => this.sheet() && this.phase() !== 'browse');
-  protected readonly locked = computed(() => isLocked(this.dir()));
+  protected readonly locked = computed(() => this.disk.isLocked(this.dir()));
   protected readonly folderKey = folderKey;
   protected readonly folderName = folderName;
   protected readonly folder = computed(() => this.disk.nodeAt(this.dir()));
@@ -171,6 +176,7 @@ export class FilePanel {
 
   constructor() {
     afterNextRender(() => this.focusFirst());
+    this.disk.follow(() => [this.dir()]);
     inject(DestroyRef).onDestroy(() => {
       const { restoreFocus } = this.panel().request;
       /*
@@ -185,6 +191,7 @@ export class FilePanel {
 
   protected locationIcon(path: DiskPath): string {
     if (!path.length) return 'f-hd';
+    if (path.length === 2 && isRemotePath(path)) return 'g-network';
     if (path === DESKTOP) return 'g-desktop';
     if (path.at(-1) === 'Downloads') return 'g-download';
     return 'g-folder-g';
@@ -293,7 +300,8 @@ export class FilePanel {
   protected up(): void {
     const dir = this.dir();
     if (dir.length === 0) return;
-    this.navigate(dir.slice(0, -1), dir.at(-1));
+    const parent = this.levelsOf(dir).at(-2);
+    this.navigate(parent ?? [], parent && dir.at(-1));
   }
 
   /** 「Open」/「Save」/「Replace」：打开选定的文件（选的是文件夹就进入）；保存时目标已存在先请用户确认覆盖。 */
@@ -383,7 +391,13 @@ export class FilePanel {
     }
   }
 
+  /** 从最上一级到 `dir` 自己；远程文件夹的最上一级是它的名字。 */
+  private levelsOf(dir: DiskPath): readonly DiskPath[] {
+    return dir.map((_, index) => dir.slice(0, index + 1)).slice(isRemotePath(dir) ? 1 : 0);
+  }
+
   private enter(entry: PanelEntry): void {
+    if (entry.disabled) return;
     this.navigate([...this.dir(), entry.name]);
   }
 

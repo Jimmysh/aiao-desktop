@@ -1,5 +1,5 @@
 import { extensionOf, formatSize, isPackageName, mimeTypeOf } from '../disk/disk-kinds';
-import { DiskPath, HOME, VOLUME_NAME, displayDiskPath, sameName } from '../disk/disk-path';
+import { DiskPath, HOME, VOLUME_NAME, displayDiskPath, isRemotePath, sameName } from '../disk/disk-path';
 import { FsNode, visibleChildren } from '../disk/disk-tree';
 import { DESKTOP_MESSAGES_EN } from '../i18n/messages-en';
 import type { FilePanelMode } from '../services/file-panels';
@@ -49,8 +49,9 @@ export function acceptsName(accept: readonly string[], name: string): boolean {
   });
 }
 
-/** 打开面板里不能选的原因：太大，或者是程序包（磁盘上是目录，没有可读的文件内容）。 */
+/** 打开面板里不能选的原因：远程电脑不让读、太大，或者是程序包（磁盘上是目录，没有可读的文件内容）。 */
 function unselectable(node: FsNode, mode: FilePanelMode, maxBytes: number, t: PanelText): string | null {
+  if (node.remote?.blocked) return t(`error.remoteFolder.${node.remote.blocked}`);
   if (isPackageName(node.name))
     return t(mode === 'open' ? 'shell.filePanel.appCannotOpenHere' : 'shell.filePanel.appCannotReplaceHere');
   if (mode === 'open' && (node.bytes ?? 0) > maxBytes)
@@ -67,7 +68,7 @@ export function panelEntries(
   const entries = visibleChildren(folder).flatMap((node): PanelEntry[] => {
     const isFolder = node.kind === 'folder';
     if (!isFolder && !acceptsName(options.accept, node.name)) return [];
-    const reason = isFolder ? null : unselectable(node, options.mode, options.maxBytes, t);
+    const reason = isFolder && !node.remote?.blocked ? null : unselectable(node, options.mode, options.maxBytes, t);
     return [{ node, name: node.name, folder: isFolder, disabled: reason !== null, reason }];
   });
   return [...entries.filter(entry => entry.folder), ...entries.filter(entry => !entry.folder)];
@@ -122,8 +123,9 @@ export function saveConflict(folder: FsNode | null, name: string): SaveConflict 
 export const saveName = (conflict: SaveConflict, typed: string): string =>
   conflict.kind === 'file' ? conflict.name : typed;
 
-/** 路径的显示文字，例如 `Macintosh HD › Users › Steve Jobs`。 */
-export const pathLabel = (path: DiskPath): string => [VOLUME_NAME, ...displayDiskPath(path)].join(' › ');
+/** 路径的显示文字，例如 `Macintosh HD › Users › Steve Jobs`；远程文件夹从它自己的名字开始。 */
+export const pathLabel = (path: DiskPath): string =>
+  (isRemotePath(path) ? path.slice(1) : [VOLUME_NAME, ...displayDiskPath(path)]).join(' › ');
 
 /** 面板开着时用户所在的文件夹还在不在；不在了（被别处删除、改名）就退到最近的还在的上级。 */
 export function nearestFolder(path: DiskPath, nodeAt: (path: DiskPath) => FsNode | null): DiskPath {

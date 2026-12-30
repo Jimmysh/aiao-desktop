@@ -4,6 +4,7 @@ import { startAdmin } from './admin.mjs';
 import { adminToken, loadConfig, saveConfig, stateDirectory, type Config } from './config.mjs';
 import { codingChoices, codingHistoryOptions, modelOptions } from './core/operator-config.mjs';
 import { modelBase, operatorGateway, type Gateway } from './core/operator.mjs';
+import { sharedFromEnvironment } from './core/shared.mjs';
 import { tlsListenerOptions } from './core/tls-listener.mjs';
 
 const usage = `Usage: aiao-gateway <serve|doctor>
@@ -91,7 +92,8 @@ async function serve(env: NodeJS.ProcessEnv): Promise<void> {
     try {
       const { model, tls, choices } = await modelSettings(env, config);
       modelConfigured = Boolean(model.apiKey || model.authToken);
-      if (modelConfigured) {
+      const folders = await sharedFromEnvironment(env);
+      if (modelConfigured || folders) {
         gateway = await operatorGateway(config.origin, model.apiKey, {
           baseUrl: model.baseUrl,
           authToken: model.authToken,
@@ -102,6 +104,7 @@ async function serve(env: NodeJS.ProcessEnv): Promise<void> {
           projectsRoot: config.projectsRoot,
           ...choices,
           overlayRoot: config.codingRoot || undefined,
+          folders,
           loopbackPort
         });
         fixedPairing = model.pairingCode !== undefined;

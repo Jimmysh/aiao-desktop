@@ -14,6 +14,8 @@ await rm(out, { recursive: true, force: true });
 execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', join(dirname, 'tsconfig.json')], {
   stdio: 'inherit'
 });
+/* Claude 编码默认不提供（ADESK-US-226）；`AIAO_CODING=1` 时恢复。 */
+if (process.env.AIAO_CODING === '1') await writeFile(join(out, 'features.mjs'), 'export const CODING = true;\n');
 const core = join(dirname, 'src/core');
 const coreOut = join(out, 'core');
 await mkdir(coreOut);
@@ -22,6 +24,7 @@ await Promise.all(runtimeFiles.map(name => copyFile(join(core, name), join(coreO
 await cp(join(dirname, 'web'), join(out, 'web'), { recursive: true });
 await cp(join(dirname, 'deploy'), join(out, 'deploy'), { recursive: true });
 await copyFile(join(dirname, 'README.md'), join(out, 'README.md'));
+await copyFile(join(dirname, 'SHARED-FOLDERS.md'), join(out, 'SHARED-FOLDERS.md'));
 await copyFile(join(root, 'LICENSE'), join(out, 'LICENSE'));
 await chmod(join(out, 'cli.mjs'), 0o755);
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
@@ -40,7 +43,7 @@ await writeFile(
       repository,
       engines: { node: '>=26' },
       bin: { 'aiao-gateway': './cli.mjs' },
-      files: ['admin.mjs', 'cli.mjs', 'config.mjs', 'core', 'web', 'deploy'],
+      files: ['admin.mjs', 'cli.mjs', 'config.mjs', 'core', 'web', 'deploy', 'SHARED-FOLDERS.md'],
       dependencies
     },
     null,

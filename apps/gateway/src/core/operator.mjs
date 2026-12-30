@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { modelEnvironment } from './coding-models.mjs';
 import { codingWorktree } from './coding-worktree.mjs';
 import { connectDockerShell } from './docker-shell-runtime.mjs';
-import { filesIndex, filesRoots as resolveFilesRoots } from './files-index.mjs';
 import { startGateway } from './loopback.mjs';
 import { operatorWorkspace } from './operator-workspace.mjs';
 import { overlayCapture } from './overlay-capture.mjs';
@@ -43,7 +42,7 @@ export async function operatorGateway(
     shell,
     models,
     efforts,
-    filesRoots,
+    folders,
     screen
   } = {}
 ) {
@@ -51,7 +50,7 @@ export async function operatorGateway(
   if (consoleProfile && (apiKey || authToken || baseUrl))
     throw new Error('Console login requires the default endpoint and no other credentials.');
   const coding = Boolean(apiKey || authToken || consoleProfile);
-  if (!coding && !shell && !filesRoots?.length && !screen)
+  if (!coding && !shell && !folders && !screen)
     throw new Error('Set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the operator terminal.');
   if (projectsRoot && (codingRoot || overlayRoot)) throw new Error('Select a projects root or a single worktree.');
   const endpoint = coding ? modelBase(baseUrl) : undefined;
@@ -59,23 +58,15 @@ export async function operatorGateway(
   if (worktree && overlayRoot && (await realpath(codingRoot)) !== (await realpath(overlayRoot)))
     throw new Error('Coding and overlay must use the same worktree');
   const shellRuntime = shell && (await connectDockerShell(shell));
-  /* ADESK-US-219（D-35）：远程文件只开放显式授权的目录；未设置时回退编码工作树，再回退回显工作树。 */
-  const filesPaths = filesRoots?.length ? filesRoots : [codingRoot ?? overlayRoot].filter(Boolean);
-  const files = filesPaths.length ? await filesIndex(await resolveFilesRoots(filesPaths)) : undefined;
-  const withFiles = gateway => {
-    if (!files) return gateway;
-    let closing;
-    return { ...gateway, close: () => (closing ??= gateway.close().finally(() => files.close())) };
-  };
   const options = {
     shellRuntime,
     pairingCode,
     loopbackPort,
     historyRetained: historyRoot !== undefined,
-    files,
+    folders,
     screen
   };
-  if (!coding) return withFiles(await startGateway(origin, { ...options, codingDisabled: true }, tls));
+  if (!coding) return startGateway(origin, { ...options, codingDisabled: true }, tls);
   const provider = {
     claudePath,
     models,
@@ -144,7 +135,7 @@ export async function operatorGateway(
       }
       return pending;
     }
-    const gateway = withFiles(await startGateway(origin, { ...options, resolveScope }, tls));
+    const gateway = await startGateway(origin, { ...options, resolveScope }, tls);
     let closing;
     return {
       ...gateway,
@@ -159,7 +150,7 @@ export async function operatorGateway(
   const workspace = await openScope(origin);
   try {
     const { close, ...context } = workspace;
-    const gateway = withFiles(await startGateway(origin, { ...options, ...context }, tls));
+    const gateway = await startGateway(origin, { ...options, ...context }, tls);
     let closing;
     return {
       ...gateway,

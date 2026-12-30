@@ -2,8 +2,8 @@ import { channel as diagnosticChannel } from 'node:diagnostics_channel';
 import { addAbortListener } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { codingModelSettings } from './coding-models.mjs';
-import { filesChannel } from './files-channel.mjs';
 import { overlayChannel } from './overlay-channel.mjs';
+import { leaseLoss } from './pairing.mjs';
 import { SCREEN_PATH } from './screen-socket.mjs';
 import { shellChannel } from './shell-channel.mjs';
 import { turnChannel } from './turn-channel.mjs';
@@ -38,7 +38,7 @@ function codingCapabilities(config) {
 function connect(socket, source, authorize, config, writer, terminal) {
   let lease;
   let shell;
-  let files;
+  let folders;
   let screen;
   let listener;
   let host;
@@ -138,16 +138,16 @@ function connect(socket, source, authorize, config, writer, terminal) {
       selecting = false;
     }
   }
-  function stop(code = 1008) {
+  function stop(code = 1008, reason = '') {
     codingLifetime.abort();
     if (writer.socket === socket) writer.socket = null;
     void cancel(false);
-    socket.close(code);
+    socket.close(code, reason);
   }
   function stopHost() {
     socket.close(1008);
   }
-  const timeout = setTimeout(stop, 5000).unref();
+  const timeout = setTimeout(() => stop(), 5000).unref();
   async function acceptHost(token) {
     const granted = config.authorizeHost?.(token);
     const scope = granted?.context ?? config;
@@ -168,7 +168,7 @@ function connect(socket, source, authorize, config, writer, terminal) {
     channel = !config.codingDisabled && context ? createChannel(context) : undefined;
     if (config.projects) pendingModels = codingModelSettings(config, codingLifetime.signal, send);
     shell = terminal.connect(send, lease);
-    files = config.files && filesChannel(config.files, send);
+    folders = config.folders?.watch(send);
     screen = config.screen?.commands(send, lease, source);
     clearTimeout(timeout);
     socket.send(
@@ -179,7 +179,7 @@ function connect(socket, source, authorize, config, writer, terminal) {
         ...(config.projects && { projectSelection: true }),
         ...(config.historyRetained && { historyRetained: true }),
         ...(config.shellRuntime && { isolatedShell: true }),
-        ...(config.files && { files: true }),
+        ...(config.folders && { folders: true }),
         ...(config.screen && { screen: true }),
         ...(config.codingDisabled && { codingDisabled: true }),
         settings: channel?.settings() ?? pendingModels?.settings(),
@@ -203,9 +203,9 @@ function connect(socket, source, authorize, config, writer, terminal) {
     }
     if (lease) {
       if (shell.command(frame)) return;
-      if (frame.kind.startsWith('files_')) {
-        if (!files) send({ kind: 'files_error', requestId: frame.requestId ?? null, error: 'disabled' });
-        else files.command(frame);
+      if (frame.kind.startsWith('folders_')) {
+        if (folders) folders.command(frame);
+        else send({ kind: 'folders_error', error: 'disabled' });
         return;
       }
       if (frame.kind.startsWith('screen_')) {
@@ -233,7 +233,8 @@ function connect(socket, source, authorize, config, writer, terminal) {
       return stop(1013);
     }
     writer.socket = socket;
-    listener = addAbortListener(lease, () => stop());
+    /* 说明配对为什么没了：到期可以自动重新配对，被另一个桌面顶替时不能，否则两边会来回抢。 */
+    listener = addAbortListener(lease, () => stop(1008, leaseLoss(lease)));
     if (!config.resolveScope) return ready();
     authenticating = true;
     void config.resolveScope(source).then(
@@ -250,7 +251,7 @@ function connect(socket, source, authorize, config, writer, terminal) {
     socket.once('close', async code => {
       clearTimeout(timeout);
       listener?.[Symbol.dispose]();
-      files?.close();
+      folders?.close();
       screen?.close();
       if (host) return resolve();
       codingLifetime.abort();

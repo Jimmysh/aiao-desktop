@@ -1,0 +1,378 @@
+/** 界面、宿主和服务里每一句中文的英文；`test/text.spec.mjs` 核对有没有漏。 */
+export const en = {
+  /* 通用 */
+  /* 连接几个名称：「甲」「乙」、甲、乙 */
+  '」「': '”, “',
+  '、': ', ',
+  '；': '; ',
+  取消: 'Cancel',
+  移除: 'Remove',
+  重试: 'Try Again',
+  完成: 'Done',
+
+  /* 外框和准备 */
+  'Mica 的页面': 'Mica pages',
+  远程文件夹: 'Remote Folders',
+  远程窗口: 'Remote Window',
+  配对: 'Pairing',
+  设置: 'Settings',
+  帮助: 'Help',
+  正在准备: 'Getting ready',
+  正在启动: 'Starting',
+  服务运行中: 'Service running',
+  服务已停止: 'Service stopped',
+  启动服务: 'Start Service',
+  停止服务: 'Stop Service',
+  '{0} 已连接': '{0} connected',
+  准备运行环境: 'Preparing Mica',
+  '正在检查这台 Mac 上的 Node.js…': 'Looking for Node.js on this Mac…',
+  运行环境下载进度: 'Download progress',
+  '只下载缺少的组件，校验通过后保存在这台 Mac 上。准备期间请保持 Mica 打开。':
+    'Only missing components are downloaded. They are verified, then kept on this Mac. Keep Mica open until this finishes.',
+  '正在校验并安装 {0}…': 'Verifying and installing {0}…',
+  '正在从 {0} 下载 {1}…': 'Downloading {1} from {0}…',
+  '无法读取设置，请重试。': 'Couldn’t read the settings. Try again.',
+  本机: 'on this Mac',
+  缓存: 'cached',
+  已下载: 'downloaded',
+  'Node.js：{0}{1}': 'Node.js: {0}{1}',
+
+  /* 远程文件夹 */
+  '在网页桌面的「网络」里使用这台 Mac 上的文件夹。': 'Use folders on this Mac from Network in the web desktop.',
+  '添加文件夹…': 'Add Folder…',
+  还没有共享文件夹: 'No shared folders yet',
+  '配对过的桌面只看得到你添加在这里的文件夹。新添加的都是只读，需要时再改。':
+    'Paired desktops see only the folders you add here. New folders start as read-only. You can change that later.',
+  共享的文件夹: 'Shared folders',
+  '把文件夹从「访达」拖进这个窗口，也能添加。': 'You can also drag folders from Finder into this window.',
+  '对方能做什么？': 'What can paired desktops do?',
+  '只读时能浏览、搜索和下载。可读写时还能保存、上传、改名、移动和删除，也能初始化 Git、提交、推送和拉取，不会每次都来问你。':
+    'With read-only access they can browse, search and download. With read and write access they can also save, upload, rename, move and delete files, and initialize Git, commit, push and pull. Mica doesn’t ask you each time.',
+  '密钥文件只显示名字，不能打开；指向文件夹外面的链接打不开。改权限和移除当场生效。移除只是不再共享，不会删除这台 Mac 上的文件。':
+    'Key and credential files show only their names and can’t be opened. Links that point outside the folder don’t open. Changing access or removing a folder takes effect right away. Removing a folder only stops sharing it. The files stay on this Mac.',
+  '正在检查能不能访问。如果 macOS 弹出询问，请在那里选择。':
+    'Checking access. If macOS asks for permission, answer there.',
+  '找不到这个文件夹：可能被移走、改名，或所在的磁盘没有连接。桌面现在看不到它。':
+    'This folder can’t be found. It may have been moved or renamed, or its disk isn’t connected. Desktops can’t see it now.',
+  '这里现在不是文件夹。桌面现在看不到它。': 'This is no longer a folder. Desktops can’t see it now.',
+  '这个位置现在不能共享。桌面看不到它。': 'This location can’t be shared now. Desktops can’t see it.',
+  '缺少 macOS「文件与文件夹」授权，桌面现在看不到它。请在「系统设置 → 隐私与安全性 → 文件与文件夹」里允许 Mica 访问。':
+    'macOS hasn’t given Mica access to this folder, so desktops can’t see it now. Allow Mica in System Settings → Privacy & Security → Files & Folders.',
+  '你的账户不能读取这个文件夹，桌面现在看不到它。请在「访达」的「显示简介」里检查权限。':
+    'Your account can’t read this folder, so desktops can’t see it now. Check its permissions in Finder → Get Info.',
+  只读: 'Read Only',
+  可读写: 'Read and Write',
+  '「{0}」已改为只读。': '“{0}” is now read-only.',
+  '改名…': 'Rename…',
+  打开系统设置: 'Open System Settings',
+  '不再共享「{0}」。文件还在这台 Mac 上。': 'Stopped sharing “{0}”. The files are still on this Mac.',
+  '「{0}」的权限': 'Access to “{0}”',
+  '给「{0}」改名': 'Rename “{0}”',
+  '移除「{0}」': 'Remove “{0}”',
+  '没有添加{0}。': 'Not added: {0}.',
+  '「{0}」：{1}': '“{0}” ({1})',
+  '已共享「{0}」，桌面现在只能看。': 'Now sharing “{0}”. Desktops can only view files.',
+  '允许修改「{0}」里的文件？': 'Allow changes to files in “{0}”?',
+  '对方能修改和删除里面的文件，包括这个文件夹里将来会运行的代码和脚本，不会每次都来问你。只在你信任已配对的桌面时允许。':
+    'Paired desktops will be able to change and delete files here, including code and scripts that may run later. Mica doesn’t ask you each time. Allow this only if you trust the desktops you paired.',
+  保持只读: 'Keep Read-Only',
+  允许修改: 'Allow Changes',
+  '已配对的桌面可以修改「{0}」里的文件。': 'Paired desktops can now change files in “{0}”.',
+  改名: 'Rename',
+  '只改桌面看到的名称，这台 Mac 上的文件夹不变。':
+    'This changes only the name desktops see, not the folder on this Mac.',
+  桌面上的名称: 'Name on the desktop',
+  不能共享整个磁盘: 'a whole disk can’t be shared',
+  '不能共享整个个人文件夹，请选里面的一个文件夹':
+    'your whole home folder can’t be shared, so choose a folder inside it',
+  '资源库里有其他应用的数据和密码，不能共享': 'the Library holds other apps’ data and passwords, so it can’t be shared',
+  系统文件夹不能共享: 'system folders can’t be shared',
+  '这里可能放着密钥，不能共享': 'this may hold keys, so it can’t be shared',
+  不是文件夹: 'not a folder',
+  找不到: 'not found',
+  已经共享了: 'already shared',
+  '最多共享 32 个文件夹': 'you can share up to 32 folders',
+  '应用请到「远程窗口」里添加': 'add apps under Remote Window',
+  '这个文件夹已经不在共享名单里。': 'This folder is no longer shared.',
+  '名称不能为空，不能有斜杠，最多 100 个字。': 'Enter a name of up to 100 characters without slashes.',
+  '已经有同名的共享文件夹。': 'Another shared folder already has this name.',
+  '权限无效。': 'That access setting isn’t valid.',
+  '无法打开系统设置，请手动前往「隐私与安全性 → 文件与文件夹」。':
+    'Couldn’t open System Settings. Go to Privacy & Security → Files & Folders yourself.',
+
+  /* 在访达里打开 */
+  '在访达里打开（WebDAV）': 'Open in Finder (WebDAV)',
+  '不开网页桌面，也能把上面的文件夹挂载成一个磁盘，权限与上面设的相同。':
+    'Mount the folders above as a disk without opening the web desktop. They keep the access you set above.',
+  '现在只能从这台 Mac 连接。要从另一台电脑连接，先到「设置」开启局域网服务。':
+    'For now you can connect only from this Mac. To connect from another computer, turn on LAN access in Settings first.',
+  '同一网络里的电脑都能连接，要先在那台电脑上信任你选的证书。':
+    'Any computer on the same network can connect once it trusts the certificate you chose.',
+  已开启: 'On',
+  服务器地址: 'Server address',
+  复制服务器地址: 'Copy server address',
+  名称: 'Name',
+  密码: 'Password',
+  复制密码: 'Copy password',
+  复制: 'Copy',
+  '在访达里选「前往 → 连接服务器」，填服务器地址，再以注册用户的身份输入名称和密码。知道这些的人不用配对就能访问，请不要发给别人。':
+    'In Finder, choose Go → Connect to Server and enter the server address. Then connect as a registered user with this name and password. Anyone who has them gets access without pairing, so don’t share them.',
+  开启挂载: 'Turn On',
+  更换密码: 'Change Password',
+  关闭挂载: 'Turn Off',
+  '已复制服务器地址。': 'Server address copied.',
+  '已选中服务器地址，请按 ⌘C 复制。': 'Server address selected. Press ⌘C to copy it.',
+  '已复制密码。': 'Password copied.',
+  '已选中密码，请按 ⌘C 复制。': 'Password selected. Press ⌘C to copy it.',
+  '已更换密码。挂载着的磁盘要用新密码重新连接。': 'Password changed. Reconnect any mounted disk with the new password.',
+  '已关闭挂载。挂载着的磁盘不能再用。': 'Turned off. Mounted disks no longer work.',
+
+  /* 远程窗口 */
+  '在网页桌面里打开这台 Mac 上的应用。': 'Open apps on this Mac in the web desktop.',
+  开启远程窗口: 'Turn On Remote Window',
+  停止共享: 'Stop Sharing',
+  未开启: 'Off',
+  已停止: 'Stopped',
+  '已到时间，自动停止': 'Time’s up, stopped automatically',
+  '屏幕录制授权已撤销，已停止': 'Stopped because screen recording access was removed',
+  '已开启 · 可操作': 'On · View and Control',
+  '已开启 · 只看': 'On · View Only',
+  '还剩 {0}': '{0} left',
+  '{0} 小时 {1} 分': '{0} hr {1} min',
+  '{0} 分': '{0} min',
+  '{0} 正在查看「{1}」': '{0} is viewing “{1}”',
+  '{0} 正在查看并可操作「{1}」': '{0} is viewing and can control “{1}”',
+  '现在没有人在查看。': 'No one is viewing now.',
+  对方可以: 'Desktops can',
+  只看: 'View Only',
+  查看和操作: 'View and Control',
+  开启多久: 'Turn off after',
+  '1 小时': '1 hour',
+  '4 小时': '4 hours',
+  '8 小时': '8 hours',
+  '对方能看到所选应用的全部窗口，包括消息、文件和密码；选「查看和操作」时，对方能像坐在这台 Mac 前一样使用它们。':
+    'Paired desktops see every window of the apps you choose, including messages, files and passwords. With View and Control, they can use those apps as if sitting at this Mac.',
+  '缺少 macOS「屏幕录制」授权': 'macOS screen recording access is missing',
+  '请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」里允许 Mica。':
+    'Allow Mica in System Settings → Privacy & Security → Screen & System Audio Recording.',
+  打开屏幕录制设置: 'Open Screen Recording Settings',
+  '缺少 macOS「辅助功能」授权，不能操作鼠标和键盘':
+    'macOS accessibility access is missing, so the mouse and keyboard can’t be controlled',
+  '请在「系统设置 → 隐私与安全性 → 辅助功能」里允许 Mica，或改成「只看」。':
+    'Allow Mica in System Settings → Privacy & Security → Accessibility, or choose View Only.',
+  打开辅助功能设置: 'Open Accessibility Settings',
+  可以打开的应用: 'Apps desktops can open',
+  '{0} 个': '{0}',
+  '把应用从「访达」拖进这个窗口，也能添加。': 'You can also drag apps from Finder into this window.',
+  '共享时要注意什么？': 'What should I know before sharing?',
+  '应用名单用来减少误选，不是隔离：编辑器自带的终端也会被看到，可操作时对方能在里面执行命令。系统设置、Mica 和已知的终端、密码管理软件不能添加；名单不可能齐全，看到其他终端或密码管理软件也不要加。':
+    'The app list helps you avoid mistakes. It isn’t a sandbox. A terminal inside an editor is visible too, and with View and Control desktops can run commands in it. System Settings, Mica, and known terminals and password managers can’t be added. That list can’t be complete, so don’t add other terminals or password managers either.',
+  '有人查看期间，这台 Mac 的屏幕会保持点亮。到时间、停止共享、更换配对码、停止服务或退出 Mica 后，远程窗口都会关闭；应用名单会记住，下次由你重新开启。':
+    'While someone is viewing, this Mac’s screen stays on. Remote Window turns off when time runs out, when you stop sharing, change the pairing code, stop the service or quit Mica. Mica remembers the app list, and you turn Remote Window on again yourself.',
+  '移除 {0}': 'Remove {0}',
+  '已移除 {0}。': 'Removed {0}.',
+  添加应用: 'Add App',
+  搜索应用: 'Search apps',
+  '从访达选择…': 'Choose in Finder…',
+  '已添加 {0}。': 'Added {0}.',
+  '{0} 项不能添加：只支持应用，终端、密码管理软件和系统设置除外。':
+    'Items not added: {0}. Only apps can be added, except terminals, password managers and System Settings.',
+  '已经在名单里了。': 'Already in the list.',
+  已添加: 'Added',
+  添加: 'Add',
+  正在运行: 'Running now',
+  其他应用: 'Other apps',
+  '没有找到。可以点「从访达选择」。': 'Nothing found. Try Choose in Finder.',
+  '正在读取这台 Mac 上的应用…': 'Reading the apps on this Mac…',
+  选择要共享的应用: 'Choose apps to share',
+  选择要共享的文件夹: 'Choose folders to share',
+  松开即可添加应用: 'Drop to add apps',
+  松开即可添加: 'Drop to add',
+  松开即可共享文件夹: 'Drop to share folders',
+  '请先启动服务，再开启远程窗口。': 'Start the service before turning on Remote Window.',
+  '名单里的应用都找不到了，或时长无效。请重新添加应用。':
+    'None of the listed apps can be found, or the duration isn’t valid. Add the apps again.',
+  'Mica 还没有「屏幕录制」授权，远程窗口没有开启。请在系统设置里允许 Mica，再试一次。':
+    'Mica doesn’t have screen recording access, so Remote Window is still off. Allow Mica in System Settings and try again.',
+  'Mica 还没有「辅助功能」授权，不能操作鼠标和键盘，远程窗口没有开启。请在系统设置里允许 Mica，或改成「只看」。':
+    'Mica doesn’t have accessibility access and can’t control the mouse and keyboard, so Remote Window is still off. Allow Mica in System Settings, or choose View Only.',
+  '开启途中被停止，远程窗口没有开启。需要时请再开启一次。':
+    'Remote Window was stopped while turning on, so it’s still off. Turn it on again when you need it.',
+  '无法读取窗口，远程窗口没有开启。请稍后重试。':
+    'Couldn’t read the windows, so Remote Window is still off. Try again later.',
+  '最多添加 64 个应用。': 'You can add up to 64 apps.',
+  '无法打开系统设置，请手动前往「隐私与安全性 → 辅助功能」。':
+    'Couldn’t open System Settings. Go to Privacy & Security → Accessibility yourself.',
+  '无法打开系统设置，请手动前往「隐私与安全性 → 屏幕与系统音频录制」。':
+    'Couldn’t open System Settings. Go to Privacy & Security → Screen & System Audio Recording yourself.',
+  '无法读取这台 Mac 上的应用，请稍后重试。': 'Couldn’t read the apps on this Mac. Try again later.',
+
+  /* 配对 */
+  '每台桌面只需输入一次配对码，以后自动连接。':
+    'Enter the pairing code once on each desktop. After that it connects on its own.',
+  '从另一台电脑连接时，每次打开桌面都要输入配对码。':
+    'From another computer, enter the pairing code each time you open the desktop.',
+  配对码: 'Pairing code',
+  复制配对码: 'Copy Pairing Code',
+  '更换…': 'Change…',
+  '它一直有效，直到你更换。知道配对码的人可以从这台 Mac 的浏览器连接 Mica，请不要发给别人。':
+    'It stays valid until you change it. Anyone who knows it can connect to Mica from a browser on this Mac, so don’t share it.',
+  '它一直有效，直到你更换。同一网络里知道配对码的人都可以连接 Mica，请不要发给别人。':
+    'It stays valid until you change it. Anyone on the same network who knows it can connect to Mica, so don’t share it.',
+  已连接的桌面: 'Connected desktop',
+  连接地址: 'Connection address',
+  允许配对的桌面: 'Desktop allowed to pair',
+  更改: 'Edit',
+  怎样连接: 'How to connect',
+  '在这台 Mac 的浏览器里打开网页桌面。第一次用时，先到「设置 → 远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。':
+    'Open the web desktop in a browser on this Mac. The first time, go to Settings → Remote targets and add a target: enter the connection address above and select Files and Remote windows.',
+  '在另一台电脑上信任你选的证书，再用浏览器打开网页桌面。':
+    'On the other computer, trust the certificate you chose. Then open the web desktop in a browser.',
+  '第一次用时，先到桌面的「设置 → 远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。':
+    'The first time, go to the desktop’s Settings → Remote targets and add a target: enter the connection address above and select Files and Remote windows.',
+  '选刚添加的目标，填入配对码，点「连接」。': 'Choose the target you added, enter the pairing code and click Connect.',
+  '从顶栏的「网关」进入配对。在「访达」的「网络」或「远程窗口」里也可以。':
+    'Start pairing from Gateway in the menu bar. You can also do it from Network in Finder or from Remote Window.',
+  '选刚添加的目标，填入配对码，点「连接」。以后打开桌面就会自动连上。':
+    'Choose the target you added, enter the pairing code and click Connect. From then on, the desktop connects when you open it.',
+  '现在没有桌面连接。配对过的桌面打开后会自动连接。':
+    'No desktop is connected now. A paired desktop connects when you open it.',
+  '现在没有桌面连接。': 'No desktop is connected now.',
+  '服务没有启动，桌面连接不上。': 'The service isn’t running, so desktops can’t connect.',
+  '不限，只凭配对码': 'Any, with the pairing code',
+  '已复制配对码。': 'Pairing code copied.',
+  '已选中配对码，请按 ⌘C 复制。': 'Pairing code selected. Press ⌘C to copy it.',
+  更换配对码: 'Change Pairing Code',
+  '旧码立即失效，现在连接的桌面会断开，要用新码重新配对一次。正在开启的远程窗口也会关闭。':
+    'The old code stops working right away. Connected desktops disconnect and need to pair again with the new code. Remote Window turns off too.',
+  新的配对码: 'New pairing code',
+  留空则随机生成: 'Leave blank for a random code',
+  '自己填写时要有 16 到 64 位，只用字母、数字、下划线和连字符，并且至少有 8 个不同的字符。':
+    'To choose your own, use 16 to 64 letters, digits, underscores and hyphens, with at least 8 different characters.',
+  '配对码要有 16 到 64 位，只用字母、数字、下划线和连字符，并且至少有 8 个不同的字符。':
+    'The code needs 16 to 64 letters, digits, underscores and hyphens, with at least 8 different characters.',
+  更换: 'Change',
+  '已更换配对码。请在桌面用新码重新配对一次。': 'Pairing code changed. Pair again on the desktop with the new code.',
+
+  /* 设置 */
+  '关闭窗口后 Mica 继续运行；按 ⌘Q 退出时停止服务。':
+    'Mica keeps running after you close this window. Press ⌘Q to quit and stop the service.',
+  设置没有保存: 'Settings weren’t saved',
+  '这次可以照常使用，但下次打开时配对码会变。请检查主目录下 .aiao-gateway 文件夹的权限和磁盘空间。':
+    'Everything works for now, but the pairing code will be different next time. Check disk space and the permissions of the .aiao-gateway folder in your home folder.',
+  '填浏览器地址栏里的协议、域名和端口，例如 https://desktop.aiao.io 或 http://localhost:4410。留空时不限来源，只凭配对码连接。':
+    'Enter the scheme, domain and port from the browser’s address bar, such as https://desktop.aiao.io or http://localhost:4410. Leave it blank to accept any desktop that has the pairing code.',
+  本机端口: 'Port on this Mac',
+  '换了端口，桌面「设置 → 远程目标」里的目标也要改成同一个。':
+    'If you change the port, change it for the target in the desktop’s Settings → Remote targets too.',
+  '开启局域网服务期间不用这个端口。': 'This port isn’t used while LAN access is on.',
+  保存并重启服务: 'Save and Restart Service',
+  '无法保存设置，请检查主目录下 .aiao-gateway 文件夹的权限和磁盘空间。':
+    'Couldn’t save the settings. Check disk space and the permissions of the .aiao-gateway folder in your home folder.',
+  '请检查桌面来源。': 'Check the desktop address.',
+  '端口无效。': 'That port isn’t valid.',
+  '请检查桌面来源、项目目录和模型地址。仅本机允许 HTTP。':
+    'Check the desktop address. HTTP is allowed only for this Mac.',
+  '端口被占用，请更换端口或停止其他网关。': 'The port is in use. Choose another one or stop the other gateway.',
+  '启动失败，请检查项目目录权限，或关闭使用同一会话目录的其他网关。':
+    'The service couldn’t start. Close any other gateway running on this Mac and try again.',
+  '当前状态不支持此操作。': 'That can’t be done right now.',
+
+  /* 从另一台电脑连接 */
+  '从另一台电脑连接（局域网）': 'Connect from another computer (LAN)',
+  '现在只有这台 Mac 上的浏览器能连接。开启后改用加密的局域网地址，这台 Mac 上的浏览器也要用新地址。同一网络里知道配对码的人都能连接。':
+    'For now only browsers on this Mac can connect. Turning this on switches to an encrypted LAN address, which browsers on this Mac must use too. Anyone on the same network who knows the pairing code can connect.',
+  '这台 Mac 的地址': 'This Mac’s address',
+  '这台 Mac 现在没有局域网地址。请先连上 Wi-Fi 或网线。':
+    'This Mac has no LAN address now. Connect to Wi-Fi or a wired network first.',
+  局域网端口: 'LAN port',
+  证书: 'Certificate',
+  私钥: 'Private key',
+  '选择…': 'Choose…',
+  '选择证书…': 'Choose certificate…',
+  '选择私钥…': 'Choose private key…',
+  选择证书: 'Choose a certificate',
+  选择私钥: 'Choose a private key',
+  '都是 PEM 文件。证书里要写着上面选的地址，另一台电脑也要信任它，做法见「帮助」。':
+    'Both are PEM files. The certificate must include the address chosen above, and the other computer must trust it. See Help for how.',
+  复制连接地址: 'Copy connection address',
+  '换了网络、地址或证书时，先关闭，改好再开启。':
+    'If the network, address or certificate changes, turn this off, update it and turn it on again.',
+  '开启和关闭都会重启服务，正在开启的远程窗口会关闭。':
+    'Turning this on or off restarts the service and turns off Remote Window.',
+  开启局域网服务: 'Turn On LAN Access',
+  关闭局域网服务: 'Turn Off LAN Access',
+  '已开启局域网服务。桌面要用新的连接地址添加目标。':
+    'LAN access is on. On the desktop, add a target with the new connection address.',
+  '已关闭局域网服务，现在只有这台 Mac 能连接。': 'LAN access is off. Now only this Mac can connect.',
+  '已复制连接地址。': 'Connection address copied.',
+  '已选中连接地址，请按 ⌘C 复制。': 'Connection address selected. Press ⌘C to copy it.',
+  '从另一台电脑连接时，不能不限来源。请先填写允许配对的桌面。':
+    'Desktops on other computers can’t be left unrestricted. Fill in Desktop allowed to pair first.',
+  '从另一台电脑连接时，允许配对的桌面要用 https:// 开头的地址。':
+    'To connect from another computer, the desktop allowed to pair must use an https:// address.',
+  '请选择这台 Mac 的地址。': 'Choose this Mac’s address.',
+  '这台 Mac 现在没有所选的地址。请连上对应的网络，或重新选择。':
+    'This Mac doesn’t have the chosen address now. Connect to that network or choose another address.',
+  '局域网端口要在 1024 到 65535 之间。': 'The LAN port must be between 1024 and 65535.',
+  '请选择证书和私钥。': 'Choose a certificate and a private key.',
+  '还没读到证书和私钥。如果 macOS 弹出询问，请允许后再试一次。':
+    'The certificate and private key haven’t been read yet. If macOS asks for permission, allow it and try again.',
+  '读不到证书，请检查文件的位置和权限。': 'Couldn’t read the certificate. Check where the file is and its permissions.',
+  '读不到私钥，请检查文件的位置和权限。': 'Couldn’t read the private key. Check where the file is and its permissions.',
+  '证书不是 PEM 格式。': 'The certificate isn’t a PEM file.',
+  '证书已损坏，请重新选择。': 'The certificate is damaged. Choose another one.',
+  '证书已经过期，请换一份新的。': 'The certificate has expired. Choose a new one.',
+  '证书还没到生效时间，请检查这台 Mac 的时间。': 'The certificate isn’t valid yet. Check the clock on this Mac.',
+  '证书里没有所选的地址，请用这个地址重新签发。':
+    'The certificate doesn’t include the chosen address. Issue a new one for that address.',
+  '证书和私钥不是一对，请重新选择。': 'The certificate and private key don’t match. Choose them again.',
+  '私钥带着密码，Mica 打不开。请换成不带密码的私钥。':
+    'The private key has a password, so Mica can’t open it. Use a private key without one.',
+  '私钥不是 PEM 格式，或已损坏。': 'The private key isn’t a PEM file or is damaged.',
+
+  /* 帮助 */
+  '连接不上怎么办？': 'What if the desktop can’t connect?',
+  '先看左侧是不是「服务运行中」。「配对」页里允许配对的桌面，要与浏览器地址栏的协议、域名和端口完全一致。浏览器询问时，允许桌面访问本地网络。':
+    'Check that the sidebar says Service running. The desktop allowed to pair, shown under Pairing, must match the scheme, domain and port in the browser’s address bar exactly. If the browser asks, let the desktop access your local network.',
+  '端口被占用时，在「设置」里换一个，桌面也要填同一个。':
+    'If the port is in use, choose another one in Settings and enter the same port on the desktop.',
+  '从另一台电脑连接时，两台电脑要在同一网络，那台电脑要信任你选的证书。这台 Mac 开着防火墙时，要允许传入连接。':
+    'To connect from another computer, both must be on the same network, and the other computer must trust the certificate you chose. If the firewall on this Mac is on, allow incoming connections.',
+  '怎样准备局域网的证书？': 'How do I get a certificate for LAN access?',
+  '可以用 mkcert 这个工具。在这台 Mac 的终端里运行 mkcert 加这台 Mac 的地址，例如 mkcert 192.168.1.20，会得到证书和私钥两个文件。':
+    'You can use a tool called mkcert. In Terminal on this Mac, run mkcert followed by this Mac’s address, for example mkcert 192.168.1.20. You get two files: the certificate and the private key.',
+  '再运行 mkcert -CAROOT，把显示的文件夹里的 rootCA.pem 复制到另一台 Mac，用「钥匙串访问」打开并设为始终信任。同一个文件夹里的 rootCA-key.pem 不要给任何人。':
+    'Then run mkcert -CAROOT and copy rootCA.pem from the folder it shows to the other Mac. Open it in Keychain Access there and set it to Always Trust. Never give anyone rootCA-key.pem from the same folder.',
+  '路由器可能会换掉这台 Mac 的地址，换了就要重新签发。最好在路由器里把地址固定下来。':
+    'Your router may give this Mac a different address, and then you need a new certificate. It’s best to reserve the address in the router.',
+  '首次启动需要下载什么？': 'What does the first start download?',
+  '只需要 Node.js。优先使用签名、版本和架构匹配的本机 Node.js，没有兼容版本时才下载。':
+    'Only Node.js. Mica uses the one on this Mac if its signature, version and architecture match, and downloads it only if there’s no compatible version.',
+  '系统时区在中国大陆时先用国内镜像（npmmirror、华为云），其他地区先用 nodejs.org 和 npm 官方仓库。太慢或中断会自动换源，接着已下载的部分继续。无论从哪里下载，内容都要与安装包内的校验值一致。':
+    'With a time zone in mainland China, Mica tries mirrors there first (npmmirror, Huawei Cloud). Elsewhere it starts with nodejs.org and the npm registry. If a download is slow or interrupted, Mica switches source and continues from where it stopped. Every download must match the checksums inside the app.',
+  '不会覆盖已有安装。下载失败时，请检查网络和可用磁盘空间，再点「重试」。':
+    'Existing installations aren’t changed. If a download fails, check your network and free disk space, then click Try Again.',
+  '设置保存在哪里？': 'Where are settings stored?',
+  '配对码、共享的文件夹、应用名单和其他设置在 ~/.aiao-gateway/mica.json，只有你能读。':
+    'The pairing code, shared folders, app list and other settings are in ~/.aiao-gateway/mica.json. Only you can read it.',
+
+  /* 宿主（main.rs、runtime.rs） */
+  '本机服务没有响应，请重新启动。': 'The service isn’t responding. Start it again.',
+  '无法定位用户主目录。': 'Couldn’t find your home folder.',
+  '无法启动运行环境，请重新打开 Mica。': 'Couldn’t start Node.js. Reopen Mica.',
+  '无效操作。': 'That isn’t a valid action.',
+  '服务已经启动。': 'The service is already running.',
+  '请先启动服务。': 'Start the service first.',
+  '找不到内置服务。': 'Part of Mica is missing. Install it again.',
+  '找不到用户目录。': 'Couldn’t find your home folder.',
+  '找不到数据目录。': 'Couldn’t find the app data folder.',
+  '运行环境尚未就绪。': 'Mica isn’t ready yet.',
+  '无法写入运行环境，请检查磁盘空间和目录权限。':
+    'Couldn’t save the download. Check disk space and folder permissions.',
+  '下载未完成，官方源和镜像都没有下完。请检查网络后重试。':
+    'The download didn’t finish from the official source or the mirrors. Check your network and try again.',
+  '运行环境校验失败，未使用下载的文件。请重试。': 'The download didn’t pass verification and wasn’t used. Try again.',
+  '安装清单无效，请重新安装 Mica。': 'The app’s file list isn’t valid. Install Mica again.',
+  '另一个 Mica 窗口正在准备运行环境，请稍后重试。': 'Another copy of Mica is preparing now. Try again in a moment.'
+};

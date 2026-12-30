@@ -7,7 +7,7 @@
   "targets": {
     "build": {
       "executor": "nx:run-commands",
-      "inputs": ["default", "{workspaceRoot}/package.json", "{workspaceRoot}/LICENSE"],
+      "inputs": ["default", "{workspaceRoot}/package.json", "{workspaceRoot}/LICENSE", { "env": "AIAO_CODING" }],
       "outputs": ["{workspaceRoot}/dist/apps/gateway"],
       "options": { "command": "node apps/gateway/build.mjs" }
     },
@@ -40,9 +40,10 @@
         "{projectRoot}/native/ui/**/*",
         "{projectRoot}/native/build-ui.mjs",
         "{workspaceRoot}/package.json",
-        "{workspaceRoot}/pnpm-lock.yaml"
+        "{workspaceRoot}/pnpm-lock.yaml",
+        { "env": "AIAO_CODING" }
       ],
-      "outputs": ["{workspaceRoot}/dist/apps/gateway-ui"],
+      "outputs": ["{workspaceRoot}/dist/apps/gateway-ui", "{workspaceRoot}/dist/apps/gateway-ui-coding"],
       "options": { "command": "node apps/gateway/native/build-ui.mjs" }
     },
     "native-test": {

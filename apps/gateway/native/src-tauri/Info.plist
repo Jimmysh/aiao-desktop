@@ -2,6 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- 系统菜单、选文件的面板和列出的应用名称都跟随这台 Mac 的语言。 -->
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
+    <!-- 共享的文件夹在这些位置时，macOS 会先问本人；这句话显示在询问里。中文在 lproj/zh-Hans.lproj，改一处要改两处。 -->
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

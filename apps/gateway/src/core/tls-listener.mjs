@@ -3,17 +3,20 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { isIPv4 } from 'node:net';
 
-function assertPrivateInterface(host) {
-  if (!isIPv4(host)) throw new Error('Expected a private IPv4 interface address');
+/** 回环和局域网里的私有 IPv4 地址；公网、链路本地和 `0.0.0.0` 都不算。 */
+export function privateAddress(host) {
+  if (!isIPv4(host)) return false;
   const [first, second] = host.split('.').map(Number);
-  if (
+  return (
     first === 127 ||
     first === 10 ||
     (first === 192 && second === 168) ||
     (first === 172 && second >= 16 && second <= 31)
-  )
-    return;
-  throw new Error('Expected a private IPv4 interface address');
+  );
+}
+
+function assertPrivateInterface(host) {
+  if (!privateAddress(host)) throw new Error('Expected a private IPv4 interface address');
 }
 
 /** 任一 TLS 选项出现即按加密监听配置校验。 */

@@ -1,17 +1,17 @@
 # Aiao Desktop 产品需求
 
-当前交付：[58/70 已交付](status-overview.md)。9 条进行中，3 条待开发，无待评审。状态真相源为 `stories/<domain>/ADESK-US-*.md` 的 YAML `status`，其余视图由故事派生。
+当前交付：[59/76 已交付](status-overview.md)。12 条进行中，3 条待开发，2 条暂停，无待评审。状态真相源为 `stories/<domain>/ADESK-US-*.md` 的 YAML `status`，其余视图由故事派生。
 
 ## 产品定位
 
-Aiao Desktop 当前是在浏览器里运行的 macOS 风格桌面，把本地文件空间、终端、内置应用和经 Orbit 接入的独立 Web 应用（现为 Aiao Code）放在同一个窗口环境里。产品方向继续扩展为远程应用的本地控制面与仿真显示面，让远程机器执行真实应用、文件和网络操作，再把状态与结果返回本地窗口。
+Aiao Desktop 当前是在浏览器里运行的 macOS 风格桌面，把本地文件空间、终端、内置应用和经 Orbit 接入的独立 Web 应用（现为 Aiao Code）放在同一个窗口环境里。下一步的核心是远程文件夹和远程应用：在这个桌面里直接使用另一台电脑上的文件夹和应用窗口（[D-37](decisions.md#d-37远程文件夹与远程应用是核心功能)）。
 
 - **主要用户**：在浏览器里用文件、终端和 Aiao Code 做轻量开发与记录的个人用户，使用桌面尺寸的 Chromium。
 - **核心任务**（评审与验收以这三条端到端流程为准）：
   1. 创建文件，在 Finder、TextEdit 与终端之间处理，保存、关闭、再次打开后内容不变。
   2. 独立启动 Aiao Code 后新建、修改并运行自己的项目。从桌面仓库打开 Aiao Code 时，保存回同一桌面仓库。
   3. 从启动台或聚焦搜索找到应用，完成一次操作，关闭后再次进入仍能继续工作。
-- **当前交付不支持**：账号与跨设备同步、连接另一台机器（本机网关已能连接，异机还没验收，见 [ADESK-US-210](stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)）、远程应用仿真、远程 Finder、远程网络出口、移动端的专门设计（窄屏只承诺最低限度的可用，见 [ADESK-US-005](stories/platform/ADESK-US-005-cross-browser-smoke.md)）以及浏览器之外的原生应用能力；除上面的任务外，其余内置应用只承诺已关闭故事写明的范围，不承诺完整的业务功能。Tauri 原生安装版已单列为 [ADESK-EPIC-005](epics/ADESK-EPIC-005.md)，远程应用仿真与调度已单列为 [ADESK-EPIC-006](epics/ADESK-EPIC-006.md)，两者都没有整体交付：安装版还缺正式签名包、Mac 整机断网和 Windows 真实设备的验收；远程部分只关闭了 cladue 设置（US-217）与记住配对（US-218），其余故事还在进行中。两者都不改变当前浏览器版和 PWA 的交付边界。
+- **当前交付不支持**：账号与跨设备同步、连接另一台机器（Mica 能开启局域网服务，还没有在两台真实电脑之间验收，见 [ADESK-US-210](stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)）、远程网络出口、移动端的专门设计（窄屏只承诺最低限度的可用，见 [ADESK-US-005](stories/platform/ADESK-US-005-cross-browser-smoke.md)）以及浏览器之外的原生应用能力；除上面的任务外，其余内置应用只承诺已关闭故事写明的范围，不承诺完整的业务功能。Tauri 原生安装版已单列为 [ADESK-EPIC-005](epics/ADESK-EPIC-005.md)，远程文件夹与远程应用已单列为 [ADESK-EPIC-006](epics/ADESK-EPIC-006.md)，两者都没有整体交付：安装版还缺正式签名包、Mac 整机断网和 Windows 真实设备的验收；远程部分只关闭了 cladue 设置（US-217）与记住配对（US-218），其余故事在进行中、待开发或已暂停。两者都不改变当前浏览器版和 PWA 的交付边界。
 - **扩大使用范围的条件**：见[路线图](roadmap.md#扩大使用范围的条件)。三条任务现在各自闭环到哪一步，看下面的「当前范围」和[能力矩阵](capability-matrix.md)。
 
 「像真正的系统」「完整的桌面」描述的是设计方向，不是完成条件；完成条件是上面的任务、各故事的验收标准，以及能力矩阵里写明的边界。
@@ -27,7 +27,9 @@ Aiao Desktop 当前是在浏览器里运行的 macOS 风格桌面，把本地文
 
 2026-11-20 新增并完成 [US-129 Finder 仿真文件操作、虚拟列表与本地邮件分享](stories/desktop/ADESK-US-129-finder-parity-and-mail.md)，覆盖拖动移动/复制、剪切粘贴、列表与分栏虚拟滚动、列宽调整及 Finder Share 本地草稿。
 
-[US-213 远程编码客户端](stories/application/ADESK-US-213-remote-coding-client.md)已有[本机试用入口](../apps/gateway/DEVELOPMENT.md)：桌面窗口可配对、收发流式消息、回答提问和取消；回环模型夹具已通过验证。网关已支持操作者指定局域网地址上的 HTTPS/WSS，真实设备的配对、断线恢复与延迟仍待验收。[US-210](stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)负责授权目标登记、能力声明与连接；[US-214](stories/application/ADESK-US-214-working-tree-overlay-sync.md) v1 只把远程未提交变更回显到本地，不回写；[US-215](stories/application/ADESK-US-215-remote-terminal.md)负责远程终端。[US-219](stories/application/ADESK-US-219-remote-files.md)负责远程文件的浏览、复制与整理，本机档已通过，局域网档待验收。[US-220](stories/application/ADESK-US-220-remote-window.md)查看和操作另一台 Mac 上的应用窗口：本机「只看」已随 Mica 0.4.2 测试版发布；本机鼠标键盘操作已实现，随 Mica 0.6.0 提供，待发布；局域网未开工，它需要的[短配对码](stories/application/ADESK-US-221-gateway-pairing-code.md)已单独立项；[正式签名](stories/platform/ADESK-US-014-mica-signed-release.md)等正式产品 1.0 再议。范围与授权见 [D-36](decisions.md#d-36远程窗口的范围与授权边界)。远程 Finder 和网络浏览仍是后续方向，还没有实现。
+2026-12-30 按负责人的要求重新设计远程部分（[D-37](decisions.md#d-37远程文件夹与远程应用是核心功能)、[设计稿](plans/2026-12-30-remote-folder-design.md)）：[US-223](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md) 负责共享、接口和增量同步，在 Mica 的「远程文件夹」页就能共享，脚本用法见[接口说明](../apps/gateway/SHARED-FOLDERS.md)；[US-219](stories/application/ADESK-US-219-remote-files.md) 已把远程文件夹放进 Finder「网络」，取代原来的「远程文件」应用；[US-225](stories/application/ADESK-US-225-remote-folder-git.md) 可以在 Finder 里初始化 Git、提交、推送和拉取。[US-224](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md) 可以用 Aiao Code 打开远程文件夹编辑和提交，但它还装不下大项目；编辑 Python、Go、Shell 等文件要等 Aiao Code 发布新版。Claude 编码（US-213）和未提交变更回显（US-214）暂停，默认的桌面和 Mica 里没有入口，代码和数据保留（[US-226](stories/application/ADESK-US-226-park-claude-coding.md)）。其他功能的现状如下。
+
+[US-213 远程编码客户端](stories/application/ADESK-US-213-remote-coding-client.md)已有[本机试用入口](../apps/gateway/DEVELOPMENT.md)：桌面窗口可配对、收发流式消息、回答提问和取消；回环模型夹具已通过验证。网关已支持操作者指定局域网地址上的 HTTPS/WSS，真实设备的配对、断线恢复与延迟仍待验收。[US-210](stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)负责授权目标登记、能力声明与连接；[US-214](stories/application/ADESK-US-214-working-tree-overlay-sync.md) v1 只把远程未提交变更回显到本地，不回写；[US-215](stories/application/ADESK-US-215-remote-terminal.md)负责远程终端。[US-220](stories/application/ADESK-US-220-remote-window.md)查看和操作另一台 Mac 上的应用窗口：本机「只看」已随 Mica 0.4.2 测试版发布；本机鼠标键盘操作已实现，随 Mica 0.6.0 提供，待发布；[US-227](stories/application/ADESK-US-227-pair-once-app-launcher.md) 让配对一次以后自动连接、按图标打开应用，并重做了 Mica 的界面，随 Mica 0.7.0 提供，待发布；局域网未开工，它需要的[短配对码](stories/application/ADESK-US-221-gateway-pairing-code.md)已单独立项；[正式签名](stories/platform/ADESK-US-014-mica-signed-release.md)等正式产品 1.0 再议。范围与授权见 [D-36](decisions.md#d-36远程窗口的范围与授权边界)。使用远程机器的网络出口仍是后续方向，还没有立项。
 
 2026-11-17 按用户“完成所有不需要人工干预的任务”的授权启动[自动完成计划](plans/2026-11-17-autonomous-completion.md)，首先实施 [US-109 文档保存与内容保护](stories/desktop/ADESK-US-109-document-workflow.md)。A01～A03 已完成，见 [US-110 文件管理](stories/desktop/ADESK-US-110-file-management.md)与 [US-111 完整备份恢复](stories/desktop/ADESK-US-111-backup-and-storage-health.md)。已完成 [US-207 批准应用目录](stories/application/ADESK-US-207-approved-app-catalog.md)。已完成本地正式构建验收的 [US-112 运行状态](stories/desktop/ADESK-US-112-runtime-activity.md)与 [US-113 离线资源和真实网络状态](stories/desktop/ADESK-US-113-offline-resources.md)。[US-208 Aiao Code 显式文件复制](stories/application/ADESK-US-208-aiao-code-file-copy.md)已完成本地自动验收，A01～A05 完成。A06 的 [US-114 实际复制与打印](stories/desktop/ADESK-US-114-content-actions.md)、[US-115 提醒草稿保护](stories/desktop/ADESK-US-115-reminder-drafts.md)、[US-116 备忘录编辑保护](stories/desktop/ADESK-US-116-note-drafts.md)、[US-117 本地会话草稿保护](stories/desktop/ADESK-US-117-local-messages.md)、[US-118 本地邮件草稿](stories/desktop/ADESK-US-118-local-mail-drafts.md)、[US-119 日历事件草稿](stories/desktop/ADESK-US-119-calendar-drafts.md)、[US-120 联系人搜索与本地编辑](stories/desktop/ADESK-US-120-contacts-workflow.md)、[US-121 备忘录置顶](stories/desktop/ADESK-US-121-notes-pin.md)、[US-122 提醒事项筛选](stories/desktop/ADESK-US-122-reminder-filters.md)和 [US-123 备忘录新建文件夹](stories/desktop/ADESK-US-123-notes-folders.md)、[US-124 Freeform 笔迹保存与失败保护](stories/desktop/ADESK-US-124-freeform-workflow.md)和 [US-125 Stocks 本地搜索与演示数据声明](stories/desktop/ADESK-US-125-stocks-search-and-demo-data.md)和 [US-126 Font Book 字体族搜索](stories/desktop/ADESK-US-126-fontbook-search.md)和 [US-127 Settings 分区搜索](stories/desktop/ADESK-US-127-settings-search.md)已完成本地自动验收；媒体、书架等应用的主要流程于 2026-12-02 验收，A07～A09 于 2026-12-04 完成，自动完成计划已关闭；需要人工、真机或发布放行的项目登记在该计划的「外部条件登记」（2026-12-05 核对）里，按各故事单独验收，其中 US-108 的 VoiceOver 走查已于 2026-12-24 通过（由工具驱动真实 VoiceOver，不是人工收听）。
 
@@ -100,7 +102,7 @@ Aiao Desktop 当前是在浏览器里运行的 macOS 风格桌面，把本地文
 | [epics/ADESK-EPIC-003.md](epics/ADESK-EPIC-003.md)                               | 应用体系与集成应用         |
 | [epics/ADESK-EPIC-004.md](epics/ADESK-EPIC-004.md)                               | GitHub 开发工作台          |
 | [epics/ADESK-EPIC-005.md](epics/ADESK-EPIC-005.md)                               | 原生桌面版与本地运行时     |
-| [epics/ADESK-EPIC-006.md](epics/ADESK-EPIC-006.md)                               | 远程应用仿真与调度         |
+| [epics/ADESK-EPIC-006.md](epics/ADESK-EPIC-006.md)                               | 远程文件夹与远程应用       |
 | [stories/story.template.md](stories/story.template.md)                           | 新故事模板                 |
 | [plans/README.md](plans/README.md)                                               | 调研、实施计划与验收记录   |
 | [plans/application-management-design.md](plans/application-management-design.md) | Applications 管理设计拆解  |

@@ -1,22 +1,24 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from 'playwright/test';
 import sharp from 'sharp';
 import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
 import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { filesIndex, filesRoots } from '../../apps/gateway/src/core/files-index.mjs';
 import { startLoopback } from '../../apps/gateway/src/core/loopback.mjs';
 import { screenHost } from '../../apps/gateway/src/core/screen-host.mjs';
 import { createScreenShare } from '../../apps/gateway/src/core/screen-share.mjs';
+import { inspectFolder } from '../../apps/gateway/src/core/shared-folders.mjs';
+import { createShared } from '../../apps/gateway/src/core/shared.mjs';
 import { p95 } from './lan-support.mjs';
 import {
   TEST_APP,
   TEST_TITLE,
   buildHelper,
   buildTestWindow,
+  connectDesktop,
   helperSources,
   testWindow
 } from './remote-window-support.mjs';
@@ -131,49 +133,30 @@ async function main() {
   const initial = await source.ready;
   const folder = await mkdtemp(join(tmpdir(), 'aiao-remote-window-files-'));
   cleanup.defer(() => rm(folder, { recursive: true, force: true }));
-  const files = await filesIndex(await filesRoots([folder]), { debounceMs: 100, pollMs: 1_000 });
-  cleanup.defer(() => files.close());
+  const folders = createShared();
+  folders.set([{ ...(await inspectFolder(folder)), writable: false }]);
   const desktop = await startDesktopServer();
   cleanup.defer(() => desktop.close());
-  const gateway = await startLoopback(desktop.origin, { cwd: '.', env: {}, files, screen: share });
+  const gateway = await startLoopback(desktop.origin, { cwd: '.', env: {}, folders, screen: share });
   cleanup.defer(() => gateway.close());
   const browser = await chromium.launch({ channel: 'chrome', headless: false });
   cleanup.defer(() => browser.close());
   const context = await browser.newContext({ locale: 'zh-CN', serviceWorkers: 'block', viewport: null });
   const page = await context.newPage();
   await page.addInitScript(instrument, initial.scale);
-  const { win, launch } = createHelpers(page);
+  const helpers = createHelpers(page);
   await page.goto(`${desktop.origin}/?boot=0`);
-  await win('finder').waitFor({ timeout: 30_000 });
+  await helpers.win('finder').waitFor({ timeout: 30_000 });
 
-  /* 登记一个同时有文件与远程窗口能力的目标，先连「远程文件」，远程窗口沿用同一配对。 */
-  await launch('系统设置');
-  await win('settings').locator('[data-sec="remote-targets"]').click();
-  const pane = win('settings').getByRole('region', { name: '远程目标' });
-  await pane.getByRole('button', { name: '添加目标', exact: true }).click();
-  await pane.getByLabel('目标名称').fill('Studio Mac');
-  await pane.getByLabel('操作系统').fill('macOS');
-  await pane.getByLabel('网关地址').fill(gateway.url);
-  for (const name of ['文件管理', '远程窗口']) await pane.getByRole('checkbox', { name, exact: true }).check();
-  await pane.getByLabel('我授权此目标和所选能力').check();
-  await pane.getByRole('button', { name: '登记目标' }).click();
-  await win('settings').locator('.tl .c').click();
-  const connect = async (name, id, code) => {
-    await launch(name);
-    const window = win(id);
-    await window
-      .getByRole('combobox', { name: '目标', exact: true })
-      .selectOption({ label: `Studio Mac · ${gateway.url}` });
-    if (code) await window.getByLabel('配对码').fill(code);
-    await window.getByRole('button', { name: '连接', exact: true }).click();
-    return window;
-  };
-  const remoteFiles = await connect('远程文件', 'remote-files', gateway.issue());
-  await expect(remoteFiles.locator('[data-remote-files-status]')).toContainText('已连接');
-  await remoteFiles.getByRole('treeitem').first().press('ArrowRight');
-  const window = await connect('远程窗口', 'remote-window');
-  const off = window.locator('[data-remote-window-off]');
-  await expect(off).toContainText('没有开启远程窗口');
+  /* 登记一个同时有文件与远程窗口能力的目标，在「远程窗口」配对；Finder「网络」里的共享文件夹沿用同一配对。 */
+  const { launcher, tile, window } = await connectDesktop(page, helpers, gateway, ['文件管理', '远程窗口']);
+  await expect(launcher.locator('[data-remote-window-off]')).toContainText('没有开启远程窗口');
+  const finder = helpers.win('finder');
+  const item = name => finder.locator(`[role="option"][data-name=${JSON.stringify(name)}]`);
+  await finder.locator('[data-place="Network"]').click();
+  await item('Studio Mac').dblclick();
+  await item(basename(folder)).dblclick();
+  await expect(finder.locator(`[data-place="Volumes/${basename(folder)}"]`)).toHaveAttribute('aria-current', 'true');
   const enabled = await share.enable({ hours: 1, apps: [TEST_APP] });
   if (enabled.error) throw new Error(`开启失败：${enabled.error}`);
   const phase = window.locator('[data-remote-window-phase]');
@@ -181,7 +164,12 @@ async function main() {
   const row = window.locator('[data-remote-window-row]');
   const size = () => picture.evaluate(canvas => [canvas.width, canvas.height]);
   const log = () => page.evaluate(() => window.screenLog);
-  const listed = () => expect(window.locator('.rw-windows')).toHaveAttribute('aria-busy', 'false');
+  /** 从窗口列表里打开；等列表重新取完再点，旧的那一行已经打不开了。 */
+  const pick = async () => {
+    await expect(window.locator('.rw-windows')).toHaveAttribute('aria-busy', 'false');
+    await expect(row).toContainText(TEST_TITLE);
+    await row.click();
+  };
   /** 每 20 ms 查一次，计时不受断言自带的退避间隔影响。 */
   const shows = text => expect.poll(() => phase.textContent(), { intervals: [20], timeout: 10_000 }).toContain(text);
   const live = () => expect.poll(() => picture.isVisible(), { intervals: [20], timeout: 10_000 }).toBe(true);
@@ -197,13 +185,12 @@ async function main() {
     console.log(JSON.stringify(result, null, 2));
   });
 
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText(TEST_TITLE);
+  await expect(tile).toBeAttached();
   /* Chrome 窗口后打开，会盖住测试窗口；被完全盖住的窗口系统不再重绘。 */
   await source.send('restore');
   await source.send('scroll');
   const clicked = Date.now();
-  await row.click();
+  await tile.press('Enter');
   try {
     await expect(picture).toBeVisible({ timeout: 20_000 });
   } finally {
@@ -303,7 +290,7 @@ async function main() {
     connections: [recovered.open, recovered.closed]
   };
   /* 后台窗口对读屏隐藏，不能按角色找。 */
-  await expect(remoteFiles.locator('[data-remote-files-row="r0/while-slow.txt"]')).toBeAttached();
+  await expect(item('while-slow.txt')).toBeAttached();
   result.slow.filesAlive = true;
 
   /* AC#7：最小化、恢复、关闭、退出。 */
@@ -317,8 +304,7 @@ async function main() {
   await expect(picture).toBeHidden();
   await source.send('open');
   await window.getByRole('button', { name: '返回窗口列表' }).click();
-  await listed();
-  await row.click();
+  await pick();
   await live();
 
   /* AC#3：被控端停止后一秒内断开，之后没有新画面。 */
@@ -330,10 +316,9 @@ async function main() {
   await delay(1_000);
   result.framesAfterStop = (await log()).received - received;
 
+  /* 从列表里挑的窗口，重新开启后回到列表。 */
   await share.enable({ hours: 1, apps: [TEST_APP] });
-  await window.getByRole('button', { name: '返回窗口列表' }).click();
-  await listed();
-  await row.click();
+  await pick();
   await live();
   await source.send('quit');
   result.quitMs = await timed(() => shows('已停止查看：应用已退出'));

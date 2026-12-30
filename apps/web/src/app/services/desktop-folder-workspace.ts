@@ -24,7 +24,8 @@ async function revisionOf(files: readonly GitFile[]): Promise<number> {
   return 1 + Number.parseInt((await hashBytes(encode(hashes))).slice(0, 13), 16);
 }
 
-async function snapshot(projectId: string, files: readonly GitFile[]) {
+/** 交给编辑器的一份内容；内容相同，版本号就相同。 */
+export async function folderSnapshot(projectId: string, files: readonly GitFile[]) {
   return {
     projectId,
     revision: await revisionOf(files),
@@ -87,7 +88,7 @@ async function saveFiles(
     if ((await store.kindOf(fullPath)) === 'directory') throw new DiskError('EISDIR', fullPath);
   }
   const paths = await publishWorkingFiles(store, root, diff);
-  return { paths, value: await snapshot(request.projectId, files) };
+  return { paths, value: await folderSnapshot(request.projectId, files) };
 }
 
 /** 在桌面磁盘锁内读取并保存指定目录，不向编辑器暴露卷路径或句柄。 */
@@ -108,7 +109,7 @@ export class DesktopFolderWorkspace {
   private async operate(store: DiskStore, root: DiskPath, request: DesktopWorkspaceRequest) {
     switch (request.operation) {
       case 'open':
-        return { value: await snapshot(request.projectId, await worktreeFiles(store, root)) };
+        return { value: await folderSnapshot(request.projectId, await worktreeFiles(store, root)) };
       case 'save':
         return saveFiles(store, root, request);
       case 'remove': {

@@ -1,0 +1,123 @@
+.bar {
+  order: 1;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 4px 12px;
+  border-top: 0.5px solid var(--line);
+  background: var(--win);
+  color: var(--txt-2);
+  font-size: 11px;
+  line-height: 1.4;
+
+  p {
+    margin: 0;
+  }
+
+  .btn {
+    padding-block: 1px;
+    font-size: 11px;
+  }
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+
+  &::before {
+    content: '';
+    align-self: center;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+
+  &.off::before {
+    background: var(--txt-3);
+  }
+
+  .where,
+  strong {
+    color: var(--txt);
+  }
+
+  strong {
+    font-weight: 600;
+  }
+}
+
+.notes {
+  flex: 1 1 260px;
+}
+
+.mac-dialog-backdrop {
+  --mac-dialog-layer: 40;
+}
+
+.conflict {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100% - 32px);
+  padding: 20px;
+}
+
+.legend {
+  margin: 8px 0 4px;
+  color: var(--txt-2);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+}
+
+.lines {
+  flex: 0 1 auto;
+  min-height: 60px;
+  overflow: auto;
+  border: 0.5px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--field);
+  font: 11.5px/1.55 var(--mono, ui-monospace, Menlo, monospace);
+  text-align: start;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 40px 40px 18px 1fr;
+  width: max-content;
+  min-width: 100%;
+  white-space: pre;
+  tab-size: 4;
+
+  span {
+    color: var(--txt-2);
+    text-align: end;
+    user-select: none;
+  }
+
+  .sign {
+    text-align: center;
+  }
+
+  code {
+    padding-inline-end: 12px;
+    font: inherit;
+  }
+
+  &.add {
+    background: color-mix(in srgb, var(--green) 18%, transparent);
+  }
+
+  &.delete {
+    background: color-mix(in srgb, var(--red) 16%, transparent);
+  }
+
+  &.hunk {
+    background: var(--hover);
+    color: var(--txt-2);
+  }
+}

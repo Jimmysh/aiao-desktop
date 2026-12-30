@@ -32,6 +32,12 @@ describe('桌面帮助按宿主说明', () => {
     ]);
   });
 
+  it('暂停编码时不提 cladue', () => {
+    expect(chosenTexts(false)).not.toContain('shell.help.remote.coding');
+    for (const messages of [HELP_EN, HELP_ZH])
+      expect(messages['shell.help.remote.text']).not.toMatch(/cladue|claude/iu);
+  });
+
   it('安装版的文字不提浏览器配置、站点设置与标签页，中英文一致', () => {
     const nativeOf = (messages: Readonly<Record<string, string>>) =>
       Object.entries(messages).filter(([key]) => key.endsWith('.nativeText'));

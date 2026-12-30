@@ -34,6 +34,8 @@ interface ShellTab {
   readonly focusOnMount: boolean;
   readonly title: string;
   readonly remote?: boolean;
+  /** 已经选好的远程目标。 */
+  readonly target?: string;
 }
 
 /** 标签的默认标题（i18n key）。 */
@@ -124,6 +126,7 @@ const FONT_MAX = 24;
             [focusOnMount]="tab.focusOnMount"
             [fontSize]="fontSize()"
             [remote]="tab.remote === true"
+            [remoteTarget]="tab.target ?? ''"
           />
         }
       </div>
@@ -143,12 +146,14 @@ export class TerminalApp {
   protected readonly remoteI18n = useRemoteTerminalI18n();
 
   protected readonly tabs = signal<readonly ShellTab[]>([
-    {
-      id: 1,
-      cwd: this.win.options.cwd ? toVmPath(this.win.options.cwd) : SHELL_HOME,
-      focusOnMount: !this.win.quiet,
-      title: this.i18n.t(DEFAULT_TITLE_KEY)
-    }
+    this.win.options.remoteTerminal ?
+      this.remoteTab(1, this.win.options.remoteTerminal)
+    : {
+        id: 1,
+        cwd: this.win.options.cwd ? toVmPath(this.win.options.cwd) : SHELL_HOME,
+        focusOnMount: !this.win.quiet,
+        title: this.i18n.t(DEFAULT_TITLE_KEY)
+      }
   ]);
   protected readonly activeIndex = signal(0);
   protected readonly fontSize = signal(12.5);
@@ -245,16 +250,7 @@ export class TerminalApp {
   protected newRemoteTab(): void {
     const existing = this.tabs().findIndex(tab => tab.remote);
     if (existing >= 0) return this.activeIndex.set(existing);
-    this.tabs.update(tabs => [
-      ...tabs,
-      {
-        id: ++this.seq,
-        cwd: SHELL_HOME,
-        focusOnMount: false,
-        title: this.remoteI18n.t('apps.terminal.remoteShell'),
-        remote: true
-      }
-    ]);
+    this.tabs.update(tabs => [...tabs, this.remoteTab(++this.seq)]);
     this.activeIndex.set(this.tabs().length - 1);
   }
 
@@ -328,6 +324,11 @@ export class TerminalApp {
   private resizeFont(delta: 1 | -1): void {
     this.fontSize.update(size => clamp(Math.round((size + delta) * 10) / 10, FONT_MIN, FONT_MAX));
     this.toast.show(this.i18n.t('apps.terminal.fontSize', { size: String(this.fontSize()) }));
+  }
+
+  private remoteTab(id: number, target?: string): ShellTab {
+    const title = this.remoteI18n.t('apps.terminal.remoteShell');
+    return { id, cwd: SHELL_HOME, focusOnMount: false, title, remote: true, target };
   }
 
   private async copySelection(): Promise<void> {

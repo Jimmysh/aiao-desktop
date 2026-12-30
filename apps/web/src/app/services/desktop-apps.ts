@@ -1,6 +1,7 @@
 import type { DesktopCapability } from '@aiao/orbit/desktop';
 import { InjectionToken, type Provider, Type } from '@angular/core';
 import type { DiskPath } from '../disk/disk-path';
+import { CODING } from '../features';
 
 import type { FsNode } from './file-system';
 
@@ -11,7 +12,6 @@ export type BuiltinDesktopAppId =
   | 'github'
   | 'coding'
   | 'local-chat'
-  | 'remote-files'
   | 'remote-window'
   | 'remote-wechat'
   | 'calculator'
@@ -219,10 +219,12 @@ export interface DesktopOpenOptions {
   readonly url?: string;
   /** 工作区的稳定 projectId；Git 仓库由内置应用与 Aiao Code 共用。 */
   readonly projectId?: string;
-  /** 直接编辑的卷内目录，只交给宿主，不传入远程应用。 */
+  /** 直接编辑的目录：主目录里的，或远程文件夹（`Volumes` 开头，ADESK-US-224）；只交给宿主，不传入远程应用。 */
   readonly workspacePath?: DiskPath;
   /** 窗口工作区的显示名。 */
   readonly workspaceName?: string;
+  /** 终端打开时直接选好这台登记过的电脑；不随窗口布局保存。 */
+  readonly remoteTerminal?: string;
   /** 本次定位的仓库相对文件路径，不随窗口布局保存。 */
   readonly workspaceFile?: string;
   /**
@@ -259,6 +261,9 @@ export interface RestoreOptions {
 /** 应用登记表由桌面页提供，避免服务与应用组件之间的循环引用。 */
 export const DESKTOP_APPS = new InjectionToken<DesktopAppRegistry>('DESKTOP_APPS');
 
+/** 暂停提供的应用：不进登记表，所以没有任何入口；以前打开着的窗口不恢复，也不提示。 */
+export const PAUSED_APPS: readonly DesktopAppId[] = CODING ? [] : ['coding'];
+
 /** 启动台与聚焦搜索的应用顺序。 */
 export const LAUNCH_ORDER: readonly DesktopAppId[] = [
   'finder',
@@ -287,7 +292,6 @@ export const LAUNCH_ORDER: readonly DesktopAppId[] = [
   'vscode',
   'github',
   'coding',
-  'remote-files',
   'remote-window',
   'remote-wechat',
   'activity',

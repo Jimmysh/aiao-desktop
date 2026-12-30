@@ -55,6 +55,8 @@ export function diskKindLabel(t: (key: string) => string, kind: string): string 
       return t('disk.kind.shellScript');
     case 'Swift source':
       return t('disk.kind.swiftSource');
+    case 'Source code':
+      return t('disk.kind.sourceCode');
     case 'TypeScript':
       return t('disk.kind.typeScript');
     case 'TrueType font':

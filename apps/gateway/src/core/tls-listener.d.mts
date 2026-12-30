@@ -5,4 +5,5 @@ export interface TlsOptions {
   key: string;
 }
 
+export function privateAddress(host: string): boolean;
 export function tlsListenerOptions(env: NodeJS.ProcessEnv): TlsOptions | undefined;

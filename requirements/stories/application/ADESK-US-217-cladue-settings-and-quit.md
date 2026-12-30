@@ -5,13 +5,15 @@ status: Done
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-08
-updated: 2026-12-20
+updated: 2026-12-30
 tags: [application, claude, coding, settings, quit]
 dependsOn: []
 capabilities: []
 ---
 
 # 用户故事：cladue 设置与退出
+
+> 2026-12-30 注：本故事已交付。cladue 按 [D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能) 暂停，默认构建里没有入口（[ADESK-US-226](ADESK-US-226-park-claude-coding.md)），代码和数据不变。
 
 ## 作为/我想要/以便
 
@@ -59,7 +61,7 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-验收证据：单测 `apps/web/src/app/apps/coding/coding-settings.spec.ts`（弹窗结构、返回、本地连接 / 断开、远程切换、退出、模型与强度下拉框、旧网关提示、工作树路径）与 `coding-session.spec.ts`（`ready` / `settings_changed` 帧解析与白名单选择）；网关 `operator-config.spec.mjs` / `turn-channel.spec.mjs`（白名单解析与校验、SDK 透传、错误正文不外传）、`projects.spec.mjs` / `chat-socket.spec.mjs`（首个项目沿用选择与在途请求、切换隔离、退出取消）。`scripts/gateway-browser/projects.spec.mjs` 和冒烟 `a11y.codingModels.keyboardControls` 验证选文件夹前键盘可打开模型列表、消息框仍禁用；`scripts/gateway-browser/coding-models.spec.mjs` 验证 HTTP 错误提示、目录重试与实际续聊请求。`apps/e2e/src/groups/language.mjs` 的 `lazyHelpAndCoding` 检查项（齿轮打开弹窗、工作区与退出可见、关闭回到会话、白色背景）。
+验收证据：单测 `apps/web/src/app/apps/coding/coding-settings.spec.ts`（弹窗结构、返回、本地连接 / 断开、远程切换、退出、模型与强度下拉框、旧网关提示、工作树路径）与 `coding-session.spec.ts`（`ready` / `settings_changed` 帧解析与白名单选择）；网关 `operator-config.spec.mjs` / `turn-channel.spec.mjs`（白名单解析与校验、SDK 透传、错误正文不外传）、`projects.spec.mjs` / `chat-socket.spec.mjs`（首个项目沿用选择与在途请求、切换隔离、退出取消）。`scripts/gateway-browser/coding/projects.spec.mjs` 和冒烟 `a11y.codingModels.keyboardControls` 验证选文件夹前键盘可打开模型列表、消息框仍禁用；`scripts/gateway-browser/coding/coding-models.spec.mjs` 验证 HTTP 错误提示、目录重试与实际续聊请求。`apps/e2e/src/groups/language.mjs` 的 `lazyHelpAndCoding` 检查项（齿轮打开弹窗、工作区与退出可见、关闭回到会话、白色背景）。
 
 ## 技术笔记
 

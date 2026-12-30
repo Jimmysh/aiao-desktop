@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { FsNode } from '../../disk/disk-tree';
+import type { FileSystem } from '../../services/file-system';
 import {
   DEFAULT_VIEW_SETTINGS,
   FINDER_TAG_COLORS,
   FinderViewSettings,
+  columnChain,
   defaultSortDirection,
   isFinderViewSettings,
   sortNodes,
@@ -85,5 +87,37 @@ describe('DEFAULT_VIEW_SETTINGS 目录默认设置', () => {
     expect(defaults.view).toBe('icon');
     expect(defaults.sort).toBe('name');
     expect(defaults.direction).toBe('asc');
+  });
+});
+
+describe('columnChain 分栏展开', () => {
+  const folder = (path: readonly string[], children: readonly FsNode[] = [], remote?: FsNode['remote']) =>
+    node(path.at(-1)!, { path, kind: 'folder', children, remote });
+  const names = (chain: ReturnType<typeof columnChain>['chain']) =>
+    chain.map(({ items }) => items?.map(({ name }) => name) ?? null);
+
+  it('远程文件夹里面的内容逐级另外取', () => {
+    const src = folder(['Volumes', 'web', 'src']);
+    const web = folder(['Volumes', 'web'], [src]);
+    const listed = folder(['Volumes', 'web', 'src'], [node('main.ts', { path: ['Volumes', 'web', 'src', 'main.ts'] })]);
+    const nodes: Readonly<Record<string, FsNode>> = { 'Volumes/web': web, 'Volumes/web/src': listed };
+    const fs = { get: (path: readonly string[]) => nodes[path.join('/')] ?? null } as unknown as FileSystem;
+    const { chain, selection } = columnChain(fs, ['Volumes', 'web'], [src], ['src', 'main.ts'], false);
+    expect(names(chain)).toEqual([['src'], ['main.ts'], null]);
+    expect(selection).toEqual(['src', 'main.ts']);
+  });
+
+  it('「网络」里还没打开的共享文件夹不展开', () => {
+    const share = node('web', {
+      path: null,
+      kind: 'folder',
+      children: [],
+      remote: { writable: true, blocked: null, target: 't', share: 's' }
+    });
+    const computer = folder(['Network', 'Mini'], [share]);
+    const fs = { get: () => computer } as unknown as FileSystem;
+    const result = columnChain(fs, ['Network', 'Mini'], [share], ['web'], false);
+    expect(names(result.chain)).toEqual([['web']]);
+    expect(result.selection).toEqual(['web']);
   });
 });

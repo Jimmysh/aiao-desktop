@@ -197,3 +197,50 @@ it('非法 UTF-8 读取失败不更换现有文档与版本', async () => {
   expect(doc.text()).toBe('old');
   expect(doc.stamp()).toEqual(stamp);
 });
+
+it('打开时就有冲突：显示自己的内容，选了覆盖才换掉原文件', async () => {
+  const { doc, files } = setup();
+  files.snapshot.mockResolvedValue({ ...snapshot, conflict: true });
+  expect(await doc.load(PATH)).toBe(false);
+  expect(doc.status()).toBe('conflict');
+  expect(doc.text()).toBe('old');
+  expect(await doc.save(false, true)).toBe(true);
+  expect(files.replace).toHaveBeenCalledExactlyOnceWith(PATH, new TextEncoder().encode('old'), undefined);
+  expect(doc.status()).toBe('ready');
+});
+
+it('别处改过后悄悄换成新内容，不打断编辑；读的时候编辑或保存过就作废', async () => {
+  const { doc, files } = setup();
+  await doc.load(PATH);
+  const fresh: FileSnapshot = {
+    kind: 'ok',
+    stamp: { modified: 200, size: 3 },
+    bytes: new TextEncoder().encode('new')
+  };
+  const pending = () => {
+    const reading = Promise.withResolvers<FileSnapshot>();
+    files.snapshot.mockReturnValueOnce(reading.promise);
+    return reading;
+  };
+
+  const typed = pending();
+  const abandoned = doc.load(PATH, true);
+  expect(doc.status()).toBe('ready');
+  doc.edit('mine');
+  typed.resolve(fresh);
+  expect(await abandoned).toBe(false);
+  expect(doc.text()).toBe('mine');
+  expect(doc.stamp()).toEqual(stamp);
+
+  const saved = pending();
+  const late = doc.load(PATH, true);
+  await doc.save();
+  saved.resolve(fresh);
+  expect(await late).toBe(false);
+  expect(doc.text()).toBe('mine');
+
+  files.snapshot.mockResolvedValue(fresh);
+  expect(await doc.load(PATH, true)).toBe(true);
+  expect(doc.text()).toBe('new');
+  expect(doc.stamp()).toEqual(fresh.stamp);
+});

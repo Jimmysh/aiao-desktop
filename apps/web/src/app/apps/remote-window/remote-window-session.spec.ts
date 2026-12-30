@@ -25,6 +25,7 @@ function fixture() {
       return true;
     }),
     reconnect: vi.fn(() => true),
+    headers: () => undefined,
     close: vi.fn()
   };
   const gateways = {
@@ -237,6 +238,44 @@ describe('RemoteWindowSession', () => {
     expect(use.session.status()).toBe('connected');
     use.lost('rejected');
     expect(use.session.status()).toBe('rejected');
+  });
+
+  it('断线恢复或重新开启后，因此结束的画面撤下，由界面重新打开；还开着时因别的原因结束的留着说明', async () => {
+    await use.share();
+    const show = async () => {
+      const opening = use.session.open(row, hooks());
+      use.answer({ kind: 'screen_ticket', token: 'a' });
+      await opening;
+    };
+    await show();
+    use.lost('disconnected');
+    expect(use.session.view()).toMatchObject({ phase: 'ended', reason: 'disconnected' });
+    use.receive({ kind: 'ready', screen: true });
+    use.receive({ kind: 'screen_state', enabled: true, mode: 'view', expiresAt: 5000 });
+    expect(use.session.view()).toBeNull();
+    await show();
+    use.viewers.at(-1)!.events.phase('ended', 'quit');
+    use.receive({ kind: 'screen_state', enabled: true, mode: 'view', expiresAt: 9000 });
+    expect(use.session.view()).toMatchObject({ reason: 'quit' });
+    use.receive({ kind: 'screen_state', enabled: false, reason: 'expired' });
+    use.receive({ kind: 'screen_state', enabled: true, mode: 'view', expiresAt: 9000 });
+    expect(use.session.view()).toBeNull();
+  });
+
+  it('请被控端启动应用：成功没有话说，被拒、旧版 Mica 和连不上各说各的原因', async () => {
+    await use.share();
+    const launch = async (reply: Record<string, unknown> & { kind: string }) => {
+      const launching = use.session.launch('com.tencent.xinWeChat');
+      expect(use.sent.at(-1)).toMatchObject({ kind: 'screen_launch', bundleId: 'com.tencent.xinWeChat' });
+      use.answer(reply);
+      return launching;
+    };
+    expect(await launch({ kind: 'screen_launched' })).toBeNull();
+    expect(await launch({ kind: 'screen_error', error: 'refused' })).toBe('notShared');
+    expect(await launch({ kind: 'screen_error', error: 'invalid' })).toBe('outdated');
+    expect(await launch({ kind: 'screen_error', error: 'unavailable' })).toBe('unavailable');
+    use.connection.send.mockReturnValueOnce(false);
+    expect(await use.session.launch('com.tencent.xinWeChat')).toBe('disconnected');
   });
 
   it('列表请求失败时保留连接并显示原因', async () => {

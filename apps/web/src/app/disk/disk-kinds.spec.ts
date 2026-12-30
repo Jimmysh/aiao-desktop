@@ -10,6 +10,7 @@ describe('mimeTypeOf', () => {
     expect(mimeTypeOf('aurora-synth-demo.wav')).toBe('audio/wav');
     expect(mimeTypeOf('trailer.webm')).toBe('video/webm');
     expect(mimeTypeOf('notes')).toBe('text/plain');
+    expect(mimeTypeOf('main.rs')).toBe('text/plain');
     expect(mimeTypeOf('Xcode_26.xip')).toBe('application/x-xar');
     expect(mimeTypeOf('data.bin')).toBe('application/octet-stream');
   });

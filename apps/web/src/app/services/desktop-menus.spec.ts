@@ -117,6 +117,8 @@ const finderTarget = (overrides: Partial<{ inTrash: boolean }> = {}): FinderComm
   emptyTrash: vi.fn(),
   focusSearch: vi.fn(),
   gotoFolder: vi.fn(),
+  canEject: vi.fn(() => false),
+  eject: vi.fn(),
   showViewOptions: vi.fn()
 });
 

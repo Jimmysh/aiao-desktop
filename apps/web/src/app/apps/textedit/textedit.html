@@ -201,8 +201,15 @@
 }
 @if (document.error(); as error) {
   <div class="document-error" role="alert">
-    {{ error }}
-    @if (document.path()) {
+    @if (conflicted()) {
+      {{ i18n.t('apps.textedit.conflictBody', { name: name() }) }}
+      <button class="btn" [disabled]="busy()" (click)="settleConflict()" tabindex="0" type="button">
+        {{ i18n.t('apps.textedit.chooseVersion') }}
+      </button>
+    } @else {
+      {{ error }}
+    }
+    @if (document.path() && !conflicted()) {
       <button class="btn" [disabled]="busy()" (click)="reload()" tabindex="0" type="button">
         {{ i18n.t('apps.textedit.reloadFromDisk') }}
       </button>
@@ -243,12 +250,12 @@
       <h3 class="mac-dialog-title" uiAlertDialogTitle>{{ i18n.t(heading()) }}</h3>
       <p class="mac-dialog-message" uiAlertDialogDescription>
         {{
-          action === 'plain' ?
-            i18n.t('apps.textedit.convertBody')
+          action === 'plain' ? i18n.t('apps.textedit.convertBody')
+          : action === 'conflict' ? i18n.t('apps.textedit.conflictBody', { name: name() })
           : i18n.t('apps.textedit.unsavedChangesBody', { name: name() })
         }}
       </p>
-      <div class="mac-dialog-actions">
+      <div class="mac-dialog-actions" [class.mac-dialog-actions--stacked]="action === 'conflict'">
         @if (action === 'close') {
           <button
             class="mac-dialog-button mac-dialog-button--destructive"
@@ -263,23 +270,47 @@
         <button class="mac-dialog-button" #cancel tabindex="0" type="button" uiAlertDialogClose>
           {{ i18n.t('apps.textedit.cancel') }}
         </button>
-        <button
-          class="mac-dialog-button"
-          [class.mac-dialog-button--destructive]="action !== 'close'"
-          [class.mac-dialog-button--primary]="action === 'close'"
-          [value]="action === 'close' ? 'save' : 'discard'"
-          tabindex="0"
-          type="button"
-          uiAlertDialogClose
-        >
-          {{
-            i18n.t(
-              action === 'close' ? 'apps.textedit.saveChanges'
-              : action === 'plain' ? 'apps.textedit.convert'
-              : 'apps.textedit.reload'
-            )
-          }}
-        </button>
+        @if (action === 'conflict') {
+          <button class="mac-dialog-button" tabindex="0" type="button" uiAlertDialogClose value="copy">
+            {{ i18n.t('apps.textedit.keepCopy') }}
+          </button>
+          <button
+            class="mac-dialog-button mac-dialog-button--destructive"
+            tabindex="0"
+            type="button"
+            uiAlertDialogClose
+            value="discard"
+          >
+            {{ i18n.t('apps.textedit.useTheirs') }}
+          </button>
+          <button
+            class="mac-dialog-button mac-dialog-button--destructive"
+            tabindex="0"
+            type="button"
+            uiAlertDialogClose
+            value="overwrite"
+          >
+            {{ i18n.t('apps.textedit.useMine') }}
+          </button>
+        } @else {
+          <button
+            class="mac-dialog-button"
+            [class.mac-dialog-button--destructive]="action !== 'close'"
+            [class.mac-dialog-button--primary]="action === 'close'"
+            [value]="action === 'close' ? 'save' : 'discard'"
+            tabindex="0"
+            type="button"
+            uiAlertDialogClose
+          >
+            {{
+              i18n.t(
+                action === 'close' ? 'apps.textedit.saveChanges'
+                : action === 'plain' ? 'apps.textedit.convert'
+                : 'apps.textedit.reload'
+              )
+            }}
+          </button>
+        }
       </div>
     </div>
   </div>

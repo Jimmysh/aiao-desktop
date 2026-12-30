@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
     time::Duration,
 };
 use tauri::{
@@ -23,27 +24,46 @@ struct Server {
     replies: Lines<BufReader<ChildStdout>>,
 }
 
-type Prepared = Mutex<Option<Runtime>>;
+#[derive(Default)]
+struct Prepared {
+    runtime: Mutex<Option<Runtime>>,
+    /// 下载可能要几分钟，只挡住另一次准备，不挡住查状态和停止共享。
+    busy: Mutex<()>,
+    /// 界面用的是英文还是中文，菜单栏跟它一致；远程窗口开启之前界面一定已经说过。
+    english: AtomicBool,
+}
 type Service = Mutex<Option<Server>>;
 type ProviderOffer = std::sync::Mutex<Option<String>>;
 const LOST: &str = "本机服务没有响应，请重新启动。";
 const SCREEN_OFF: &str = "screen_off";
+const SHOW: &str = "show";
 
 /// 菜单栏提示：远程窗口开启期间一直显示，写明正在被谁查看；没有开启时不显示。
-fn screen_notice(status: &Value) -> Option<(&'static str, String)> {
+fn screen_notice(status: &Value, english: bool) -> Option<(&'static str, String)> {
     let screen = status.get("screen")?;
     if screen["enabled"] != true {
         return None;
     }
     let control = screen["mode"] == "control";
     let viewer = &screen["viewer"];
-    Some(match (viewer["origin"].as_str(), viewer["app"].as_str()) {
-        (Some(origin), Some(app)) if control => (
+    let watched = viewer["origin"].as_str().zip(viewer["app"].as_str());
+    Some(match (watched, control, english) {
+        (Some((origin, app)), true, false) => (
             "正在被操作",
             format!("{origin} 正在查看并可操作「{app}」的窗口"),
         ),
-        (Some(origin), Some(app)) => ("正在被查看", format!("{origin} 正在查看「{app}」的窗口")),
-        _ => ("远程窗口已开启", "现在没有人在查看".into()),
+        (Some((origin, app)), true, true) => (
+            "Being controlled",
+            format!("{origin} is viewing and can control “{app}”"),
+        ),
+        (Some((origin, app)), false, false) => {
+            ("正在被查看", format!("{origin} 正在查看「{app}」的窗口"))
+        }
+        (Some((origin, app)), false, true) => {
+            ("Being viewed", format!("{origin} is viewing “{app}”"))
+        }
+        (None, _, false) => ("远程窗口已开启", "现在没有人在查看".into()),
+        (None, _, true) => ("Remote Window on", "No one is viewing now".into()),
     })
 }
 
@@ -149,7 +169,6 @@ async fn dispatch(
     service: &Service,
     request: Value,
 ) -> Result<Value, &'static str> {
-    let mut slot = service.lock().await;
     let action = request["action"].as_str().ok_or("无效操作。")?;
     if tools.claude.is_none()
         && (matches!(action, "auth" | "models" | "test_model")
@@ -157,13 +176,35 @@ async fn dispatch(
     {
         return Err("请先准备 Claude 编码运行环境。");
     }
-    let screen = matches!(
-        action,
-        "screen_apps" | "screen_on" | "screen_off" | "screen_permission"
-    );
-    // 这些操作被拒绝时服务照常运行，不能因此断开已有的配对。
-    let diagnostic = screen || matches!(action, "models" | "test_model" | "model_result");
-    let temporary = slot.is_none() && matches!(action, "models" | "test_model");
+    // 检测登录、用还没启用的凭据检查模型：另起一个进程办完就结束，不占用正在运行的服务。
+    if action == "auth" || (matches!(action, "models" | "test_model") && !request["auth"].is_null())
+    {
+        let mut server = Server::launch(runtime, tools)?;
+        let response = timeout(Duration::from_secs(45), server.request(&request)).await;
+        server.stop().await;
+        return response.unwrap_or(Err(LOST));
+    }
+    let mut slot = service.lock().await;
+    // 看设置、换配对码、管理共享的文件夹和应用都不需要先启动服务：没有启动时同样临时起一个进程。
+    let temporary = slot.is_none()
+        && matches!(
+            action,
+            "settings"
+                | "replace_code"
+                | "folder_add"
+                | "folder_change"
+                | "folder_remove"
+                | "folder_check"
+                | "folder_permission"
+                | "webdav_change"
+                | "lan_check"
+                | "app_add"
+                | "app_remove"
+                | "app_choices"
+                | "app_icons"
+                | "screen_check"
+                | "screen_permission"
+        );
     match action {
         "stop" => {
             if let Some(server) = slot.take() {
@@ -171,26 +212,26 @@ async fn dispatch(
             }
             return Ok(json!({}));
         }
-        "start" | "auth" | "models" | "test_model" if slot.is_none() => {
-            *slot = Some(Server::launch(runtime, tools)?)
-        }
-        "start" => return Err("服务已经启动。"),
+        "start" if slot.is_some() => return Err("服务已经启动。"),
         "status" if slot.is_none() => return Ok(json!({})),
-        "status" | "issue" | "revoke" | "models" | "test_model" | "model_result" => (),
-        _ if screen => (),
+        _ if temporary || action == "start" => *slot = Some(Server::launch(runtime, tools)?),
+        "status" | "settings" | "models" | "test_model" | "model_result" | "replace_code"
+        | "folder_add" | "folder_change" | "folder_remove" | "folder_check"
+        | "folder_permission" | "webdav_change" | "lan_check" | "app_add" | "app_remove"
+        | "app_choices" | "app_icons" | "screen_check" | "screen_permission" | "screen_on"
+        | "screen_off" => (),
         _ => return Err("无效操作。"),
     }
     let server = slot.as_mut().ok_or("请先启动服务。")?;
-    let seconds = if temporary { 45 } else { 15 };
-    let response = timeout(Duration::from_secs(seconds), server.request(&request))
+    let response = timeout(Duration::from_secs(15), server.request(&request))
         .await
         .unwrap_or(Err(LOST));
-    if temporary
-        || action == "auth"
-        || response
-            .as_ref()
-            .map_or(true, |reply| !diagnostic && reply.get("error").is_some())
-    {
+    // 操作被拒绝时服务照常运行，不能因此断开已有的配对；只有没启动成功和没有回应才结束进程。
+    let failed = match &response {
+        Ok(reply) => action == "start" && reply.get("error").is_some(),
+        Err(_) => true,
+    };
+    if temporary || failed {
         if let Some(server) = slot.take() {
             server.stop().await;
         }
@@ -212,8 +253,9 @@ async fn gateway(
     }
     let resources = app.path().resource_dir().map_err(|_| "找不到内置服务。")?;
     let root = resources.join("runtime");
-    let mut tools = prepared.lock().await;
     if request["action"] == "prepare" {
+        prepared.english.store(request["english"] == true, Relaxed);
+        let _busy = prepared.busy.lock().await;
         let home = app.path().home_dir().map_err(|_| "找不到用户目录。")?;
         let cache = app
             .path()
@@ -226,16 +268,12 @@ async fn gateway(
         })
         .await?;
         sources["screenAvailable"] = json!(screen_executable().is_some());
-        *tools = Some(runtime);
+        *prepared.runtime.lock().await = Some(runtime);
         return Ok(sources);
     }
-    dispatch(
-        &root,
-        tools.as_ref().ok_or("运行环境尚未就绪。")?,
-        &service,
-        request,
-    )
-    .await
+    let tools = prepared.runtime.lock().await.clone();
+    let tools = tools.ok_or("运行环境尚未就绪。")?;
+    dispatch(&root, &tools, &service, request).await
 }
 
 /// 菜单栏提示直接问服务，不经界面：界面在后台时网页计时器会变慢，提示不能跟着变慢。
@@ -252,12 +290,25 @@ async fn quiet(service: &Service, action: &str) -> Option<Value> {
     None
 }
 
+/// 关闭窗口只是收起来，服务和配对照常；点程序坞图标、菜单栏或外部链接都会再打开它。
+fn show_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 fn watch_screen(app: &tauri::App) -> tauri::Result<()> {
     let viewer = MenuItem::new(app, "", false, None::<&str>)?;
-    let stop = MenuItem::with_id(app, SCREEN_OFF, "停止并关闭远程窗口", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, SHOW, "", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, SCREEN_OFF, "", true, None::<&str>)?;
     let tray = TrayIconBuilder::new()
-        .menu(&Menu::with_items(app, &[&viewer, &stop])?)
+        .menu(&Menu::with_items(app, &[&viewer, &show, &stop])?)
         .on_menu_event(|app, event| {
+            if event.id() == SHOW {
+                show_window(app);
+            }
             if event.id() == SCREEN_OFF {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
@@ -272,16 +323,22 @@ fn watch_screen(app: &tauri::App) -> tauri::Result<()> {
         let mut shown = None;
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            let english = app.state::<Prepared>().english.load(Relaxed);
             let notice = quiet(&app.state::<Service>(), "status")
                 .await
-                .as_ref()
-                .and_then(screen_notice);
+                .and_then(|status| screen_notice(&status, english));
             if notice == shown {
                 continue;
             }
             if let Some((title, detail)) = &notice {
                 let _ = tray.set_title(Some(title));
                 let _ = viewer.set_text(detail);
+                let _ = show.set_text(if english { "Open Mica" } else { "打开 Mica" });
+                let _ = stop.set_text(if english {
+                    "Stop and Turn Off Remote Window"
+                } else {
+                    "停止并关闭远程窗口"
+                });
             }
             let _ = tray.set_visible(notice.is_some());
             shown = notice;
@@ -299,12 +356,64 @@ async fn choose_projects() -> Option<String> {
     folder.path().to_str().map(str::to_owned)
 }
 
+/// 从访达选要共享的应用；是不是能共享的应用由服务判断。
+#[tauri::command]
+async fn choose_apps(title: String) -> Vec<String> {
+    let files = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_directory("/Applications")
+        .add_filter("app", &["app"])
+        .pick_files()
+        .await;
+    paths(files)
+}
+
+/// 选要共享的文件夹；是不是能共享的位置由服务判断。
+#[tauri::command]
+async fn choose_folders(title: String) -> Vec<String> {
+    let folders = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .pick_folders()
+        .await;
+    paths(folders)
+}
+
+/// 选证书或私钥；内容合不合格由服务判断。
+#[tauri::command]
+async fn choose_file(title: String) -> Option<String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .pick_file()
+        .await?;
+    file.path().to_str().map(str::to_owned)
+}
+
+fn paths(picked: Option<Vec<rfd::FileHandle>>) -> Vec<String> {
+    picked
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|item| item.path().to_str().map(str::to_owned))
+        .collect()
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Service::default())
         .manage(Prepared::default())
         .manage(ProviderOffer::default())
-        .invoke_handler(tauri::generate_handler![gateway, choose_projects])
+        .invoke_handler(tauri::generate_handler![
+            gateway,
+            choose_projects,
+            choose_apps,
+            choose_folders,
+            choose_file
+        ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| Ok(watch_screen(app)?))
         .build(tauri::generate_context!())
         .expect("launch Mica")
@@ -315,7 +424,12 @@ fn main() {
                     let offer = app.state::<ProviderOffer>();
                     *offer.lock().expect("provider offer") = Some(base);
                     let _ = app.emit_to("main", "provider-offer", ());
+                    show_window(app);
                 }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_window(app);
             }
             if let tauri::RunEvent::Exit = event {
                 let service = app.state::<Service>();
@@ -365,33 +479,45 @@ mod tests {
 
     #[test]
     fn menu_bar_names_the_viewer_only_while_sharing() {
-        assert_eq!(screen_notice(&json!({})), None);
-        assert_eq!(
-            screen_notice(&json!({"screen":{"enabled":false,"reason":"expired","viewer":null}})),
-            None
-        );
-        assert_eq!(
-            screen_notice(&json!({"screen":{"enabled":true,"viewer":null}})),
-            Some(("远程窗口已开启", "现在没有人在查看".into()))
-        );
-        assert_eq!(
-            screen_notice(
-                &json!({"screen":{"enabled":true,"viewer":{"origin":"https://desktop.aiao.io","app":"文本编辑"}}})
-            ),
-            Some((
+        let off = json!({"screen":{"enabled":false,"reason":"expired","viewer":null}});
+        for english in [false, true] {
+            assert_eq!(screen_notice(&json!({}), english), None);
+            assert_eq!(screen_notice(&off, english), None);
+        }
+        let idle = json!({"screen":{"enabled":true,"viewer":null}});
+        let viewer = json!({"origin":"https://desktop.aiao.io","app":"TextEdit"});
+        let viewed = json!({"screen":{"enabled":true,"viewer":viewer}});
+        let controlled = json!({"screen":{"enabled":true,"mode":"control","viewer":viewer}});
+        for (status, english, title, detail) in [
+            (&idle, false, "远程窗口已开启", "现在没有人在查看"),
+            (&idle, true, "Remote Window on", "No one is viewing now"),
+            (
+                &viewed,
+                false,
                 "正在被查看",
-                "https://desktop.aiao.io 正在查看「文本编辑」的窗口".into()
-            ))
-        );
-        assert_eq!(
-            screen_notice(
-                &json!({"screen":{"enabled":true,"mode":"control","viewer":{"origin":"https://desktop.aiao.io","app":"微信"}}})
+                "https://desktop.aiao.io 正在查看「TextEdit」的窗口",
             ),
-            Some((
+            (
+                &viewed,
+                true,
+                "Being viewed",
+                "https://desktop.aiao.io is viewing “TextEdit”",
+            ),
+            (
+                &controlled,
+                false,
                 "正在被操作",
-                "https://desktop.aiao.io 正在查看并可操作「微信」的窗口".into()
-            ))
-        );
+                "https://desktop.aiao.io 正在查看并可操作「TextEdit」的窗口",
+            ),
+            (
+                &controlled,
+                true,
+                "Being controlled",
+                "https://desktop.aiao.io is viewing and can control “TextEdit”",
+            ),
+        ] {
+            assert_eq!(screen_notice(status, english), Some((title, detail.into())));
+        }
     }
 
     #[test]
@@ -419,10 +545,25 @@ mod tests {
             ))
         };
         assert!(call("auth").is_ok());
-        assert!(call("models").is_ok());
-        assert!(call("test_model").is_ok());
+        assert!(call("models").is_err());
+        for action in [
+            "settings",
+            "replace_code",
+            "folder_add",
+            "folder_change",
+            "folder_remove",
+            "folder_check",
+            "folder_permission",
+            "webdav_change",
+            "lan_check",
+            "app_add",
+            "app_choices",
+            "screen_check",
+        ] {
+            assert!(call(action).is_ok(), "没有启动服务时也能用：{action}");
+            assert_eq!(call("status").unwrap(), json!({}));
+        }
         assert!(call("model_result").is_err());
-        assert!(call("issue").is_err());
         assert!(call("screen_on").is_err());
         assert!(call("unexpected").is_err());
         assert_eq!(call("status").unwrap(), json!({}));
@@ -431,7 +572,8 @@ mod tests {
         assert!(call("test_model").is_ok());
         assert!(call("model_result").is_ok());
         assert!(call("start").is_err());
-        assert!(call("revoke").is_ok());
+        assert!(call("auth").is_ok());
+        assert!(call("replace_code").is_ok());
         assert!(call("stop").is_ok());
         assert!(call("stop").is_ok());
         fs::write(

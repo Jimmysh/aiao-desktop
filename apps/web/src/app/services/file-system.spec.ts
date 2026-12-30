@@ -22,6 +22,7 @@ import {
   restoreEntityStubs,
   stubFindAll
 } from '../testing/fake-desktop-data';
+import { NO_REMOTE_FOLDERS } from '../testing/fake-remote-folder';
 import { FakeChannelHub, FakeLifecycle } from '../testing/fake-tab-sync';
 import { ApplicationCatalog } from './application-catalog';
 import { DESKTOP_APPS, applicationManifests } from './desktop-apps';
@@ -78,7 +79,8 @@ function setup({ data = new FakeDesktopData(), readyError, recents }: Options = 
     { provide: DESKTOP_APPS, useValue: DESKTOP_APP_MANIFESTS },
     { provide: DesktopData, useValue: data },
     { provide: Preferences, useValue: preferences },
-    { provide: ErrorHandler, useValue: errors }
+    { provide: ErrorHandler, useValue: errors },
+    ...NO_REMOTE_FOLDERS
   ]);
   const fs = TestBed.inject(FileSystem);
   const catalog = TestBed.inject(ApplicationCatalog);

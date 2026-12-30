@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { modelOptions } from '../../apps/gateway/src/core/operator-config.mjs';
+import { sharedFromEnvironment } from '../../apps/gateway/src/core/shared.mjs';
 import { services, webUrl } from './services.mjs';
 
 /** 开发导航只为本机 Web 开发入口启动网关。模型配置留在操作者进程。 */
@@ -23,6 +24,7 @@ export async function startDevGateway(workspaceRoot, env = process.env) {
     codingRoot: worktree,
     overlayRoot: worktree,
     projectsRoot,
+    folders: await sharedFromEnvironment(env),
     loopbackPort: services.gateway.port
   });
   return {

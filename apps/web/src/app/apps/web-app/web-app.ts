@@ -10,11 +10,13 @@ import {
   ElementRef,
   inject,
   linkedSignal,
+  signal,
   untracked,
   viewChild,
   ViewEncapsulation
 } from '@angular/core';
 
+import { isRemotePath } from '../../disk/disk-path';
 import { DesktopAppContexts } from '../../services/app-context';
 import { ApplicationRuntime } from '../../services/application-runtime';
 import { ApplicationTransitions, AppWindowLease } from '../../services/application-transitions';
@@ -29,6 +31,7 @@ import { WindowManager } from '../../services/window-manager';
 import { FocusTrap } from '../../shared/focus-trap';
 import { Icon } from '../../shared/icon';
 import { TrafficLights } from '../../shared/traffic-lights';
+import { RemoteWorkspaceBar } from './remote-workspace-bar';
 import { dragClipPath } from './web-app-drag';
 
 type WebAppState = 'loading' | 'ready' | 'failed';
@@ -52,7 +55,7 @@ function webManifest(win: DesktopWindow): WebAppManifest {
  */
 @Component({
   selector: 'app-web-app',
-  imports: [Icon, TrafficLights, FocusTrap],
+  imports: [Icon, TrafficLights, FocusTrap, RemoteWorkspaceBar],
   templateUrl: './web-app.html',
   styleUrl: './web-app.scss',
   encapsulation: ViewEncapsulation.None,
@@ -68,6 +71,10 @@ export class WebAppWindow {
   protected readonly lease: AppWindowLease | null;
   protected readonly win = inject(DesktopWindow);
   protected readonly app = webManifest(this.win);
+  /** 打开的是远程文件夹（ADESK-US-224）：窗口底部另有一条说明，保存冲突时弹窗。 */
+  protected readonly remoteFolder = isRemotePath(this.win.options.workspacePath ?? []);
+  /** 正在等用户处理保存冲突，应用不接收操作。 */
+  protected readonly asking = signal(false);
   /** 窗口里应用实例的状态，取自应用运行时；窗口关闭动画期间保持关闭前的样子，不闪成空白。 */
   protected readonly state = linkedSignal<AppInstanceState, WebAppState>({
     source: this.win.state,
@@ -95,13 +102,18 @@ export class WebAppWindow {
       orbit: connection.runtime,
       runtime,
       contexts: inject(DesktopAppContexts),
-      overlayBinding
+      overlayBinding,
+      ...(this.remoteFolder && {
+        prepareWorkspace: async () => services.get(await this.remoteWorkspaces()).prepare(this.win.options)
+      })
     });
     this.session = session;
     inject(DestroyRef).onDestroy(() => {
       this.lease?.dispose();
       session.dispose();
       connection.dispose();
+      if (this.remoteFolder)
+        void this.remoteWorkspaces().then(type => services.get(type).close(this.win.options.projectId!));
     });
     afterNextRender(() => {
       void this.startSession().catch((error: unknown) => {
@@ -142,6 +154,10 @@ export class WebAppWindow {
     return dragClipPath(region);
   }
 
+  protected focusIfForeground(): void {
+    if (this.wm.focused() === this.win) this.focusApp();
+  }
+
   private async openWorkspaceFile(request: { projectId: string; path: string }, signal: AbortSignal): Promise<void> {
     if (this.app.id !== 'vscode' || this.app.installScope !== 'preinstalled') return;
     try {
@@ -158,13 +174,13 @@ export class WebAppWindow {
     }
   }
 
+  private async remoteWorkspaces() {
+    return (await import('../../remote-folders/remote-workspaces')).RemoteWorkspaces;
+  }
+
   private async startSession(): Promise<void> {
     await this.lease?.ready;
     if (!this.win.closing()) await this.session.start(this.stage().nativeElement);
-  }
-
-  private focusIfForeground(): void {
-    if (this.wm.focused() === this.win) this.focusApp();
   }
 
   private focusApp(): void {

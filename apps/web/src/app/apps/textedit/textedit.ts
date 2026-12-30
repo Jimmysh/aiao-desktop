@@ -8,6 +8,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  runInInjectionContext,
   signal,
   untracked,
   viewChild
@@ -22,12 +23,13 @@ import {
   AlertDialogTitle
 } from '@ui-sdk/angular/alert-dialog';
 import { extensionOf, isTextName } from '../../disk/disk-kinds';
-import { samePath } from '../../disk/disk-path';
+import { type DiskPath, isRemotePath, parentOf, samePath } from '../../disk/disk-path';
+import { localIdOf } from '../../remote-folders/remote-nodes';
 import { appFilesOver } from '../../services/app-files';
 import { DesktopMenus } from '../../services/desktop-menus';
 import { DesktopWindow } from '../../services/desktop-window';
 import { FilePanels, FilePanelTicket } from '../../services/file-panels';
-import { FileSystem } from '../../services/file-system';
+import { describeDiskError, FileSystem } from '../../services/file-system';
 import { MenuEntry } from '../../services/menu';
 import { Toast } from '../../services/toast';
 import { WindowManager } from '../../services/window-manager';
@@ -62,8 +64,9 @@ const EMPTY_FORMAT = {
 };
 const isHtml = (name: string): boolean => ['html', 'htm'].includes(extensionOf(name));
 
-type DocumentChoice = 'save' | 'discard' | 'cancel';
-type EditorPrompt = 'close' | 'reload' | 'plain';
+const CHOICES = ['save', 'discard', 'overwrite', 'copy'] as const;
+type DocumentChoice = (typeof CHOICES)[number] | 'cancel';
+type EditorPrompt = 'close' | 'reload' | 'plain' | 'conflict';
 
 @Component({
   selector: 'app-textedit',
@@ -125,7 +128,8 @@ export class TextEditApp {
       ({
         close: 'apps.textedit.saveBeforeClose',
         reload: 'apps.textedit.discardAndReload',
-        plain: 'apps.textedit.makePlainText'
+        plain: 'apps.textedit.makePlainText',
+        conflict: 'apps.textedit.conflictTitle'
       })[this.prompt() ?? 'close']
   );
   protected readonly busy = computed(() => ['loading', 'saving'].includes(this.document.status()));
@@ -137,6 +141,7 @@ export class TextEditApp {
     if (this.document.status() === 'loading') return this.i18n.t('apps.textedit.loading');
     if (this.document.error()) return this.i18n.t('apps.textedit.notSaved');
     if (this.document.dirty() || !this.document.stamp()) return this.i18n.t('apps.textedit.unsaved');
+    if (localIdOf(this.document.stamp()?.remote ?? '') !== null) return this.i18n.t('apps.textedit.waitingUpload');
     return this.i18n.t('apps.textedit.saved');
   });
 
@@ -232,7 +237,7 @@ export class TextEditApp {
     });
     afterNextRender(() => {
       const path = this.win.options.node?.path;
-      if (path) void this.document.load(path);
+      if (path) void this.load(path);
       this.installEffects();
       this.dom.addEventListener('selectionchange', updateSelection);
       if (!path && this.dom.activeElement?.classList.contains('win')) this.doc().nativeElement.focus();
@@ -305,6 +310,7 @@ export class TextEditApp {
     const changesFormat =
       path && (richBody(this.document.text()) !== null) !== (richBody(this.document.savedText()) !== null);
     const saved = await this.document.save(asCopy || !!changesFormat);
+    if (!saved && this.conflicted()) return this.settleConflict();
     const error = this.document.error();
     if (saved) {
       this.rememberDocument();
@@ -317,12 +323,12 @@ export class TextEditApp {
     const path = this.document.path();
     if (!path || this.busy() || this.blocked()) return;
     if (this.document.dirty() && (await this.ask('reload')) !== 'discard') return;
-    await this.document.load(path);
+    await this.load(path);
   }
 
   protected closePrompt(event: AlertDialogOpenChange): void {
     const choice = event.returnValue;
-    this.choose(choice === 'save' || choice === 'discard' ? choice : 'cancel');
+    this.choose(CHOICES.find(value => value === choice) ?? 'cancel');
   }
 
   protected choose(choice: DocumentChoice): void {
@@ -404,6 +410,37 @@ export class TextEditApp {
     if (!range) return;
     this.restoreSelection(range);
     range.startContainer.parentElement?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** 远程文件夹里的文件两边都改过；本地磁盘上的冲突只提示，由用户重新载入或另存。 */
+  protected conflicted(): boolean {
+    const path = this.document.path();
+    return this.document.status() === 'conflict' && path !== null && isRemotePath(path);
+  }
+
+  /** 让用户选留哪一份；选好之前两份都还在。 */
+  protected async settleConflict(): Promise<boolean> {
+    const path = this.document.path()!;
+    const choice = await this.ask('conflict');
+    if (choice === 'copy') return this.save(true);
+    if (choice === 'discard') {
+      try {
+        await this.fs.remoteFiles.discard(path);
+        await this.document.load(path);
+      } catch (error) {
+        this.toast.show(describeDiskError(error));
+      }
+      return false;
+    }
+    if (choice !== 'overwrite') return false;
+    const saved = await this.document.save(false, true);
+    const error = this.document.error();
+    if (error) this.toast.show(error);
+    return saved;
+  }
+
+  private async load(path: DiskPath, quiet = false): Promise<void> {
+    if (!(await this.document.load(path, quiet)) && this.conflicted()) await this.settleConflict();
   }
 
   private formatMenu(): MenuEntry[] {
@@ -506,13 +543,23 @@ export class TextEditApp {
         const path = this.document.path();
         const node = path ? this.fs.nodeAt(path) : null;
         const stamp = untracked(() => this.document.stamp());
-        const changed = node && stamp && (node.date?.getTime() !== stamp.modified || node.bytes !== stamp.size);
+        const changed =
+          node && stamp && node.remote ? !!node.remote.version && node.remote.version !== stamp.remote
+          : node && stamp ? node.date?.getTime() !== stamp.modified || node.bytes !== stamp.size
+          : false;
         if (path && changed)
           untracked(() => {
-            if (!this.document.dirty() && !this.busy() && !this.prompt()) void this.document.load(path);
+            if (!this.document.dirty() && !this.busy() && !this.prompt()) void this.load(path, true);
           });
       },
       { injector: this.injector }
+    );
+    /* 远程文件要看着它所在的文件夹，别处改了才知道。 */
+    runInInjectionContext(this.injector, () =>
+      this.fs.follow(() => {
+        const path = this.document.path();
+        return path ? [parentOf(path)] : [];
+      })
     );
   }
 

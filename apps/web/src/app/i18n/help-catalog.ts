@@ -17,7 +17,9 @@ export const HELP_EN = {
     'Disk Utility → Erase replaces the files on Macintosh HD with the original files; app records and preferences stay. Settings → Apple Account → Sign Out also deletes app records, settings and earlier restore copies. Back up first. Neither action deletes an exported backup or data at a remote service.',
   'shell.help.remote.title': 'Remote data',
   'shell.help.remote.text':
-    'Weather and Maps contact external services. Open External Content in Desktop Help for the hosts and data sent. Aiao Code loads from its publisher. When you submit a cladue request, the paired gateway sends prompts, answers and any task files the model reads to the configured model. Usage may incur charges.',
+    'Weather and Maps contact external services. Open External Content in Desktop Help for the hosts and data sent. Aiao Code loads from its publisher. Folders and apps on a paired computer stay on that computer. You can use only what its owner shares in Mica, and changes you make are saved there.',
+  'shell.help.remote.coding':
+    'When you submit a cladue request, the paired gateway sends prompts, answers and any task files the model reads to the configured model. Usage may incur charges.',
   'shell.help.permissions.title': 'Permissions',
   'shell.help.permissions.text':
     'If the browser denies clipboard access, select the text and use the browser or system Copy command. Review permissions in the browser’s site settings before retrying. Importing a file copies the file you choose into Finder; it does not grant access to your entire disk. If persistent storage is denied, keep a downloaded backup.',
@@ -46,7 +48,9 @@ export const HELP_ZH = {
     '磁盘工具 → 抹掉会用出厂文件替换 Macintosh HD 上的文件，保留应用记录和偏好设置。设置 → Apple 账户 → 退出登录还会删除应用记录、设置和此前的恢复副本。请先备份。两种操作都不会删除已导出的备份或远程服务上的数据。',
   'shell.help.remote.title': '远程数据',
   'shell.help.remote.text':
-    '天气和地图会访问外部服务。要查看主机与发送的数据，请打开桌面帮助中的「外部内容」。Aiao Code 从发布方加载。提交 cladue 请求后，已配对的网关会向配置的模型发送提示词、回答和任务中读取的文件内容，可能产生费用。',
+    '天气和地图会访问外部服务。要查看主机与发送的数据，请打开桌面帮助中的「外部内容」。Aiao Code 从发布方加载。已配对电脑上的文件夹和应用仍在那台电脑上：你只能使用对方在 Mica 里共享的内容，所做的修改也保存在那台电脑上。',
+  'shell.help.remote.coding':
+    '提交 cladue 请求后，已配对的网关会向配置的模型发送提示词、回答和任务中读取的文件内容，可能产生费用。',
   'shell.help.permissions.title': '权限',
   'shell.help.permissions.text':
     '如果浏览器拒绝访问剪贴板，请选中文本，用浏览器或系统的拷贝命令；重试前可在浏览器站点设置中检查权限。导入只把你选定的文件复制到访达，不会授权访问整块硬盘。如果持久存储请求被拒，请保留一份下载的备份。',
