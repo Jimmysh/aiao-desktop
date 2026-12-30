@@ -31,6 +31,7 @@ export async function startLoopback(origin, config) {
 export async function startGateway(origin, config, tls) {
   if (origin === null && tls) throw new Error('An unrestricted desktop origin is only supported on loopback');
   const pairing = createPairing(origin, Date.now, config?.pairingCode);
+  const closing = new AbortController();
   const host = tls?.host ?? '127.0.0.1';
   const endpoint = () => new URL(`${tls ? 'https' : 'http'}://${host}:${server.address().port}`);
   const hostMatches = req => req.headers.host === endpoint().host;
@@ -49,6 +50,9 @@ export async function startGateway(origin, config, tls) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.writeHead(200).end(hostPage);
     }
+    /* 访达这类本机软件不带来源，也不经过配对，凭单独的挂载密码登录（D-39）。 */
+    if (config?.folders?.dav.serves(req.url) && hostMatches(req))
+      return void config.folders.dav.http(req, res, closing.signal);
     const source = req.headers.origin;
     if (!hostMatches(req) || !pairing.allows(source)) return respond(res, 403);
     res.setHeader('Access-Control-Allow-Origin', source);
@@ -111,6 +115,7 @@ export async function startGateway(origin, config, tls) {
       /* 先结束远程窗口再撤销配对，正在看的桌面才收得到「服务已停止」，而不是「配对已撤销」。 */
       const captured = config?.screen?.close();
       pairing.revoke();
+      closing.abort();
       tickets.clear();
       await captured;
       screen?.close();

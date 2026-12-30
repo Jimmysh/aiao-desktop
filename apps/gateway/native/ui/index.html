@@ -66,6 +66,50 @@
           </div>
           <ul id="folders" aria-label="共享的文件夹"></ul>
           <p id="folders-hint">把文件夹从「访达」拖进这个窗口，也能添加。</p>
+          <section class="card" id="webdav" aria-labelledby="webdav-title">
+            <div class="line">
+              <h3 id="webdav-title">在访达里打开（WebDAV）</h3>
+              <strong id="webdav-state" role="status">未开启</strong>
+            </div>
+            <p>不开网页桌面，也能把上面的文件夹挂载成一个磁盘，权限与上面设的相同。现在只能从这台 Mac 连接。</p>
+            <div id="webdav-login" hidden>
+              <dl>
+                <div>
+                  <dt>服务器地址</dt>
+                  <dd>
+                    <span id="webdav-address" dir="ltr"></span>
+                    <ui-button id="webdav-copy-address">
+                      <button class="link" aria-label="复制服务器地址" tabindex="0" type="button">复制</button>
+                    </ui-button>
+                  </dd>
+                </div>
+                <div>
+                  <dt>名称</dt>
+                  <dd id="webdav-user" dir="ltr"></dd>
+                </div>
+                <div>
+                  <dt>密码</dt>
+                  <dd>
+                    <span id="webdav-password" dir="ltr"></span>
+                    <ui-button id="webdav-copy-password">
+                      <button class="link" aria-label="复制密码" tabindex="0" type="button">复制</button>
+                    </ui-button>
+                  </dd>
+                </div>
+              </dl>
+              <p>
+                在访达里选「前往 →
+                连接服务器」，填服务器地址，再以注册用户的身份输入名称和密码。知道这些的人不用配对就能访问，请不要发给别人。
+              </p>
+            </div>
+            <div class="row">
+              <ui-button id="webdav-on"><button tabindex="0" type="button">开启挂载</button></ui-button>
+              <ui-button id="webdav-replace" hidden><button tabindex="0" type="button">更换密码</button></ui-button>
+              <ui-button id="webdav-off" hidden>
+                <button class="danger" tabindex="0" type="button">关闭挂载</button>
+              </ui-button>
+            </div>
+          </section>
           <ui-collapsible>
             <ui-collapsible-trigger>
               <button aria-expanded="false" tabindex="0" type="button">对方能做什么？</button>

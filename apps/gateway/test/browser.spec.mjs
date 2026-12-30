@@ -568,6 +568,45 @@ test(
   }
 );
 
+test(
+  '在访达里打开：只用键盘开启、复制地址和密码、更换密码和关闭；说明不用配对就能访问',
+  { timeout: 20000 },
+  async t => {
+    const { page, button, ask, accessible, errors } = await micaPage(t);
+    await page.getByText('服务运行中', { exact: true }).waitFor();
+    const section = page.getByRole('region', { name: '在访达里打开（WebDAV）' });
+    const state = section.getByRole('status');
+    assert.equal(await state.textContent(), '未开启');
+    const current = async () => (await ask({ action: 'status' })).webdav;
+    assert.equal((await current()).enabled, false);
+    assert.ok(await section.getByText(/不用配对就能访问/u).isHidden());
+
+    await button('开启挂载', section).press('Enter');
+    await section.getByText('已开启', { exact: true }).waitFor();
+    assert.ok(await button('关闭挂载', section).evaluate(node => node === document.activeElement));
+    const { address, user, password } = await current();
+    for (const text of [address, user, password]) await section.getByText(text, { exact: true }).waitFor();
+    await section.getByText(/不用配对就能访问/u).waitFor();
+    await accessible();
+    await button('复制服务器地址', section).press('Enter');
+    await page.getByText(/^已(?:复制|选中)服务器地址/u).waitFor();
+    await button('复制密码', section).press('Enter');
+    await page.getByText(/^已(?:复制|选中)密码/u).waitFor();
+    await button('更换密码', section).press('Enter');
+    await page.getByText(/^已更换密码/u).waitFor();
+    const next = (await current()).password;
+    assert.notEqual(next, password);
+    await section.getByText(next, { exact: true }).waitFor();
+    await button('关闭挂载', section).press('Enter');
+    await section.getByText('未开启', { exact: true }).waitFor();
+    assert.ok(await button('开启挂载', section).evaluate(node => node === document.activeElement));
+    assert.ok(await section.getByText(next, { exact: true }).isHidden());
+    assert.equal((await current()).enabled, false);
+    await accessible();
+    assert.deepEqual(errors, []);
+  }
+);
+
 test('远程文件夹不能用时说明原因，恢复后提示自己消失；从访达拖进来的按种类分开', { timeout: 30000 }, async t => {
   let blocked;
   const { page, tab, button, ask, actions, emit, accessible, errors, state } = await micaPage(t, {
@@ -611,6 +650,85 @@ test('远程文件夹不能用时说明原因，恢复后提示自己消失；�
   assert.ok(actions().includes('folder_permission'));
   blocked = undefined;
   await settings.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+});
+
+test('不是中文的系统上全部显示英文，窄窗口也放得下', { timeout: 40000 }, async t => {
+  let permitted = false;
+  const picked = [];
+  const { page, tab, button, emit, requests, accessible, errors, state } = await micaPage(t, {
+    locale: 'fr-FR',
+    viewport: { width: 480, height: 520 },
+    answer: ({ action }) =>
+      action === 'choose_folders' ? picked
+      : action === 'screen_check' ? { permitted, controllable: false }
+      : undefined
+  });
+  /* 藏着的提示和对话框也要换：它们都已经在页面里。 */
+  const leftovers = () =>
+    page.evaluate(() => {
+      const found = [];
+      const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      while (nodes.nextNode()) {
+        const { data, attributes = [] } = nodes.currentNode;
+        found.push(data ?? '', ...[...attributes].map(({ value }) => value));
+      }
+      return found.filter(text => /\p{Script=Han}/u.test(text));
+    });
+  await page.getByText('Service running', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+  assert.deepEqual(await leftovers(), []);
+  const names = ['Remote Folders', 'Remote Window', 'Pairing', 'Settings', 'Help'];
+  assert.deepEqual(await page.getByRole('tab').allTextContents(), names);
+  for (const name of names) {
+    await tab(name).click();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
+    assert.ok(await page.locator('main').evaluate(node => node.scrollWidth <= node.clientWidth), name);
+    await accessible();
+  }
+
+  const site = join(await realpath(state), 'Site');
+  await mkdir(site);
+  await tab('Remote Folders').click();
+  picked.push(site, '/', '/Library');
+  await button('Add Folder…').press('Enter');
+  await page.getByText('Now sharing “Site”. Desktops can only view files.', { exact: true }).waitFor();
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'Not added: “/” (a whole disk can’t be shared); “Library” (system folders can’t be shared).' })
+    .waitFor();
+  await page
+    .getByRole('radiogroup', { name: 'Access to “Site”' })
+    .getByRole('radio', { name: 'Read and Write' })
+    .click();
+  await button('Allow Changes', page.getByRole('dialog', { name: 'Allow changes to files in “Site”?' })).press('Enter');
+  await page.getByText('Paired desktops can now change files in “Site”.', { exact: true }).waitFor();
+  const mount = page.getByRole('region', { name: 'Open in Finder (WebDAV)' });
+  await button('Turn On', mount).press('Enter');
+  await button('Turn Off', mount).waitFor();
+  await button('Rename “Site”').press('Enter');
+  const naming = page.getByRole('dialog', { name: 'Rename' });
+  await naming.getByLabel('Name on the desktop').fill('a/b');
+  await naming.getByLabel('Name on the desktop').press('Enter');
+  await naming.getByRole('alert').filter({ hasText: 'up to 100 characters' }).waitFor();
+  assert.deepEqual(await leftovers(), []);
+  await accessible();
+  await page.keyboard.press('Escape');
+
+  await emit('tauri://drag-drop', { paths: ['/Applications/TextEdit.app', '/Applications/Terminal.app'] });
+  await page.getByText(/^Added TextEdit\.Items not added: 1\./u).waitFor();
+  await page.getByText('macOS screen recording access is missing', { exact: true }).waitFor();
+  permitted = true;
+  await button('Turn On Remote Window').press('Enter');
+  await page.getByText('On · View Only', { exact: true }).waitFor();
+  await page.getByText(/^(?:4 hr 0 min|3 hr 59 min) left$/u).waitFor();
+  await page.getByText('No one is viewing now.', { exact: true }).waitFor();
+  await button('Add App').press('Enter');
+  await page.getByRole('dialog', { name: 'Add App' }).getByRole('heading', { name: 'Running now' }).waitFor();
+  assert.deepEqual(await leftovers(), []);
+  await accessible();
+  /* 菜单栏和系统的选择面板由宿主显示，语言由界面告诉它。 */
+  assert.equal(requests.find(({ action }) => action === 'prepare').english, true);
   assert.deepEqual(errors, []);
 });
 

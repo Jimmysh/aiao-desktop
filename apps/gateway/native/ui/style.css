@@ -177,6 +177,7 @@ ui-tabs-panel {
 /* 状态：圆点加文字，不只靠颜色 */
 #state::before,
 #screen-state::before,
+#webdav-state::before,
 #coding-state::before {
   content: '';
   display: inline-block;
@@ -191,6 +192,7 @@ ui-tabs-panel {
 }
 #state.online::before,
 #screen-state.online::before,
+#webdav-state.online::before,
 #coding-state.online::before {
   background: currentColor;
   border-color: currentColor;
@@ -540,6 +542,16 @@ ui-collapsible-panel p {
 }
 #folders .problem {
   color: var(--bad);
+}
+#webdav-login,
+#webdav dl {
+  display: grid;
+  gap: 8px;
+}
+#webdav-address,
+#webdav-password {
+  -webkit-user-select: all;
+  user-select: all;
 }
 
 /* 弹窗 */

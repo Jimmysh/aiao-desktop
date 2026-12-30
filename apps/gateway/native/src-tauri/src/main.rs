@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
     time::Duration,
 };
 use tauri::{
@@ -28,6 +29,8 @@ struct Prepared {
     runtime: Mutex<Option<Runtime>>,
     /// 下载可能要几分钟，只挡住另一次准备，不挡住查状态和停止共享。
     busy: Mutex<()>,
+    /// 界面用的是英文还是中文，菜单栏跟它一致；远程窗口开启之前界面一定已经说过。
+    english: AtomicBool,
 }
 type Service = Mutex<Option<Server>>;
 type ProviderOffer = std::sync::Mutex<Option<String>>;
@@ -36,20 +39,31 @@ const SCREEN_OFF: &str = "screen_off";
 const SHOW: &str = "show";
 
 /// 菜单栏提示：远程窗口开启期间一直显示，写明正在被谁查看；没有开启时不显示。
-fn screen_notice(status: &Value) -> Option<(&'static str, String)> {
+fn screen_notice(status: &Value, english: bool) -> Option<(&'static str, String)> {
     let screen = status.get("screen")?;
     if screen["enabled"] != true {
         return None;
     }
     let control = screen["mode"] == "control";
     let viewer = &screen["viewer"];
-    Some(match (viewer["origin"].as_str(), viewer["app"].as_str()) {
-        (Some(origin), Some(app)) if control => (
+    let watched = viewer["origin"].as_str().zip(viewer["app"].as_str());
+    Some(match (watched, control, english) {
+        (Some((origin, app)), true, false) => (
             "正在被操作",
             format!("{origin} 正在查看并可操作「{app}」的窗口"),
         ),
-        (Some(origin), Some(app)) => ("正在被查看", format!("{origin} 正在查看「{app}」的窗口")),
-        _ => ("远程窗口已开启", "现在没有人在查看".into()),
+        (Some((origin, app)), true, true) => (
+            "Being controlled",
+            format!("{origin} is viewing and can control “{app}”"),
+        ),
+        (Some((origin, app)), false, false) => {
+            ("正在被查看", format!("{origin} 正在查看「{app}」的窗口"))
+        }
+        (Some((origin, app)), false, true) => {
+            ("Being viewed", format!("{origin} is viewing “{app}”"))
+        }
+        (None, _, false) => ("远程窗口已开启", "现在没有人在查看".into()),
+        (None, _, true) => ("Remote Window on", "No one is viewing now".into()),
     })
 }
 
@@ -182,6 +196,7 @@ async fn dispatch(
                 | "folder_remove"
                 | "folder_check"
                 | "folder_permission"
+                | "webdav_change"
                 | "app_add"
                 | "app_remove"
                 | "app_choices"
@@ -201,8 +216,8 @@ async fn dispatch(
         _ if temporary || action == "start" => *slot = Some(Server::launch(runtime, tools)?),
         "status" | "settings" | "models" | "test_model" | "model_result" | "replace_code"
         | "folder_add" | "folder_change" | "folder_remove" | "folder_check"
-        | "folder_permission" | "app_add" | "app_remove" | "app_choices" | "app_icons"
-        | "screen_check" | "screen_permission" | "screen_on" | "screen_off" => (),
+        | "folder_permission" | "webdav_change" | "app_add" | "app_remove" | "app_choices"
+        | "app_icons" | "screen_check" | "screen_permission" | "screen_on" | "screen_off" => (),
         _ => return Err("无效操作。"),
     }
     let server = slot.as_mut().ok_or("请先启动服务。")?;
@@ -237,6 +252,7 @@ async fn gateway(
     let resources = app.path().resource_dir().map_err(|_| "找不到内置服务。")?;
     let root = resources.join("runtime");
     if request["action"] == "prepare" {
+        prepared.english.store(request["english"] == true, Relaxed);
         let _busy = prepared.busy.lock().await;
         let home = app.path().home_dir().map_err(|_| "找不到用户目录。")?;
         let cache = app
@@ -283,8 +299,8 @@ fn show_window(app: &tauri::AppHandle) {
 
 fn watch_screen(app: &tauri::App) -> tauri::Result<()> {
     let viewer = MenuItem::new(app, "", false, None::<&str>)?;
-    let show = MenuItem::with_id(app, SHOW, "打开 Mica", true, None::<&str>)?;
-    let stop = MenuItem::with_id(app, SCREEN_OFF, "停止并关闭远程窗口", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, SHOW, "", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, SCREEN_OFF, "", true, None::<&str>)?;
     let tray = TrayIconBuilder::new()
         .menu(&Menu::with_items(app, &[&viewer, &show, &stop])?)
         .on_menu_event(|app, event| {
@@ -305,16 +321,22 @@ fn watch_screen(app: &tauri::App) -> tauri::Result<()> {
         let mut shown = None;
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            let english = app.state::<Prepared>().english.load(Relaxed);
             let notice = quiet(&app.state::<Service>(), "status")
                 .await
-                .as_ref()
-                .and_then(screen_notice);
+                .and_then(|status| screen_notice(&status, english));
             if notice == shown {
                 continue;
             }
             if let Some((title, detail)) = &notice {
                 let _ = tray.set_title(Some(title));
                 let _ = viewer.set_text(detail);
+                let _ = show.set_text(if english { "Open Mica" } else { "打开 Mica" });
+                let _ = stop.set_text(if english {
+                    "Stop and Turn Off Remote Window"
+                } else {
+                    "停止并关闭远程窗口"
+                });
             }
             let _ = tray.set_visible(notice.is_some());
             shown = notice;
@@ -334,11 +356,11 @@ async fn choose_projects() -> Option<String> {
 
 /// 从访达选要共享的应用；是不是能共享的应用由服务判断。
 #[tauri::command]
-async fn choose_apps() -> Vec<String> {
+async fn choose_apps(title: String) -> Vec<String> {
     let files = rfd::AsyncFileDialog::new()
-        .set_title("选择要共享的应用")
+        .set_title(title)
         .set_directory("/Applications")
-        .add_filter("应用", &["app"])
+        .add_filter("app", &["app"])
         .pick_files()
         .await;
     paths(files)
@@ -346,9 +368,9 @@ async fn choose_apps() -> Vec<String> {
 
 /// 选要共享的文件夹；是不是能共享的位置由服务判断。
 #[tauri::command]
-async fn choose_folders() -> Vec<String> {
+async fn choose_folders(title: String) -> Vec<String> {
     let folders = rfd::AsyncFileDialog::new()
-        .set_title("选择要共享的文件夹")
+        .set_title(title)
         .pick_folders()
         .await;
     paths(folders)
@@ -444,33 +466,45 @@ mod tests {
 
     #[test]
     fn menu_bar_names_the_viewer_only_while_sharing() {
-        assert_eq!(screen_notice(&json!({})), None);
-        assert_eq!(
-            screen_notice(&json!({"screen":{"enabled":false,"reason":"expired","viewer":null}})),
-            None
-        );
-        assert_eq!(
-            screen_notice(&json!({"screen":{"enabled":true,"viewer":null}})),
-            Some(("远程窗口已开启", "现在没有人在查看".into()))
-        );
-        assert_eq!(
-            screen_notice(
-                &json!({"screen":{"enabled":true,"viewer":{"origin":"https://desktop.aiao.io","app":"文本编辑"}}})
-            ),
-            Some((
+        let off = json!({"screen":{"enabled":false,"reason":"expired","viewer":null}});
+        for english in [false, true] {
+            assert_eq!(screen_notice(&json!({}), english), None);
+            assert_eq!(screen_notice(&off, english), None);
+        }
+        let idle = json!({"screen":{"enabled":true,"viewer":null}});
+        let viewer = json!({"origin":"https://desktop.aiao.io","app":"TextEdit"});
+        let viewed = json!({"screen":{"enabled":true,"viewer":viewer}});
+        let controlled = json!({"screen":{"enabled":true,"mode":"control","viewer":viewer}});
+        for (status, english, title, detail) in [
+            (&idle, false, "远程窗口已开启", "现在没有人在查看"),
+            (&idle, true, "Remote Window on", "No one is viewing now"),
+            (
+                &viewed,
+                false,
                 "正在被查看",
-                "https://desktop.aiao.io 正在查看「文本编辑」的窗口".into()
-            ))
-        );
-        assert_eq!(
-            screen_notice(
-                &json!({"screen":{"enabled":true,"mode":"control","viewer":{"origin":"https://desktop.aiao.io","app":"微信"}}})
+                "https://desktop.aiao.io 正在查看「TextEdit」的窗口",
             ),
-            Some((
+            (
+                &viewed,
+                true,
+                "Being viewed",
+                "https://desktop.aiao.io is viewing “TextEdit”",
+            ),
+            (
+                &controlled,
+                false,
                 "正在被操作",
-                "https://desktop.aiao.io 正在查看并可操作「微信」的窗口".into()
-            ))
-        );
+                "https://desktop.aiao.io 正在查看并可操作「TextEdit」的窗口",
+            ),
+            (
+                &controlled,
+                true,
+                "Being controlled",
+                "https://desktop.aiao.io is viewing and can control “TextEdit”",
+            ),
+        ] {
+            assert_eq!(screen_notice(status, english), Some((title, detail.into())));
+        }
     }
 
     #[test]
@@ -507,6 +541,7 @@ mod tests {
             "folder_remove",
             "folder_check",
             "folder_permission",
+            "webdav_change",
             "app_add",
             "app_choices",
             "screen_check",

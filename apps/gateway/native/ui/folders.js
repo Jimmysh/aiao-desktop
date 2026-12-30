@@ -13,6 +13,7 @@ import {
   value,
   watch
 } from './bridge.js';
+import { t } from './text.js';
 
 const problems = {
   checking: '正在检查能不能访问。如果 macOS 弹出询问，请在那里选择。',
@@ -39,7 +40,7 @@ function access(path) {
     node.setAttribute('value', item);
     return node;
   };
-  const control = element('ui-segmented-control', {}, choice('read', '只读'), choice('write', '可读写'));
+  const control = element('ui-segmented-control', {}, choice('read', t('只读')), choice('write', t('可读写')));
   control.setAttribute('default-value', 'read');
   control.addEventListener('valuechange', () =>
     queueMicrotask(async () => {
@@ -49,7 +50,7 @@ function access(path) {
       if (wanted) return confirmWrites(folder);
       const { error } = await change('folder_change', { path, writable: false });
       if (error) return (control.value = 'write');
-      showNotice(`「${folder.name}」已改为只读。`);
+      showNotice(t`「${folder.name}」已改为只读。`);
     })
   );
   return control;
@@ -59,13 +60,13 @@ function createRow(path) {
   const name = element('strong');
   const problem = element('p', { className: 'problem' });
   const control = access(path);
-  const rename = button('改名…', '', () => openRename(rows.get(path).folder));
-  const settings = button('打开系统设置', '', () => change('folder_permission'));
-  const remove = button('移除', 'danger', async () => {
+  const rename = button(t('改名…'), '', () => openRename(rows.get(path).folder));
+  const settings = button(t('打开系统设置'), '', () => change('folder_permission'));
+  const remove = button(t('移除'), 'danger', async () => {
     const { folder } = rows.get(path);
     const { error } = await change('folder_remove', { path });
     if (error) return;
-    showNotice(`不再共享「${folder.name}」。文件还在这台 Mac 上。`);
+    showNotice(t`不再共享「${folder.name}」。文件还在这台 Mac 上。`);
     focusButton('folder-add');
   });
   const line = element('div', { className: 'line' });
@@ -80,13 +81,13 @@ function createRow(path) {
     show(folder) {
       this.folder = folder;
       const waiting = folder.state === 'checking' && !current().endpoint;
-      const text = (!waiting && problems[folder.state]) || '';
+      const text = !waiting && problems[folder.state] ? t(problems[folder.state]) : '';
       if (name.textContent !== folder.name) name.textContent = folder.name;
       if (problem.textContent !== text) problem.textContent = text;
       settings.parentElement.hidden = folder.state !== 'privacy';
-      control.setAttribute('aria-label', `「${folder.name}」的权限`);
-      rename.setAttribute('aria-label', `给「${folder.name}」改名`);
-      remove.setAttribute('aria-label', `移除「${folder.name}」`);
+      control.setAttribute('aria-label', t`「${folder.name}」的权限`);
+      rename.setAttribute('aria-label', t`给「${folder.name}」改名`);
+      remove.setAttribute('aria-label', t`移除「${folder.name}」`);
       /* 正在确认时先不动，确认完再以服务的回答为准。 */
       if (allowing?.path !== folder.path) control.value = folder.writable ? 'write' : 'read';
     }
@@ -128,11 +129,12 @@ window.addEventListener('focus', () => current().settings?.folders.length && voi
 export async function addFolders(paths) {
   const { error, added, refused } = await change('folder_add', { paths });
   if (error) return '';
-  if (refused.length) showError(`没有添加${refused.map(reason => `「${reason.replace('：', '」：')}`).join('；')}。`);
-  return added.length ? `已共享「${added.join('」「')}」，桌面现在只能看。` : '';
+  const reasons = refused.map(({ name, reason }) => t`「${name}」：${t(reason)}`);
+  if (reasons.length) showError(t`没有添加${reasons.join(t('；'))}。`);
+  return added.length ? t`已共享「${added.join(t('」「'))}」，桌面现在只能看。` : '';
 }
 onAction('folder-add', async () => {
-  const paths = await invoke('choose_folders');
+  const paths = await invoke('choose_folders', { title: t('选择要共享的文件夹') });
   if (paths.length) showNotice(await addFolders(paths));
 });
 
@@ -155,7 +157,7 @@ field('rename-form').onsubmit = async event => {
 
 function confirmWrites(folder) {
   allowing = folder;
-  setText('allow-title', `允许修改「${folder.name}」里的文件？`);
+  setText('allow-title', t`允许修改「${folder.name}」里的文件？`);
   field('allowing').open = true;
 }
 /** 取消、按 Esc 和点外面都算保持只读。 */
@@ -171,5 +173,5 @@ onAction('allow-now', async () => {
   const { path, name } = allowing;
   const { error } = await change('folder_change', { path, writable: true });
   field('allowing').open = false;
-  if (!error) showNotice(`已配对的桌面可以修改「${name}」里的文件。`);
+  if (!error) showNotice(t`已配对的桌面可以修改「${name}」里的文件。`);
 });

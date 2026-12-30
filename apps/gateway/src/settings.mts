@@ -18,6 +18,9 @@ export interface Settings {
   baseUrl: string;
   /** 共享的文件夹（ADESK-US-223）。 */
   folders: SharedFolder[];
+  /** 能不能用 WebDAV 挂载这些文件夹（ADESK-US-228），以及它单独的密码；第一次开启时才生成。 */
+  webdav: boolean;
+  webdavPassword: string;
   /** 远程窗口的应用名单、时长和能不能操作。只是记住选择，开启仍要本人点。 */
   apps: ScreenApp[];
   hours: number;
@@ -50,9 +53,10 @@ function readFolders(value: unknown): SharedFolder[] {
 
 /** 逐项校验：一项坏了只有那一项回到默认，不连累其余的。 */
 export function parseSettings(value: unknown): Settings {
-  const { code, origin, port, projectsRoot, auth, baseUrl, folders, apps, hours, control } = (value ?? {}) as Partial<
-    Record<keyof Settings, unknown>
-  >;
+  const stored = (value ?? {}) as Partial<Record<keyof Settings, unknown>>;
+  const { code, origin, port, projectsRoot, auth, baseUrl, folders, webdav, webdavPassword } = stored;
+  const { apps, hours, control } = stored;
+  const mountable = strongFixedCode(webdavPassword);
   return {
     code: strongFixedCode(code) ? code : randomFixedCode(),
     origin: text(origin, 2048) ? origin : 'https://desktop.aiao.io',
@@ -61,6 +65,8 @@ export function parseSettings(value: unknown): Settings {
     auth: auth === 'api' || auth === 'local' ? auth : 'off',
     baseUrl: text(baseUrl, 2048) ? baseUrl : '',
     folders: readFolders(folders),
+    webdav: mountable && webdav === true,
+    webdavPassword: mountable ? webdavPassword : '',
     apps: readApps(apps),
     hours: SCREEN_HOURS.find(allowed => allowed === hours) ?? 4,
     control: control === true
@@ -84,7 +90,7 @@ export async function loadSettings(directory: string): Promise<Settings> {
   return settings;
 }
 
-/** 里面有配对码，目录和文件都只有本人能读。先写临时文件再改名，中途断电不会留下半份。 */
+/** 里面有配对码和挂载密码，目录和文件都只有本人能读。先写临时文件再改名，中途断电不会留下半份。 */
 export async function saveSettings(directory: string, settings: Settings): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await chmod(directory, 0o700);

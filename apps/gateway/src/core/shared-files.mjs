@@ -1,6 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, open, opendir, readlink, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
+import {
+  chmod,
+  link,
+  lstat,
+  mkdir,
+  open,
+  opendir,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+  statfs,
+  symlink
+} from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { failure, inside } from './shared-folders.mjs';
 import { lockedName, maybeKeyFile, newName, plainSegment, TEMPORARY } from './shared-names.mjs';
@@ -153,6 +167,7 @@ export function sharedFiles(folders) {
       ...row,
       kind,
       size: kind === 'file' && !blocked ? Number(info.size) : 0,
+      created: Number(info.birthtimeMs),
       modified: Number(info.mtimeMs),
       updatedAt: new Date(Number(changed)).toISOString(),
       version: versionOf(info),
@@ -172,6 +187,7 @@ export function sharedFiles(folders) {
         path: '',
         kind: 'directory',
         size: 0,
+        created: Number(info.birthtimeMs),
         modified: Number(info.mtimeMs),
         updatedAt: new Date(Number(info.ctimeMs)).toISOString(),
         version: versionOf(info)
@@ -340,7 +356,8 @@ export function sharedFiles(folders) {
     return join(await directoryAt(folder, parent), name);
   }
 
-  async function move(shareId, path, version, to) {
+  /** `replace` 是目标上那个文件的版本，给了才能替换它；替换后权限位不变。 */
+  async function move(shareId, path, version, to, { replace } = {}) {
     const folder = share(shareId, { write: true });
     const from = await source(folder, path, version);
     const target = await destination(folder, to);
@@ -348,9 +365,20 @@ export function sharedFiles(folders) {
     const there = await absent(target);
     /* 不区分大小写的磁盘上只改大小写时，新名字指向自己。 */
     if (there && there.ino === from.info.ino && there.dev === from.info.dev) await rename(from.absolute, target);
-    else if (there) throw failure('exists');
-    else await placeNew(from.absolute, target, { directory: from.directory || from.link });
+    else if (there) {
+      if (replace === undefined || !there.isFile() || from.directory || from.link) throw failure('exists');
+      if (versionOf(there) !== replace) throw failure('conflict');
+      if (maybeKeyFile(target) && (await isPrivateKey(target))) throw failure('locked');
+      await chmod(from.absolute, Number(there.mode) & 0o777);
+      await rename(from.absolute, target);
+    } else await placeNew(from.absolute, target, { directory: from.directory || from.link });
     return entry(shareId, to);
+  }
+
+  /** 共享所在磁盘的空间，单位是字节。 */
+  async function space(shareId) {
+    const { bsize, blocks, bfree, bavail } = await statfs(share(shareId).path);
+    return { available: bavail * bsize, used: (blocks - bfree) * bsize };
   }
 
   /** 走遍一个文件夹，不跟随链接。里面有锁定的条目时由调用方决定怎么办；`tolerant` 时跳过打不开的子文件夹。 */
@@ -518,6 +546,7 @@ export function sharedFiles(folders) {
     move,
     copy,
     summary,
+    space,
     remove,
     search,
     /** 给变化通知和 Git 用：核对过的文件夹真实路径。 */

@@ -42,7 +42,7 @@
 | 6    | [ADESK-US-224 用 Aiao Code 开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)阶段 A：已实现，还差更多文本类型，要改 Aiao Code | 第 5 项                                      |
 | 7    | 以上四个故事的局域网档                                                                                                                           | 两台电脑；US-210 阶段 B；US-221              |
 | 8    | US-224 阶段 B：大项目按需载入、远程改动自动出现、能编辑更多类型的文件                                                                            | 第 6 项；Orbit 与 Aiao Code 各自的故事先发布 |
-| 9    | [ADESK-US-228 用 WebDAV 挂载](stories/application/ADESK-US-228-webdav-mount.md)：先做原型和本机档，局域网档才真正有用                            | 第 3 项；局域网档要 US-210 阶段 B            |
+| 9    | [ADESK-US-228 用 WebDAV 挂载](stories/application/ADESK-US-228-webdav-mount.md)：本机档的代码已完成，差真实访达里的验收；局域网档才真正有用      | 第 3 项；局域网档要 US-210 阶段 B            |
 
 ## 远程窗口与网关（2026-12-28）
 

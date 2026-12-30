@@ -24,7 +24,11 @@ import {
 import { available, connect, readOffer } from './coding.js';
 import './drop.js';
 import './pairing.js';
+import { english, t, translatePage } from './text.js';
+import './webdav.js';
 import { check } from './windows.js';
+
+translatePage();
 
 const pages = field('pages');
 const wide = matchMedia('(min-width: 720px)');
@@ -34,7 +38,7 @@ turn();
 /* 结果只跟刚才那一页有关，换页就收起来；错误要留着。 */
 pages.addEventListener('valuechange', () => showNotice());
 
-const sources = { local: '本机', cache: '缓存', download: '已下载' };
+const sources = { local: t('本机'), cache: t('缓存'), download: t('已下载') };
 const using = {};
 let ready = false;
 /** 正在启动或重启；期间不显示「已停止」，也不能再点一次。 */
@@ -45,11 +49,13 @@ watch(({ endpoint, pairedOrigin, settings, unsaved }) => {
   field('state').classList.toggle('online', online);
   setText(
     'state',
-    online ? '服务运行中'
-    : busy ? '正在启动'
-    : '服务已停止'
+    t(
+      online ? '服务运行中'
+      : busy ? '正在启动'
+      : '服务已停止'
+    )
   );
-  setText('connected', pairedOrigin ? `${new URL(pairedOrigin).host} 已连接` : '');
+  setText('connected', pairedOrigin ? t`${new URL(pairedOrigin).host} 已连接` : '');
   field('start').hidden = online || busy;
   field('stop').hidden = !online;
   field('unsaved').hidden = !unsaved;
@@ -112,7 +118,7 @@ onAction('start', resume);
 function showProgress({ payload: { component, host, received, total } }) {
   field('transfer').hidden = false;
   field('progress').value = Math.floor((received / total) * 100);
-  setText('stage', received === total ? `正在校验并安装 ${component}…` : `正在从 ${host} 下载 ${component}…`);
+  setText('stage', received === total ? t`正在校验并安装 ${component}…` : t`正在从 ${host} 下载 ${component}…`);
   const mib = size => (size / 1024 / 1024).toFixed(1);
   field('amount').textContent = `${mib(received)} / ${mib(total)} MiB`;
 }
@@ -121,17 +127,17 @@ function showProgress({ payload: { component, host, received, total } }) {
 async function prepare(coding) {
   if (coding ? using.claude : ready) return true;
   showError();
-  setText('stage', coding ? '正在准备 Claude Code…' : '正在检查这台 Mac 上的 Node.js…');
+  setText('stage', coding ? '正在准备 Claude Code…' : t('正在检查这台 Mac 上的 Node.js…'));
   field('preparing').hidden = false;
   field('transfer').hidden = true;
   try {
-    Object.assign(using, await invoke('gateway', { request: { action: 'prepare', coding } }));
+    Object.assign(using, await invoke('gateway', { request: { action: 'prepare', coding, english } }));
     ready = true;
     const claude = using.claude ? ` · Claude Code：${sources[using.claude]}` : '';
-    setText('sources', `Node.js：${sources[using.node]}${claude}`);
+    setText('sources', t`Node.js：${sources[using.node]}${claude}`);
     return true;
   } catch (error) {
-    showError(String(error), !coding);
+    showError(t(String(error)), !coding);
     return false;
   } finally {
     field('preparing').hidden = true;
@@ -153,7 +159,7 @@ async function boot() {
   busy = true;
   await refresh();
   busy = false;
-  if (!current().settings) return showError('无法读取设置，请重试。', true);
+  if (!current().settings) return showError(t('无法读取设置，请重试。'), true);
   void check();
   if (!current().endpoint) await resume();
   await readOffer();

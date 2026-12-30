@@ -19,7 +19,13 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
  */
 export async function micaPage(
   t,
-  { answer = () => undefined, coding = false, viewport = { width: 900, height: 680 }, colorScheme } = {}
+  {
+    answer = () => undefined,
+    coding = false,
+    viewport = { width: 900, height: 680 },
+    colorScheme,
+    locale = 'zh-CN'
+  } = {}
 ) {
   const ui = new URL(coding ? 'gateway-ui-coding/' : 'gateway-ui/', dist);
   const { env, cli, state } = await fixture(t, { coding });
@@ -67,7 +73,7 @@ export async function micaPage(
 
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await (await browser.newContext({ viewport, colorScheme })).newPage();
+  const page = await (await browser.newContext({ viewport, colorScheme, locale })).newPage();
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

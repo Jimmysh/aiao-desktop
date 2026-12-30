@@ -1,13 +1,13 @@
 ---
 id: ADESK-US-226
 title: 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主
-status: In Progress
+status: Done
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-30
 updated: 2026-12-30
 tags: [application, remote, claude, coding, gateway, macos]
-dependsOn: [ADESK-US-210]
+dependsOn: []
 capabilities: []
 ---
 
@@ -49,13 +49,11 @@ capabilities: []
 | 5   | 旧桌面登记过只授权编码的目标                               | 打开「设置 → 远程目标」                          | 登记保留，说明编码已暂停，可以补选其他能力或删除；连接和配对照常                                             | ✅   |
 | 6   | 暂停后的 Mica                                              | 绕过界面直接请求编码和回显                       | 网关不提供这些能力，明确拒绝                                                                                 | ✅   |
 | 7   | 按说明打开恢复开关构建                                     | 启动 Mica 和桌面，跑现有的编码回归               | 入口恢复，原有对话记录可见，回归通过                                                                         | ✅   |
-| 8   | 使用键盘或读屏                                             | 走完 AC#1、AC#5                                  | 每一步都能只用键盘完成，文案中英双语                                                                         | ⚠️   |
+| 8   | 使用键盘或读屏                                             | 走完 AC#1、AC#5                                  | 每一步都能只用键盘完成，文案中英双语                                                                         | ✅   |
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
 验收证据见[台账](../../plans/ADESK-US-226-evidence.md)。编码相关的网关测试和浏览器回归在带编码的构建上继续跑，CI 也跑，避免代码在暂停期间坏掉。
-
-只剩 AC#8 有保留：两边都能只用键盘完成，桌面随系统语言中英切换，但 Mica 的界面从来只有中文。
 
 ## 技术笔记
 
@@ -63,11 +61,13 @@ capabilities: []
 - 命令行版网关不受开关影响：操作者配置了模型凭据就提供编码能力，默认构建的桌面不使用它。
 - 登记目标后可以用「添加能力…」补加，不用删了重登。旧登记里的编码授权留着，恢复后直接能用。
 - 默认构建的桌面第一次打开时，会把固定在程序坞里的 cladue 去掉。恢复后要重新固定。
+- 目标登记和能力声明用的是 [US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 已交付的阶段 A。本故事不涉及它的局域网部分，故不列为硬依赖。
 - 受影响的故事：[US-213](ADESK-US-213-remote-coding-client.md) 和 [US-214](ADESK-US-214-working-tree-overlay-sync.md) 暂停；[US-217](ADESK-US-217-cladue-settings-and-quit.md) 和 [US-218](ADESK-US-218-cladue-remember-pairing.md) 保持已完成，行为随 cladue 一起隐藏。
 
 ## 实现文件
 
 - [apps/gateway/src/features.mts](../../../apps/gateway/src/features.mts)、[build-ui.mjs](../../../apps/gateway/native/build-ui.mjs) — Mica 的开关，服务与界面各一处
+- [text.js](../../../apps/gateway/native/ui/text.js)、[en.js](../../../apps/gateway/native/ui/en.js) — Mica 界面的中英文
 - [apps/web/src/app/features.ts](../../../apps/web/src/app/features.ts)、[project.json](../../../apps/web/project.json) — 桌面的开关与构建配置
 - [desktop-apps.ts](../../../apps/web/src/app/services/desktop-apps.ts)、[application-registry.ts](../../../apps/web/src/app/services/application-registry.ts)、[window-layout-model.ts](../../../apps/web/src/app/services/window-layout-model.ts) — 应用登记、程序坞与窗口恢复
 - [remote-targets.ts](../../../apps/web/src/app/services/remote-targets.ts)、[remote-target-pane.ts](../../../apps/web/src/app/apps/settings/panes/remote-target-pane.ts) — 目标能力与「添加能力…」

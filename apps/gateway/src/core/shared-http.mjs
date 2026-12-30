@@ -1,90 +1,28 @@
-import { createHash } from 'node:crypto';
-import { pipeline } from 'node:stream/promises';
 import { reasonOf } from './shared-files.mjs';
 import { failure } from './shared-folders.mjs';
 import { GIT_STATUS } from './shared-git.mjs';
+import { STATUS as COMMON, drain, etag, readBody, readTag, receiveFile, sendFile } from './shared-transfer.mjs';
 
 /** 接口版本写在路径里；不兼容的改动换新的版本号。 */
 export const SHARED_PREFIX = '/files/';
 const VERSION = 'v1/';
 const JSON_LIMIT = 256 * 1024;
-const JSON_TIMEOUT_MS = 5000;
-/** 传内容时两次数据之间最长的空档；停住不发也不断开的连接到时就放弃。 */
-const IDLE_MS = 60_000;
-/** 出错时先收完这么多剩余内容再回应；直接断开的话，浏览器只看到网络错误，看不到原因。 */
-const DRAIN_LIMIT = 8 * 1024 * 1024;
 const MAX_IDS = 1000;
 /** 记住多少个「标识 → 位置」。桌面总是先列出再按标识取，记不住的会重新列出。 */
 const MAX_LOCATIONS = 200_000;
 
-const STATUS = {
-  invalid: 400,
-  not_directory: 400,
-  is_directory: 400,
-  unsupported: 400,
-  locked: 403,
-  outside: 403,
-  special: 403,
-  read_only: 403,
-  permission: 403,
-  missing: 404,
-  exists: 409,
-  conflict: 412,
-  checksum: 422,
-  version_required: 428,
-  cancelled: 499,
-  unavailable: 500,
-  full: 507,
-  ...GIT_STATUS
-};
-
-const etag = version => `"${version}"`;
-const readTag = value => /^"([\w-]{1,128})"$/u.exec(value ?? '')?.[1];
+const STATUS = { ...COMMON, ...GIT_STATUS };
 
 async function readJson(req) {
   if (!/^application\/json(?:;|$)/iu.test(req.headers['content-type'] ?? '')) throw failure('invalid');
-  const timer = setTimeout(() => req.destroy(), JSON_TIMEOUT_MS);
-  const chunks = [];
-  let size = 0;
+  const body = await readBody(req, JSON_LIMIT);
   try {
-    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-      size += chunk.length;
-      if (size > JSON_LIMIT) throw failure('invalid');
-      chunks.push(chunk);
-    }
-  } finally {
-    clearTimeout(timer);
-  }
-  try {
-    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const value = JSON.parse(body.toString('utf8'));
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
   } catch {
     // 下面统一按格式错误处理。
   }
   throw failure('invalid');
-}
-
-async function drain(req) {
-  if (req.complete || req.destroyed || !(Number(req.headers['content-length']) <= DRAIN_LIMIT)) return;
-  const timer = setTimeout(() => req.destroy(), JSON_TIMEOUT_MS);
-  try {
-    let size = 0;
-    for await (const chunk of req.iterator({ destroyOnReturn: false }))
-      if ((size += chunk.length) > DRAIN_LIMIT) return;
-  } catch {
-    // 对方已经断开，不用再回应。
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** 只支持一段；格式不对或多段时按整个文件返回，符合 HTTP 对 Range 的规定。 */
-function rangeOf(header, size) {
-  const match = /^bytes=(\d*)-(\d*)$/u.exec(header ?? '');
-  if (!match || (!match[1] && !match[2])) return null;
-  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
-  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
-  return start > end || start >= size ? 'unsatisfiable' : { start, end };
 }
 
 /**
@@ -130,67 +68,19 @@ export function sharedHttp({ folders, files, extra = {} }) {
     return { entries: rows.filter(Boolean) };
   }
 
-  async function download({ req, res, query, signal }) {
-    const file = await files.openFile(query.get('share'), query.get('path'));
-    const stop = AbortSignal.any([signal, file.signal]);
-    try {
-      const wanted = readTag(req.headers['if-match']);
-      if (req.headers['if-match'] && wanted !== file.version) throw failure('conflict');
-      res.setHeader('ETag', etag(file.version));
-      res.setHeader('Accept-Ranges', 'bytes');
-      if (readTag(req.headers['if-none-match']) === file.version) return void res.writeHead(304).end();
-      const range = rangeOf(req.headers.range, file.size);
-      if (range === 'unsatisfiable') {
-        res.setHeader('Content-Range', `bytes */${file.size}`);
-        return void res.writeHead(416).end();
-      }
-      const { start, end } = range ?? { start: 0, end: file.size - 1 };
-      if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${file.size}`);
-      /* 类型固定：内容来自别人的磁盘，不能让浏览器把它当成这个地址下的网页执行。 */
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Length', Math.max(0, end - start + 1));
-      res.writeHead(range ? 206 : 200);
-      if (req.method === 'HEAD' || end < start) return void res.end();
-      res.setTimeout(IDLE_MS, () => res.destroy());
-      const content = file.handle.createReadStream({ start, end, autoClose: false });
-      await pipeline(content, res, { signal: stop, end: false });
-      /* 读的途中文件被截短：直接断开，让桌面知道没收全，而不是一直等剩下的字节。 */
-      if (content.bytesRead !== end - start + 1) return void res.destroy();
-      res.end();
-    } finally {
-      await file.handle.close();
-    }
-  }
+  const download = async ({ req, res, query, signal }) =>
+    void (await sendFile(req, res, await files.openFile(query.get('share'), query.get('path')), signal));
 
   async function upload({ req, query, signal }) {
     const create = req.headers['if-none-match'] === '*';
     const version = create ? null : readTag(req.headers['if-match']);
     if (version === undefined) throw failure('version_required');
-    const expected = req.headers['aiao-content-sha256'];
-    if (expected !== undefined && !/^[\da-f]{64}$/u.test(expected)) throw failure('invalid');
+    const sha256 = req.headers['aiao-content-sha256'];
+    if (sha256 !== undefined && !/^[\da-f]{64}$/u.test(sha256)) throw failure('invalid');
     const file = await files.writeFile(query.get('share'), query.get('path'), version);
-    const stop = AbortSignal.any([signal, file.signal]);
-    const abort = () => req.destroy(failure(file.signal.aborted ? 'read_only' : 'cancelled'));
-    req.setTimeout(IDLE_MS, () => req.destroy(failure('cancelled')));
-    stop.addEventListener('abort', abort, { once: true });
-    try {
-      if (stop.aborted) throw failure('cancelled');
-      const hash = createHash('sha256');
-      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-        hash.update(chunk);
-        await file.write(chunk);
-      }
-      /* 连接中途断开时，读取也可能正常结束；没收全就不能换上去。 */
-      if (!req.complete || stop.aborted) throw failure('cancelled');
-      if (expected && hash.digest('hex') !== expected) throw failure('checksum');
-      const entry = await file.commit();
-      remember([entry]);
-      return { status: create ? 201 : 200, body: { entry }, version: entry.version };
-    } finally {
-      stop.removeEventListener('abort', abort);
-      await file.discard();
-    }
+    const entry = await receiveFile(req, file, signal, { sha256 });
+    remember([entry]);
+    return { status: create ? 201 : 200, body: { entry }, version: entry.version };
   }
 
   const changed = async (work, status = 200) => {
@@ -282,9 +172,7 @@ export function sharedHttp({ folders, files, extra = {} }) {
     } catch (error) {
       if (signal.aborted && res.headersSent) return void res.destroy();
       const code = reasonOf(error);
-      await drain(req);
-      /* 剩下的内容太多，没收完就关掉连接，不把它当成下一个请求。 */
-      if (!req.complete) res.setHeader('Connection', 'close');
+      await drain(req, res, signal);
       send(STATUS[code] ?? 500, { error: STATUS[code] ? code : 'unavailable' });
     }
   };

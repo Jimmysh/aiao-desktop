@@ -12,6 +12,8 @@
 | 桌面，正式构建   | `coding` 配置   | `pnpm nx run aiao-desktop-web:build-coding`，产物在 `dist/apps/web-coding/browser`，不影响默认产物 |
 | Mica             | `AIAO_CODING=1` | `AIAO_CODING=1 pnpm nx run aiao-desktop-gateway:native-pack`，`native-smoke` 也要带上它            |
 
+Mica 的界面有中英文，但编码页只有中文，恢复时要在 [en.js](native/ui/en.js) 里补上英文。
+
 命令行版和 `operator-cli.mjs` 不受开关影响：操作者配置了模型凭据就提供编码能力，默认构建的桌面不使用它。
 
 要正式恢复，把 [features.ts](../web/src/app/features.ts) 和 [features.mts](src/features.mts) 的默认值改成打开，再按故事里的清单改回说明。
@@ -227,7 +229,8 @@ pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器
 [ADESK-US-223](../../requirements/stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md) 的网关侧（[D-37](../../requirements/decisions.md#d-37远程文件夹与远程应用是核心功能)）。启动方式、接口和错误见[接口说明](SHARED-FOLDERS.md)。桌面一侧在 Finder「网络」里（[ADESK-US-219](../../requirements/stories/application/ADESK-US-219-remote-files.md)），浏览器用例用 `pnpm nx run aiao-desktop:gateway-folders-browser-test` 单独跑。
 
 - Mica 的共享页由 `src/folders.mts` 管：每次启动、窗口回到前面和有问题时重新核对每个文件夹，能用的才交给网关。清单存在 `mica.json`，只有本机界面能改。macOS 询问授权没有时限，所以核对最多等 5 秒，先显示「正在检查」，有结果再更新。
-- `shared-folders.mjs` 管共享清单，`shared-files.mjs` 核对范围、权限和版本并读写磁盘，`shared-http.mjs` 只管请求格式，`shared-watch.mjs` 发变化通知。以后加别的入口（如 [WebDAV](../../requirements/stories/application/ADESK-US-228-webdav-mount.md)）时复用前两个，不另写一套核对。
+- `shared-folders.mjs` 管共享清单，`shared-files.mjs` 核对范围、权限和版本并读写磁盘，`shared-http.mjs` 只管请求格式，`shared-watch.mjs` 发变化通知。
+- `shared-dav.mjs` 是给访达用的 WebDAV 入口（[ADESK-US-228](../../requirements/stories/application/ADESK-US-228-webdav-mount.md)），只翻译协议，范围和权限仍由前两个文件核对。收发文件内容的部分在 `shared-transfer.mjs`，两个入口共用。它要求没有网页来源，并拒绝浏览器发出的请求，所以测试要用 `http.request`，不能用 `fetch`。
 - 原来的「远程文件」协议（`files_` 开头的帧和 `AIAO_FILES_ROOTS`）已移除。
 - 共享清单只能由本机的人改，网络侧没有对应的接口。移除或改成只读时，`set()` 会让正在进行的读写立刻中止。
 - 网关被强行结束时可能留下 `.aiao-part-` 开头的临时文件。接口里看不到它们，之后列出同一个文件夹时，超过 2 分钟没动过的会被清掉。
@@ -240,6 +243,10 @@ node scripts/gateway-browser/shared-folders.verify.mjs browser  # 浏览器上�
 ```
 
 后两项先构建 web。
+
+### Mica 的界面语言
+
+界面文字直接写中文，`native/ui/text.js` 按系统语言换成 `en.js` 里对应的英文，网关和原生宿主返回的说明也在那里。带变量的句子用 `{0}` 占位。新增或改了中文却没有对应的英文时，`test/text.spec.mjs` 会失败。应用名和授权说明在 `native/src-tauri/lproj/`。
 
 ### 局域网延迟测量
 

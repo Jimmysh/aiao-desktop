@@ -5,17 +5,17 @@
     <!-- 系统菜单、选文件的面板和列出的应用名称都跟随这台 Mac 的语言。 -->
     <key>CFBundleAllowMixedLocalizations</key>
     <true/>
-    <!-- 共享的文件夹在这些位置时，macOS 会先问本人；这句话显示在询问里。 -->
+    <!-- 共享的文件夹在这些位置时，macOS 会先问本人；这句话显示在询问里。中文在 lproj/zh-Hans.lproj，改一处要改两处。 -->
     <key>NSDesktopFolderUsageDescription</key>
-    <string>你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。</string>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。</string>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。</string>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
     <key>NSNetworkVolumesUsageDescription</key>
-    <string>你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。</string>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
     <key>NSRemovableVolumesUsageDescription</key>
-    <string>你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。</string>
+    <string>You shared a folder here in Mica. Web desktops you paired use it through Mica.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

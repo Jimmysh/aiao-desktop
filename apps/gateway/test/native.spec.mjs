@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, mkdir, readFile, readdir, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -284,7 +285,7 @@ test('共享文件夹：默认只读，能改名和改权限，当场生效；�
   const added = await first.send({ action: 'folder_add', paths: [site] });
   assert.deepEqual([added.added, added.refused], [['Site'], []]);
   assert.deepEqual(added.settings.folders, [{ path: site, name: 'Site', writable: false, state: 'ready' }]);
-  assert.match((await first.send({ action: 'folder_add', paths: [site] })).refused[0], /已经共享/u);
+  assert.match((await first.send({ action: 'folder_add', paths: [site] })).refused[0].reason, /已经共享/u);
   for (const name of ['', ' a', 'a/b', 7, 'x'.repeat(101)])
     assert.match((await first.send({ action: 'folder_change', path: site, name })).error, /名称/u);
   assert.ok((await first.send({ action: 'folder_change', path: site, writable: 'yes' })).error);
@@ -344,6 +345,65 @@ test('共享文件夹：默认只读，能改名和改权限，当场生效；�
   await third.close();
 });
 
+/** macOS 挂载程序那样的请求：不带网页来源，用名称和密码登录。 */
+async function mounted({ address, user, password }, path = '', method = 'PROPFIND') {
+  const { hostname, port, pathname } = new URL(address);
+  const authorization = `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`;
+  const req = httpRequest({ hostname, port, path: pathname + path, method, headers: { depth: '1', authorization } });
+  const [res] = await once(req.end(), 'response');
+  return { status: res.statusCode, text: Buffer.concat(await res.toArray()).toString() };
+}
+
+test(
+  'WebDAV 默认关闭；开启后用单独的密码访问同一份共享，重新打开不变；换密码、移除共享和关闭当场生效',
+  { timeout: 15000 },
+  async t => {
+    const { launch, request, state, file } = await mica(t);
+    const site = join(await realpath(state), 'Site');
+    await mkdir(site);
+    await writeFile(join(site, 'a.txt'), 'shared');
+    const first = await launch();
+    const before = await first.send({ action: 'folder_add', paths: [site] });
+    assert.deepEqual([before.webdav.enabled, before.webdav.password], [false, '']);
+    const closed = await first.send({ action: 'start', port: 0 });
+    const guess = { ...closed.webdav, password: closed.code };
+    assert.equal((await mounted(guess)).status, 403);
+    assert.ok((await first.send({ action: 'webdav_change', enabled: 'yes' })).error);
+    const { webdav, code, endpoint } = await first.send({ action: 'webdav_change', enabled: true });
+    assert.equal(webdav.address, `${endpoint}/Mica/`);
+    assert.match(webdav.password, FIXED);
+    assert.notEqual(webdav.password, code);
+    assert.match((await mounted(webdav)).text, /<D:href>\/Mica\/Site\/<\/D:href>/u);
+    assert.equal((await mounted(webdav, 'Site/a.txt', 'GET')).text, 'shared');
+    assert.equal((await mounted({ ...webdav, password: code })).status, 401);
+    assert.equal((await request(closed, '/pair', webdav.password)).status, 401);
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+    await first.close();
+
+    /* 没有启动服务时也能看、能换；配对码不受影响。 */
+    const { send, close } = await launch();
+    const saved = await send({ action: 'settings' });
+    assert.deepEqual([saved.webdav.enabled, saved.webdav.password], [true, webdav.password]);
+    const next = (await send({ action: 'webdav_change', replace: true })).webdav;
+    assert.notEqual(next.password, webdav.password);
+    const started = await send({ action: 'start', port: 0 });
+    assert.equal(started.code, code);
+    const { token } = await (await request(started, '/pair', code)).json();
+    const old = { ...started.webdav, password: webdav.password };
+    assert.equal((await mounted(old)).status, 401);
+    assert.equal((await mounted(started.webdav)).status, 207);
+    await send({ action: 'replace_code' });
+    assert.equal((await request(started, '/session', token)).status, 401);
+    assert.equal((await mounted(started.webdav)).status, 207, '换配对码不影响挂载');
+    await send({ action: 'folder_remove', path: site });
+    assert.equal((await mounted(started.webdav, 'Site/a.txt', 'GET')).status, 404);
+    const off = await send({ action: 'webdav_change', enabled: false });
+    assert.equal(off.webdav.password, next.password, '关掉再开，密码不变');
+    assert.equal((await mounted(started.webdav)).status, 403);
+    await close();
+  }
+);
+
 test(
   '不能共享的位置说明原因；读不到的不给桌面，恢复后自己可用；换成别处的链接不跟过去',
   { timeout: 20000 },
@@ -371,7 +431,7 @@ test(
       /找不到/u,
       /远程窗口/u
     ].entries())
-      assert.match(refused[index], reason);
+      assert.match(refused[index].reason, reason);
     const both = await send({ action: 'folder_add', paths: [closed, moved] });
     assert.deepEqual(both.added, ['closed', 'moved']);
     const states = ({ settings: { folders } }) => folders.map(folder => folder.state);

@@ -39,8 +39,11 @@ const taken = (folders: readonly SharedFolder[], name: string) =>
   folders.some(folder => folder.name.toLowerCase() === name.toLowerCase());
 
 function freeName(folders: readonly SharedFolder[], path: string) {
-  const wanted = basename(path).slice(0, 90);
-  const base = folderName(wanted) ? wanted : '文件夹';
+  const base =
+    basename(path)
+      .replace(/[\p{Cc}/\\]/gu, '_')
+      .slice(0, 90)
+      .trim() || '_';
   let name = base;
   for (let index = 2; taken(folders, name); index++) name = `${base} ${index}`;
   return name;
@@ -107,15 +110,15 @@ export function folderDesk(list: () => readonly SharedFolder[], save: (folders: 
     );
     const folders = [...list()];
     const added: string[] = [];
-    const refused: string[] = [];
+    const refused: { name: string; reason: string }[] = [];
     for (const { name, path, reason } of wanted) {
-      const problem =
+      const problem: string | undefined =
         reason ??
         (folders.some(folder => folder.path === path) ? '已经共享了'
         : folders.length >= MAX_FOLDERS ? `最多共享 ${MAX_FOLDERS} 个文件夹`
         : undefined);
       if (problem) {
-        refused.push(`${name}：${problem}`);
+        refused.push({ name, reason: problem });
         continue;
       }
       const folder = { path, name: freeName(folders, path), writable: false };

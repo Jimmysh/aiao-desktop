@@ -1,3 +1,5 @@
+import { t } from './text.js';
+
 const { core, event } = window.__TAURI__;
 export const { invoke } = core;
 export const listen = (name, run) => event.listen(name, run, { target: 'main' });
@@ -31,12 +33,24 @@ export function showNotice(message = '') {
   setText('notice', message);
 }
 
+/** 复制 `id` 里显示的内容；不让用剪贴板时选中它，请本人按键复制。 */
+export async function copy(id, done, manual) {
+  try {
+    await navigator.clipboard.writeText(field(id).textContent);
+    showNotice(done);
+  } catch {
+    getSelection().selectAllChildren(field(id));
+    showNotice(manual);
+  }
+}
+
 /** 问一次服务；拒绝和没有回应都变成 `error`。 */
 export async function ask(action, options) {
   try {
-    return (await invoke('gateway', { request: { action, ...options } })) ?? {};
+    const reply = (await invoke('gateway', { request: { action, ...options } })) ?? {};
+    return reply.error ? { ...reply, error: t(reply.error) } : reply;
   } catch (error) {
-    return { error: String(error) };
+    return { error: t(String(error)) };
   }
 }
 

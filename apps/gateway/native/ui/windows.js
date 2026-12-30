@@ -11,6 +11,7 @@ import {
   showNotice,
   watch
 } from './bridge.js';
+import { t } from './text.js';
 
 const closings = {
   off: '未开启',
@@ -50,11 +51,11 @@ async function loadIcons(ids, large = false) {
 
 function tile({ id, name }) {
   const remove = element('button', { type: 'button', tabIndex: 0, className: 'remove', textContent: '×' });
-  remove.setAttribute('aria-label', `移除 ${name}`);
+  remove.setAttribute('aria-label', t`移除 ${name}`);
   remove.addEventListener('click', async () => {
     remove.disabled = true;
     const result = await change('app_remove', { id });
-    if (!result.error) showNotice(`已移除 ${name}。`);
+    if (!result.error) showNotice(t`已移除 ${name}。`);
     field('add').focus();
   });
   return element('li', {}, picture(id, true), element('span', { textContent: name, title: name }), remove);
@@ -67,7 +68,7 @@ const add = element(
     'button',
     { id: 'add', type: 'button', tabIndex: 0, onclick: () => void openPicker() },
     element('b', { textContent: '+', ariaHidden: 'true' }),
-    element('span', { textContent: '添加应用' })
+    element('span', { textContent: t('添加应用') })
   )
 );
 
@@ -79,7 +80,7 @@ function drawApps(apps) {
   drawn = key;
   field('apps').replaceChildren(...apps.map(tile), add);
   field('apps').classList.toggle('empty', !apps.length);
-  setText('apps-count', apps.length ? `${apps.length} 个` : '');
+  setText('apps-count', apps.length ? t`${apps.length} 个` : '');
   void loadIcons(
     apps.map(app => app.id),
     true
@@ -88,7 +89,7 @@ function drawApps(apps) {
 
 function timeLeft(expiresAt) {
   const minutes = Math.max(0, Math.ceil((expiresAt - Date.now()) / 60_000));
-  return minutes >= 60 ? `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分` : `${minutes} 分`;
+  return minutes >= 60 ? t`${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分` : t`${minutes} 分`;
 }
 
 function showMissing() {
@@ -108,14 +109,21 @@ watch(({ endpoint, screen, settings }) => {
   const control = active === 'control';
   field('sharing').classList.toggle('on', enabled);
   field('screen-state').classList.toggle('online', enabled);
-  setText('screen-state', enabled ? `已开启 · ${control ? '可操作' : '只看'}` : closings[reason]);
-  setText('screen-remaining', enabled ? `还剩 ${timeLeft(expiresAt)}` : '');
-  const watching = control ? '正在查看并可操作' : '正在查看';
+  setText(
+    'screen-state',
+    t(
+      !enabled ? closings[reason]
+      : control ? '已开启 · 可操作'
+      : '已开启 · 只看'
+    )
+  );
+  setText('screen-remaining', enabled ? t`还剩 ${timeLeft(expiresAt)}` : '');
   setText(
     'screen-viewer',
     !enabled ? ''
-    : viewer ? `${viewer.origin} ${watching}「${viewer.app}」`
-    : '现在没有人在查看。'
+    : !viewer ? t('现在没有人在查看。')
+    : control ? t`${viewer.origin} 正在查看并可操作「${viewer.app}」`
+    : t`${viewer.origin} 正在查看「${viewer.app}」`
   );
   field('screen-on').hidden = enabled;
   field('screen-off').hidden = !enabled;
@@ -169,10 +177,10 @@ export async function addApps(request) {
   const { error, added, ignored } = await change('app_add', request);
   if (error) return '';
   const parts = [
-    added.length && `已添加 ${added.join('、')}。`,
-    ignored && `${ignored} 项不能添加：只支持应用，终端、密码管理软件和系统设置除外。`
+    added.length && t`已添加 ${added.join(t('、'))}。`,
+    ignored && t`${ignored} 项不能添加：只支持应用，终端、密码管理软件和系统设置除外。`
   ];
-  return parts.filter(Boolean).join('') || '已经在名单里了。';
+  return parts.filter(Boolean).join('') || t('已经在名单里了。');
 }
 
 let choices = [];
@@ -206,7 +214,7 @@ function row(app) {
   const show = () => {
     const on = shared().some(({ id }) => id === app.id);
     button.setAttribute('aria-pressed', String(on));
-    mark.textContent = on ? '已添加' : '添加';
+    mark.textContent = t(on ? '已添加' : '添加');
   };
   button.addEventListener('click', async () => {
     if (button.getAttribute('aria-pressed') === 'true') await change('app_remove', { id: app.id });
@@ -224,15 +232,15 @@ function drawChoices() {
   const group = (title, apps) => (apps.length ? [element('h3', { textContent: title }), ...apps.map(row)] : []);
   field('found').replaceChildren(
     ...group(
-      '正在运行',
+      t('正在运行'),
       matched.filter(app => app.running)
     ),
     ...group(
-      '其他应用',
+      t('其他应用'),
       matched.filter(app => !app.running)
     )
   );
-  setText('picker-status', matched.length ? '' : '没有找到。可以点「从访达选择」。');
+  setText('picker-status', matched.length ? '' : t('没有找到。可以点「从访达选择」。'));
 }
 
 async function openPicker() {
@@ -240,7 +248,7 @@ async function openPicker() {
   field('found').replaceChildren();
   choices = [];
   field('picker').open = true;
-  setText('picker-status', '正在读取这台 Mac 上的应用…');
+  setText('picker-status', t('正在读取这台 Mac 上的应用…'));
   const result = await ask('app_choices');
   if (result.error) return setText('picker-status', result.error);
   ({ choices } = result);
@@ -249,7 +257,7 @@ async function openPicker() {
 
 field('search').addEventListener('input', drawChoices);
 onAction('browse', async () => {
-  const paths = await invoke('choose_apps');
+  const paths = await invoke('choose_apps', { title: t('选择要共享的应用') });
   if (!paths.length) return;
   field('picker').open = false;
   showNotice(await addApps({ paths }));

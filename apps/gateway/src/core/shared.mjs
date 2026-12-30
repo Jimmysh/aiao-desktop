@@ -1,4 +1,5 @@
 import { delimiter } from 'node:path';
+import { sharedDav } from './shared-dav.mjs';
 import { sharedFiles } from './shared-files.mjs';
 import { inspectFolder, sharedFolders } from './shared-folders.mjs';
 import { sharedGit } from './shared-git.mjs';
@@ -13,7 +14,9 @@ export function createShared(options) {
     list: folders.list,
     set: folders.set,
     http: sharedHttp({ folders, files, extra: sharedGit({ folders, files }, options) }),
-    watch: send => sharedWatch({ folders, files }, send)
+    watch: send => sharedWatch({ folders, files }, send),
+    /** 用 WebDAV 挂载；设了密码才开放。 */
+    dav: sharedDav({ folders, files })
   };
 }
 

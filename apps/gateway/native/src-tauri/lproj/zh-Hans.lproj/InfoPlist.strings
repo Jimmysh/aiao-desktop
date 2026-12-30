@@ -1,0 +1,5 @@
+NSDesktopFolderUsageDescription = "你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。";
+NSDocumentsFolderUsageDescription = "你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。";
+NSDownloadsFolderUsageDescription = "你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。";
+NSNetworkVolumesUsageDescription = "你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。";
+NSRemovableVolumesUsageDescription = "你在 Mica 里共享了这里的文件夹，配对过的网页桌面要通过 Mica 使用它。";

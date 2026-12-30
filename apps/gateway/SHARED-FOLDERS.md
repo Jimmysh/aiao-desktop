@@ -54,6 +54,7 @@ curl -fsS -G -H "@$HEADERS" --data-urlencode "share=$SHARE" --data-urlencode "pa
 | `kind`      | `file`、`directory` 或 `other`                                                                                   |
 | `size`      | 字节数                                                                                                           |
 | `modified`  | 修改时间，Unix 毫秒                                                                                              |
+| `created`   | 创建时间，Unix 毫秒                                                                                              |
 | `updatedAt` | 内容或属性最后一次变化的时刻，用来判断要不要重新取；不受「保留旧修改时间」的复制影响                             |
 | `version`   | 版本，读写时核对用                                                                                               |
 | `link`      | 为 `true` 时是符号链接，其余字段描述它指向的内容                                                                 |

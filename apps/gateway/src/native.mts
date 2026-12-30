@@ -10,6 +10,7 @@ import { modelBase, operatorGateway, type Gateway } from './core/operator.mjs';
 import { randomFixedCode, strongFixedCode } from './core/pairing.mjs';
 import { screenHost } from './core/screen-host.mjs';
 import { createScreenShare, type ScreenShare } from './core/screen-share.mjs';
+import { DAV_ROOT, DAV_USER } from './core/shared-dav.mjs';
 import { CODING } from './features.mjs';
 import { folderDesk } from './folders.mjs';
 import { loadSettings, MAX_APPS, parseSettings, saveSettings, type Settings } from './settings.mjs';
@@ -38,6 +39,8 @@ const folders = folderDesk(
   () => settings.folders,
   next => remember({ folders: next })
 );
+const openMount = () => folders.shared.dav.setPassword(settings.webdav ? settings.webdavPassword : undefined);
+openMount();
 
 /** 只采信宿主校验过的 CLI 的状态分类，不将账号信息、输出或错误写入 IPC。 */
 function loginStatus(cwd: string, isolated: boolean): Promise<'none' | 'console' | 'unsupported' | 'unknown'> {
@@ -266,10 +269,14 @@ const screenActions: Record<string, (share: ScreenShare, request: Request) => Pr
     return { permitted, controllable };
   },
   screen_permission(share, { input }) {
-    const page = input === true ? '辅助功能' : '屏幕与系统音频录制';
     return (input === true ? share.requestInput() : share.request()).then(
       () => ({}),
-      () => ({ error: `无法打开系统设置，请手动前往「隐私与安全性 → ${page}」。` })
+      () => ({
+        error:
+          input === true ?
+            '无法打开系统设置，请手动前往「隐私与安全性 → 辅助功能」。'
+          : '无法打开系统设置，请手动前往「隐私与安全性 → 屏幕与系统音频录制」。'
+      })
     );
   },
   /** 可以添加的应用：正在运行的排在前面。 */
@@ -293,9 +300,17 @@ const screenActions: Record<string, (share: ScreenShare, request: Request) => Pr
     )
 };
 
+/** 开关 WebDAV 挂载，或换掉它的密码；当场生效，已经挂载的立即断开。 */
+async function changeMount({ enabled = settings.webdav, replace }: Request): Promise<Failure | undefined> {
+  if (typeof enabled !== 'boolean') return { error: '无效操作。' };
+  const webdavPassword = (replace !== true && settings.webdavPassword) || randomFixedCode();
+  await remember({ webdav: enabled, webdavPassword });
+  openMount();
+}
+
 const PRIVACY = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders';
 
-/** 文件夹只在这里共享和取消：网络侧没有对应的接口。返回空表示照常回服务状态。 */
+/** 文件夹只在这里共享、取消和开放挂载：网络侧没有对应的接口。返回空表示照常回服务状态。 */
 const folderActions: Record<string, (request: Request) => Promise<object | undefined>> = {
   async folder_add({ paths }) {
     const result = await folders.add(ids(paths));
@@ -313,6 +328,7 @@ const folderActions: Record<string, (request: Request) => Promise<object | undef
     await folders.check();
     return undefined;
   },
+  webdav_change: changeMount,
   folder_permission: () =>
     new Promise(resolve => {
       execFile('/usr/bin/open', [PRIVACY], error =>
@@ -330,9 +346,11 @@ async function replaceCode({ code = randomFixedCode() }: Request): Promise<Failu
 
 /** 设置和服务状态一起给：界面只认这一份，不自己另存。 */
 function status() {
-  const { code, ...saved } = settings;
+  const { code, webdav, webdavPassword, ...saved } = settings;
+  const address = gateway?.url ?? `http://127.0.0.1:${settings.port}`;
   return {
     code,
+    webdav: { enabled: webdav, address: `${address}${DAV_ROOT}/`, user: DAV_USER, password: webdavPassword },
     settings: { ...saved, folders: folders.view() },
     coding: CODING,
     ...(unsaved && { unsaved }),
