@@ -499,12 +499,12 @@ test(
     await button('添加文件夹…').press('Enter');
     await page.waitForFunction(() => !document.querySelector('#folder-add button[data-pending]'));
     assert.ok(!actions().includes('folder_add'));
-    picked.push(site, notes, '/', '/Library');
+    picked.push(site, notes, '/', '/usr');
     await button('添加文件夹…').press('Enter');
     await page.getByText('已共享「Site」「Notes」，桌面现在只能看。', { exact: true }).waitFor();
     await page
       .getByRole('alert')
-      .filter({ hasText: /「\/」：不能共享整个磁盘；「Library」：系统文件夹不能共享。/u })
+      .filter({ hasText: /「\/」：不能共享整个磁盘；「usr」：系统文件夹不能共享。/u })
       .waitFor();
     const rows = page.getByRole('list', { name: '共享的文件夹' }).getByRole('listitem');
     assert.equal(await rows.count(), 2);
@@ -782,12 +782,12 @@ test('不是中文的系统上全部显示英文，窄窗口也放得下', { tim
   const site = join(await realpath(state), 'Site');
   await mkdir(site);
   await tab('Remote Folders').click();
-  picked.push(site, '/', '/Library');
+  picked.push(site, '/', '/usr');
   await button('Add Folder…').press('Enter');
   await page.getByText('Now sharing “Site”. Desktops can only view files.', { exact: true }).waitFor();
   await page
     .getByRole('alert')
-    .filter({ hasText: 'Not added: “/” (a whole disk can’t be shared); “Library” (system folders can’t be shared).' })
+    .filter({ hasText: 'Not added: “/” (a whole disk can’t be shared); “usr” (system folders can’t be shared).' })
     .waitFor();
   await page
     .getByRole('radiogroup', { name: 'Access to “Site”' })

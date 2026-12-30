@@ -419,7 +419,7 @@ test(
     const { send, close } = await launch();
     const { refused, added } = await send({
       action: 'folder_add',
-      paths: ['/', root, '/Library', mail, join(root, 'file'), join(root, 'gone'), app]
+      paths: ['/', root, '/usr', mail, join(root, 'file'), join(root, 'gone'), app]
     });
     assert.deepEqual(added, []);
     for (const [index, reason] of [
