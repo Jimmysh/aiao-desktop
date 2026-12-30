@@ -96,6 +96,7 @@ async function editor(page, code) {
     item,
     select,
     problems: frame.locator('[data-log="problems"]'),
+    output: frame.locator('[data-log="output"]'),
     async type(path, text) {
       await select(path);
       await source.press('ControlOrMeta+a');
@@ -343,6 +344,8 @@ test('只读的文件夹能看不能存，编辑内容可以存到别处；超�
   await panel.locator('[data-fp-name]').fill('kept.md');
   await panel.locator('[data-fp-confirm]').click();
   await expect(panel).toHaveCount(0);
+  /* 面板先关、文件后写，写入之前关掉窗口就不写了：等编辑器说复制好了再关。 */
+  await expect(ide.output).toContainText('已复制到桌面：kept.md');
   await ide.close();
   await finder.locator(`[data-place="${place}"]`).click();
   await item('kept.md').dblclick();
@@ -609,7 +612,7 @@ test('中文界面只用键盘打开、保存、处理冲突和提交；终端�
 
   /* 暂存并提交。 */
   const message = ide.frame.getByRole('textbox', { name: '提交说明' });
-  /* 从命令面板打开：Linux 和 Windows 上焦点在编辑器里时，Ctrl+Shift+G 会被编辑器当成「查找上一个」。 */
+  /* 从命令面板打开：焦点在编辑器里时，⌘ / Ctrl + Shift + G 会被编辑器当成「查找上一个」。 */
   const openChanges = async () => {
     /* 保存以后编辑器在后台生成预览，这时不接受别的命令。 */
     await expect(ide.frame.locator('[data-action="refresh-tree"]').first()).toBeEnabled();
