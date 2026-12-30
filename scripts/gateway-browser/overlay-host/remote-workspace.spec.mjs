@@ -608,11 +608,18 @@ test('中文界面只用键盘打开、保存、处理冲突和提交；终端�
   await expect.poll(focused).toBe('项目源码');
 
   /* 暂存并提交。 */
-  /* 保存以后编辑器在后台生成预览，这时不接受别的命令。 */
-  await expect(ide.frame.locator('[data-action="refresh-tree"]').first()).toBeEnabled();
-  await keyboard.press('Control+Shift+g');
   const message = ide.frame.getByRole('textbox', { name: '提交说明' });
-  await expect(message).toBeVisible();
+  /* 从命令面板打开：Linux 和 Windows 上焦点在编辑器里时，Ctrl+Shift+G 会被编辑器当成「查找上一个」。 */
+  const openChanges = async () => {
+    /* 保存以后编辑器在后台生成预览，这时不接受别的命令。 */
+    await expect(ide.frame.locator('[data-action="refresh-tree"]').first()).toBeEnabled();
+    await keyboard.press('ControlOrMeta+Shift+p');
+    await keyboard.type('源代码管理');
+    await expect(ide.frame.getByRole('option', { name: /查看: 源代码管理/u })).toBeVisible();
+    await keyboard.press('Enter');
+    await expect(message).toBeFocused();
+  };
+  await openChanges();
   const reach = async (target, key) => {
     for (let step = 0; step < 40 && !(await target.evaluate(node => node === document.activeElement)); step++)
       await keyboard.press(key);
@@ -622,9 +629,7 @@ test('中文界面只用键盘打开、保存、处理冲突和提交；终端�
   await keyboard.press('Enter');
   await expect.poll(() => git('diff', '--cached', '--name-only').trim()).toBe('README.md');
   await expect(ide.frame.getByRole('treeitem', { name: '.env，未跟踪', exact: true })).toHaveCount(1);
-  await expect(ide.frame.locator('[data-action="refresh-tree"]').first()).toBeEnabled();
-  await keyboard.press('Control+Shift+g');
-  await expect(message).toBeFocused();
+  await openChanges();
   await keyboard.type('只用键盘');
   await keyboard.press('ControlOrMeta+Enter');
   await expect.poll(() => git('log', '-1', '--format=%s').trim()).toBe('只用键盘');
