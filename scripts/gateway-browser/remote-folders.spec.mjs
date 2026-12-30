@@ -9,6 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { expect } from 'playwright/test';
 import { inspectFolder } from '../../apps/gateway/src/core/shared-folders.mjs';
 import { createShared } from '../../apps/gateway/src/core/shared.mjs';
+import { loopbackCertificate } from '../../apps/gateway/test/support/loopback-certificate.mjs';
 import { COMPUTER, desktopFixture } from './remote-folders-support.mjs';
 
 const present = path =>
@@ -60,8 +61,8 @@ test('在「网络」里连上电脑，打开共享文件夹，浏览、编辑�
   await text.press('ControlOrMeta+a');
   await page.keyboard.type('saved from the desktop');
   await page.keyboard.press('ControlOrMeta+s');
+  await expect.poll(() => readFile(join(site, 'notes.txt'), 'utf8')).toBe('saved from the desktop');
   await expect(editor.getByRole('status').first()).toHaveText('Saved');
-  assert.equal(await readFile(join(site, 'notes.txt'), 'utf8'), 'saved from the desktop');
   await writeFile(join(site, 'notes.txt'), 'changed over there');
   await expect(text).toHaveText('changed over there');
   await editor.locator('.tl .c').click();
@@ -106,6 +107,30 @@ test('在「网络」里连上电脑，打开共享文件夹，浏览、编辑�
   await finder.locator('[data-remote-eject]').click();
   await expect(finder.locator('[data-place="Volumes/Archive"]')).toHaveCount(0);
   await expect(finder.locator('[data-place="Volumes/Site"]')).toBeVisible();
+  assert.deepEqual(errors, []);
+});
+
+test('桌面和网关都走 HTTPS 时一样能用：打开、保存，断线后补齐', async t => {
+  const certificate = await loopbackCertificate(t);
+  const fixture = await desktopFixture(t, { certificate });
+  const { page, helpers, gateway, site, item, bar, openShare, errors } = fixture;
+  assert.match(gateway.url, /^https:/u);
+  await openShare('Site');
+  await item('notes.txt').dblclick();
+  const editor = helpers.win('textedit');
+  const text = editor.getByRole('textbox').first();
+  await expect(text).toHaveText('first line');
+  await text.press('ControlOrMeta+a');
+  await page.keyboard.type('saved over https');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect.poll(() => readFile(join(site, 'notes.txt'), 'utf8')).toBe('saved over https');
+  await expect(editor.getByRole('status').first()).toHaveText('Saved');
+  fixture.cut();
+  await expect(bar).not.toHaveText(`Connected to ${COMPUTER}`);
+  await writeFile(join(site, 'later.txt'), 'later');
+  fixture.mend();
+  await expect(item('later.txt')).toBeVisible({ timeout: 15_000 });
+  await expect(text).toHaveText('saved over https');
   assert.deepEqual(errors, []);
 });
 

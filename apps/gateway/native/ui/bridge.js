@@ -27,6 +27,7 @@ export function showError(message = '', retry = false) {
   field('problem').hidden = !message;
   field('retry').hidden = !retry;
   setText('error', message);
+  if (message) field('problem').scrollIntoView({ block: 'nearest' });
 }
 
 export function showNotice(message = '') {

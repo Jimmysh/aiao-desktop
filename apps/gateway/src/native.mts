@@ -13,7 +13,8 @@ import { createScreenShare, type ScreenShare } from './core/screen-share.mjs';
 import { DAV_ROOT, DAV_USER } from './core/shared-dav.mjs';
 import { CODING } from './features.mjs';
 import { folderDesk } from './folders.mjs';
-import { loadSettings, MAX_APPS, parseSettings, saveSettings, type Settings } from './settings.mjs';
+import { lanAddresses, lanProblem, type Lan } from './lan.mjs';
+import { loadSettings, MAX_APPS, parseSettings, readLan, saveSettings, type Settings } from './settings.mjs';
 
 type Request = Record<string, unknown>;
 
@@ -107,6 +108,12 @@ async function credentials({ auth, apiKey, baseUrl }: Request): Promise<ModelPro
   }
 }
 
+/** 界面给的只是改了的几项；端口填错时照原样留着，好说明原因。 */
+function wantedLan(request: Request): Lan {
+  const wanted = { ...settings.lan, ...(request.lan as object | undefined) };
+  return { ...readLan(wanted), port: Number(wanted.port) };
+}
+
 /** 没有给出的设置沿用上次的。`coding` 为假只是这次不启用编码，不改变记住的认证方式。 */
 async function start(request: Request) {
   const { origin = settings.origin, port = settings.port, projectsRoot = settings.projectsRoot } = request;
@@ -117,6 +124,9 @@ async function start(request: Request) {
   const provider = coding ? await credentials({ auth, apiKey, baseUrl }) : undefined;
   if (provider && 'error' in provider) return provider;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return { error: '端口无效。' };
+  const lan = wantedLan(request);
+  const problem = lan.enabled && (await lanProblem(lan, origin));
+  if (problem) return { error: problem };
   let config;
   try {
     config = validateConfig({
@@ -136,6 +146,7 @@ async function start(request: Request) {
       claudePath: provider?.claudePath,
       pairingCode: settings.code,
       loopbackPort: port,
+      ...(lan.enabled && { tls: lan }),
       projectsRoot: config.projectsRoot,
       screen,
       folders: folders.shared,
@@ -147,6 +158,7 @@ async function start(request: Request) {
       origin,
       /* 0 是让系统挑端口，只有测试这么用。 */
       ...(port && { port }),
+      lan,
       ...(CODING && request.auth !== undefined && { auth: coding ? (auth as 'api' | 'local') : 'off' }),
       ...(coding && { baseUrl: provider?.baseUrl ?? '', projectsRoot: config.projectsRoot ?? '' })
     }).catch(() => {
@@ -346,10 +358,14 @@ async function replaceCode({ code = randomFixedCode() }: Request): Promise<Failu
 
 /** 设置和服务状态一起给：界面只认这一份，不自己另存。 */
 function status() {
-  const { code, webdav, webdavPassword, ...saved } = settings;
-  const address = gateway?.url ?? `http://127.0.0.1:${settings.port}`;
+  const { code, lan, webdav, webdavPassword, ...saved } = settings;
+  const configured = lan.enabled ? `https://${lan.host}:${lan.port}` : `http://127.0.0.1:${settings.port}`;
+  const address = gateway?.url ?? configured;
   return {
     code,
+    /** 桌面要填的连接地址；服务没有启动时是启动以后的地址。 */
+    address,
+    lan: { ...lan, addresses: lanAddresses() },
     webdav: { enabled: webdav, address: `${address}${DAV_ROOT}/`, user: DAV_USER, password: webdavPassword },
     settings: { ...saved, folders: folders.view() },
     coding: CODING,
@@ -382,6 +398,11 @@ async function handle(request: Request): Promise<object> {
     if ('error' in result) return result;
     gateway = result;
     return status();
+  }
+  /* 先核对再重启：填错时不打断正在用的服务。 */
+  if (action === 'lan_check') {
+    const error = await lanProblem(wantedLan(request), settings.origin);
+    return error ? { error } : {};
   }
   if (action === 'replace_code') return (await replaceCode(request)) ?? status();
   if (Object.hasOwn(folderActions, action)) return (await folderActions[action](request)) ?? status();

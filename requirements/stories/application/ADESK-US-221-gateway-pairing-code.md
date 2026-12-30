@@ -19,7 +19,7 @@ capabilities: []
 **我想要** 看着对方屏幕，把一段短配对码手动输入到桌面里
 **以便** 不借助共享剪贴板或聊天软件传码，也能在有效期内完成配对
 
-2026-12-30 注：图形版 Mica 已改用长期有效的配对码（[D-38](../../decisions.md#d-38mica-的配对码长期有效桌面记住本机配对)），下面的一次性码只有命令行版还在用。本故事的范围没有变化，开工时要先定：Mica 开放局域网后，用短的一次性码，还是用同一个长期码。
+2026-12-30 注：图形版 Mica 已改用长期有效的配对码（[D-38](../../decisions.md#d-38mica-的配对码长期有效桌面记住本机配对)），下面的一次性码只有命令行版还在用。同一天图形版 Mica 有了局域网服务（[US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) AC#6），先用同一个长期码：16 个字符，可以照着屏幕手抄。本故事的范围没有变化，开工前要先由负责人决定：保持这样，还是换成短的一次性码。
 
 现状：一次性配对码有 43 个字符，60 秒过期（[pairing.mjs](../../../apps/gateway/src/core/pairing.mjs)）。同一台电脑可以复制粘贴，换成两台电脑就只能手抄，来不及输完。
 
@@ -35,7 +35,7 @@ capabilities: []
 
 - 扫码、局域网自动发现，以及配对成功后长期免密。
 - 固定配对码的规则（16～64 位），保持不变。
-- 图形版 Mica 的局域网监听，由 [ADESK-US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 阶段 B 承接。
+- 图形版 Mica 的局域网监听，由 [ADESK-US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 阶段 B 承接，已实现。
 
 ## 验收标准
 

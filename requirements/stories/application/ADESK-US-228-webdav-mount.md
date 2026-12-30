@@ -19,11 +19,11 @@ capabilities: []
 **我想要** 不开网页桌面，也能把另一台电脑在 Mica 里共享的文件夹挂载成磁盘
 **以便** 用访达、预览、Office 这类本机软件直接打开里面的文件
 
-现状：同一台 Mac 上能开启并挂载，用法见 [Mica 说明](../../../apps/gateway/README.md#如何用访达直接打开共享的文件夹)。还没有人在真实的访达里走完一遍，两台电脑之间还不能用。
+现状：同一台 Mac 上能开启并挂载，用法见 [Mica 说明](../../../apps/gateway/README.md#如何用访达直接打开共享的文件夹)。开启 [Mica 的局域网服务](../../../apps/gateway/README.md#如何从另一台电脑连接)后，另一台电脑也能用 HTTPS 挂载。还没有人在真实的访达里走完一遍，也没有在两台电脑之间测过。
 
 2026-12-30 负责人决定立项。范围与授权边界见 [D-39](../../decisions.md#d-39webdav-入口的范围与授权边界)，与「网络」的比较见[设计稿](../../plans/2026-12-30-remote-folder-design.md#webdav-能不能代替自己的接口)。
 
-**只在两台电脑之间有用。** 在 Mica 所在的 Mac 上挂载没有意义，文件本来就在那里。所以它的价值要等[局域网服务](ADESK-US-210-remote-app-simulation-and-scheduling.md)（US-210 阶段 B）完成才能兑现，本机档只用来开发和回归。
+**只在两台电脑之间有用。** 在 Mica 所在的 Mac 上挂载没有意义，文件本来就在那里。所以它的价值要在开启[局域网服务](ADESK-US-210-remote-app-simulation-and-scheduling.md)（US-210 阶段 B）后才能兑现，本机档只用来开发和回归。
 
 ## 范围边界
 

@@ -244,6 +244,10 @@ node scripts/gateway-browser/shared-folders.verify.mjs browser  # 浏览器上�
 
 后两项先构建 web。
 
+### Mica 的局域网服务
+
+`src/lan.mts` 列出这台 Mac 的私有地址，并在开启前逐项核对来源、地址、端口、证书和私钥。界面先发 `lan_check`，通过了才重启服务，填错时不打断正在用的连接。监听本身与命令行版共用 `core/tls-listener.mjs`。测试只用 `127.0.0.1`（服务接受它，界面的列表里没有），不会真的开到局域网上。
+
 ### Mica 的界面语言
 
 界面文字直接写中文，`native/ui/text.js` 按系统语言换成 `en.js` 里对应的英文，网关和原生宿主返回的说明也在那里。带变量的句子用 `{0}` 占位。新增或改了中文却没有对应的英文时，`test/text.spec.mjs` 会失败。应用名和授权说明在 `native/src-tauri/lproj/`。

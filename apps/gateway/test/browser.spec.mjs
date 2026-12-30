@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { on, once } from 'node:events';
 import { mkdir, readFile, realpath, rename } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import WebSocket from 'ws';
 import { fixture, start } from './artifact.mjs';
+import { loopbackCertificate } from './support/loopback-certificate.mjs';
 import { micaPage } from './support/mica-page.mjs';
 import { modelFixture, textReply } from './support/model-fixture.mjs';
 
@@ -236,7 +238,7 @@ test(
     await button('移除 TextEdit').waitFor();
     await button('开启远程窗口').press('Enter');
     await page.getByRole('alert').filter({ hasText: '屏幕录制' }).waitFor();
-    await page.getByText('未开启', { exact: true }).waitFor();
+    await page.locator('#screen-state').filter({ hasText: '未开启' }).waitFor();
     await button('打开屏幕录制设置').press('Enter');
     await accessible();
     permitted = true;
@@ -603,6 +605,96 @@ test(
     assert.ok(await section.getByText(next, { exact: true }).isHidden());
     assert.equal((await current()).enabled, false);
     await accessible();
+    assert.deepEqual(errors, []);
+  }
+);
+
+test(
+  '从另一台电脑连接：只用键盘选证书、开启和关闭；缺一项或开不起来时说明原因，原来的服务照常',
+  { timeout: 40000 },
+  async t => {
+    const picked = [];
+    const { page, tab, button, ask, requests, actions, accessible, errors } = await micaPage(t, {
+      answer: ({ action }) => (action === 'choose_file' ? (picked.shift() ?? null) : undefined)
+    });
+    const { tls } = await loopbackCertificate(t);
+    await page.getByText('服务运行中', { exact: true }).waitFor();
+    await tab('设置').click();
+    const form = page.getByRole('form', { name: '从另一台电脑连接（局域网）' });
+    const state = form.getByRole('status');
+    assert.equal(await state.textContent(), '未开启');
+    const status = () => ask({ action: 'status' });
+    const { endpoint } = await status();
+    /* 测试只监听本机，不真的开到局域网上；列表里平时没有这个地址。 */
+    const local = '127.0.0.1';
+    const list = form.getByLabel('这台 Mac 的地址');
+    await list.evaluate((node, address) => node.add(new Option(address)), local);
+    await list.selectOption(local);
+    await accessible();
+
+    const problem = text => form.getByRole('alert').filter({ hasText: text }).waitFor();
+    await button('开启局域网服务', form).press('Enter');
+    await problem('请选择证书和私钥。');
+    picked.push(tls.cert);
+    await button('选择证书…', form).press('Enter');
+    const inputs = ['证书', '私钥', '局域网端口'].map(name => form.getByLabel(name, { exact: true }));
+    const [cert, key, port] = inputs;
+    await page.waitForFunction(path => document.querySelector('#lan-cert').value === path, tls.cert);
+    assert.ok(await page.locator('#lan-error').isHidden(), '选了文件，上一条原因就收起来');
+    await button('选择私钥…', form).press('Enter');
+    await page.waitForFunction(() => !document.querySelector('#lan-choose-key [data-pending]'));
+    assert.equal(await key.inputValue(), '', '取消选择时不变');
+    await key.fill(tls.cert);
+    await port.fill('80');
+    await port.press('Enter');
+    await problem('局域网端口要在 1024 到 65535 之间。');
+    const blocker = createServer().listen(0, local);
+    await once(blocker, 'listening');
+    t.after(() => blocker.close());
+    const wanted = blocker.address().port;
+    await port.fill(String(wanted));
+    await port.press('Enter');
+    await problem('私钥不是 PEM 格式，或已损坏。');
+    assert.ok(!actions().includes('stop'), '填错时不重启服务');
+    assert.equal((await status()).endpoint, endpoint);
+    await accessible();
+
+    /* 核对都通过，端口却被别的程序占着：原来的服务恢复起来，填的内容还在。 */
+    await key.fill(tls.key);
+    await key.press('Enter');
+    await page.getByRole('alert').filter({ hasText: '端口被占用' }).waitFor();
+    await page.getByText('服务运行中', { exact: true }).waitFor();
+    assert.match((await status()).endpoint, /^http:\/\/127\.0\.0\.1:/u);
+    assert.deepEqual([await cert.inputValue(), await key.inputValue()], [tls.cert, tls.key]);
+    blocker.close();
+    await once(blocker, 'close');
+
+    await button('开启局域网服务', form).press('Enter');
+    await form.getByText('已开启', { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement === document.querySelector('#lan-off button'));
+    const address = `https://${local}:${wanted}`;
+    assert.equal((await status()).endpoint, address);
+    await form.getByText(address, { exact: true }).waitFor();
+    await form.getByText(tls.cert, { exact: true }).waitFor();
+    assert.ok(await list.isHidden());
+    assert.deepEqual(requests.findLast(({ action }) => action === 'start').lan.host, local);
+    await button('复制连接地址', form).press('Enter');
+    await page.getByText(/^已(?:复制|选中)连接地址/u).waitFor();
+    await accessible();
+    await tab('配对').click();
+    await page.locator('#address').filter({ hasText: address }).waitFor();
+    await page.getByText(/^在另一台电脑上信任你选的证书/u).waitFor();
+    assert.ok(await page.getByText(/^在这台 Mac 的浏览器里打开网页桌面/u).isHidden());
+    await accessible();
+    await tab('远程文件夹').click();
+    await page.getByText(/^同一网络里的电脑都能连接/u).waitFor();
+
+    await tab('设置').click();
+    await button('关闭局域网服务', form).press('Enter');
+    await form.getByText('未开启', { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement === document.querySelector('#lan-on button'));
+    assert.match((await status()).endpoint, /^http:\/\/127\.0\.0\.1:/u);
+    assert.equal(await cert.inputValue(), tls.cert, '关掉以后不用重填');
     assert.deepEqual(errors, []);
   }
 );

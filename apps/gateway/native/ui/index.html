@@ -71,7 +71,9 @@
               <h3 id="webdav-title">在访达里打开（WebDAV）</h3>
               <strong id="webdav-state" role="status">未开启</strong>
             </div>
-            <p>不开网页桌面，也能把上面的文件夹挂载成一个磁盘，权限与上面设的相同。现在只能从这台 Mac 连接。</p>
+            <p>不开网页桌面，也能把上面的文件夹挂载成一个磁盘，权限与上面设的相同。</p>
+            <p data-lan="off">现在只能从这台 Mac 连接。要从另一台电脑连接，先到「设置」开启局域网服务。</p>
+            <p data-lan="on" hidden>同一网络里的电脑都能连接，要先在那台电脑上信任你选的证书。</p>
             <div id="webdav-login" hidden>
               <dl>
                 <div>
@@ -212,7 +214,8 @@
           <div class="title">
             <div>
               <h2>配对</h2>
-              <p>每台桌面只需输入一次配对码，以后自动连接。</p>
+              <p data-lan="off">每台桌面只需输入一次配对码，以后自动连接。</p>
+              <p data-lan="on" hidden>从另一台电脑连接时，每次打开桌面都要输入配对码。</p>
             </div>
           </div>
           <div class="card">
@@ -222,7 +225,12 @@
               <ui-button id="copy"><button class="primary" tabindex="0" type="button">复制配对码</button></ui-button>
               <ui-button id="replace"><button tabindex="0" type="button">更换…</button></ui-button>
             </div>
-            <p>它一直有效，直到你更换。知道配对码的人可以从这台 Mac 的浏览器连接 Mica，请不要发给别人。</p>
+            <p data-lan="off">
+              它一直有效，直到你更换。知道配对码的人可以从这台 Mac 的浏览器连接 Mica，请不要发给别人。
+            </p>
+            <p data-lan="on" hidden>
+              它一直有效，直到你更换。同一网络里知道配对码的人都可以连接 Mica，请不要发给别人。
+            </p>
           </div>
           <dl class="card">
             <div>
@@ -243,12 +251,17 @@
           </dl>
           <h3>怎样连接</h3>
           <ol>
-            <li>
+            <li data-lan="on" hidden>在另一台电脑上信任你选的证书，再用浏览器打开网页桌面。</li>
+            <li data-lan="on" hidden>
+              第一次用时，先到桌面的「设置 → 远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。
+            </li>
+            <li data-lan="off">
               在这台 Mac 的浏览器里打开网页桌面。第一次用时，先到「设置 →
               远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。
             </li>
             <li>从顶栏的「网关」进入配对。在「访达」的「网络」或「远程窗口」里也可以。</li>
-            <li>选刚添加的目标，填入配对码，点「连接」。以后打开桌面就会自动连上。</li>
+            <li data-lan="off">选刚添加的目标，填入配对码，点「连接」。以后打开桌面就会自动连上。</li>
+            <li data-lan="on" hidden>选刚添加的目标，填入配对码，点「连接」。</li>
           </ol>
         </ui-tabs-panel>
 
@@ -409,10 +422,75 @@
             </p>
             <label for="port">本机端口</label>
             <input id="port" aria-describedby="port-hint" max="65535" min="1024" required tabindex="0" type="number" />
-            <p id="port-hint">换了端口，桌面「设置 → 远程目标」里的目标也要改成同一个。</p>
+            <div id="port-hint">
+              <p data-lan="off">换了端口，桌面「设置 → 远程目标」里的目标也要改成同一个。</p>
+              <p data-lan="on" hidden>开启局域网服务期间不用这个端口。</p>
+            </div>
             <ui-button id="save" disabled>
               <button class="primary" tabindex="0" type="submit">保存并重启服务</button>
             </ui-button>
+          </form>
+          <form class="card" id="lan-form" aria-labelledby="lan-title" autocomplete="off" novalidate>
+            <div class="line">
+              <h3 id="lan-title">从另一台电脑连接（局域网）</h3>
+              <strong id="lan-state" role="status">未开启</strong>
+            </div>
+            <div data-lan="off">
+              <p>
+                现在只有这台 Mac 上的浏览器能连接。开启后改用加密的局域网地址，这台 Mac
+                上的浏览器也要用新地址。同一网络里知道配对码的人都能连接。
+              </p>
+              <label for="lan-host">这台 Mac 的地址</label>
+              <select id="lan-host" tabindex="0"></select>
+              <p id="lan-offline" hidden>这台 Mac 现在没有局域网地址。请先连上 Wi-Fi 或网线。</p>
+              <label for="lan-port">局域网端口</label>
+              <input id="lan-port" max="65535" min="1024" tabindex="0" type="number" />
+              <label for="lan-cert">证书</label>
+              <div class="row">
+                <input id="lan-cert" aria-describedby="lan-files" spellcheck="false" tabindex="0" />
+                <ui-button id="lan-choose-cert">
+                  <button aria-label="选择证书…" tabindex="0" type="button">选择…</button>
+                </ui-button>
+              </div>
+              <label for="lan-key">私钥</label>
+              <div class="row">
+                <input id="lan-key" aria-describedby="lan-files" spellcheck="false" tabindex="0" />
+                <ui-button id="lan-choose-key">
+                  <button aria-label="选择私钥…" tabindex="0" type="button">选择…</button>
+                </ui-button>
+              </div>
+              <p id="lan-files">都是 PEM 文件。证书里要写着上面选的地址，另一台电脑也要信任它，做法见「帮助」。</p>
+            </div>
+            <div data-lan="on" hidden>
+              <dl>
+                <div>
+                  <dt>连接地址</dt>
+                  <dd>
+                    <span id="lan-address" dir="ltr"></span>
+                    <ui-button id="lan-copy">
+                      <button class="link" aria-label="复制连接地址" tabindex="0" type="button">复制</button>
+                    </ui-button>
+                  </dd>
+                </div>
+                <div>
+                  <dt>证书</dt>
+                  <dd id="lan-using" dir="ltr"></dd>
+                </div>
+              </dl>
+              <p>换了网络、地址或证书时，先关闭，改好再开启。</p>
+            </div>
+            <p id="lan-restarts">开启和关闭都会重启服务，正在开启的远程窗口会关闭。</p>
+            <p class="bad" id="lan-error" role="alert"></p>
+            <div class="row">
+              <ui-button id="lan-on" data-lan="off">
+                <button aria-describedby="lan-restarts" tabindex="0" type="submit">开启局域网服务</button>
+              </ui-button>
+              <ui-button id="lan-off" data-lan="on" hidden>
+                <button class="danger" aria-describedby="lan-restarts" tabindex="0" type="button">
+                  关闭局域网服务
+                </button>
+              </ui-button>
+            </div>
           </form>
           <p id="sources"></p>
         </ui-tabs-panel>
@@ -429,6 +507,26 @@
                   先看左侧是不是「服务运行中」。「配对」页里允许配对的桌面，要与浏览器地址栏的协议、域名和端口完全一致。浏览器询问时，允许桌面访问本地网络。
                 </p>
                 <p>端口被占用时，在「设置」里换一个，桌面也要填同一个。</p>
+                <p>
+                  从另一台电脑连接时，两台电脑要在同一网络，那台电脑要信任你选的证书。这台 Mac
+                  开着防火墙时，要允许传入连接。
+                </p>
+              </ui-collapsible-panel>
+            </ui-collapsible>
+            <ui-collapsible>
+              <ui-collapsible-trigger>
+                <button aria-expanded="false" tabindex="0" type="button">怎样准备局域网的证书？</button>
+              </ui-collapsible-trigger>
+              <ui-collapsible-panel hidden keep-mounted>
+                <p>
+                  可以用 mkcert 这个工具。在这台 Mac 的终端里运行 mkcert 加这台 Mac 的地址，例如 mkcert
+                  192.168.1.20，会得到证书和私钥两个文件。
+                </p>
+                <p>
+                  再运行 mkcert -CAROOT，把显示的文件夹里的 rootCA.pem 复制到另一台
+                  Mac，用「钥匙串访问」打开并设为始终信任。同一个文件夹里的 rootCA-key.pem 不要给任何人。
+                </p>
+                <p>路由器可能会换掉这台 Mac 的地址，换了就要重新签发。最好在路由器里把地址固定下来。</p>
               </ui-collapsible-panel>
             </ui-collapsible>
             <ui-collapsible>

@@ -23,6 +23,7 @@ import {
 } from './bridge.js';
 import { available, connect, readOffer } from './coding.js';
 import './drop.js';
+import { connectLan } from './lan.js';
 import './pairing.js';
 import { english, t, translatePage } from './text.js';
 import './webdav.js';
@@ -166,6 +167,7 @@ async function boot() {
 }
 
 connect({ prepare, restart });
+connectLan(options => restart({ ...options, ...(current().auth !== 'local' && { coding: false }) }));
 onAction('retry', boot);
 void listen('runtime-progress', showProgress).then(boot, boot);
 /* 还没准备好时先不取，宿主会留着，准备好之后再读。 */

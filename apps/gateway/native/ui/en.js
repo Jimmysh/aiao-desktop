@@ -102,8 +102,12 @@ export const en = {
 
   /* 在访达里打开 */
   '在访达里打开（WebDAV）': 'Open in Finder (WebDAV)',
-  '不开网页桌面，也能把上面的文件夹挂载成一个磁盘，权限与上面设的相同。现在只能从这台 Mac 连接。':
-    'Mount the folders above as a disk without opening the web desktop. They keep the access you set above. For now you can connect only from this Mac.',
+  '不开网页桌面，也能把上面的文件夹挂载成一个磁盘，权限与上面设的相同。':
+    'Mount the folders above as a disk without opening the web desktop. They keep the access you set above.',
+  '现在只能从这台 Mac 连接。要从另一台电脑连接，先到「设置」开启局域网服务。':
+    'For now you can connect only from this Mac. To connect from another computer, turn on LAN access in Settings first.',
+  '同一网络里的电脑都能连接，要先在那台电脑上信任你选的证书。':
+    'Any computer on the same network can connect once it trusts the certificate you chose.',
   已开启: 'On',
   服务器地址: 'Server address',
   复制服务器地址: 'Copy server address',
@@ -206,11 +210,15 @@ export const en = {
   /* 配对 */
   '每台桌面只需输入一次配对码，以后自动连接。':
     'Enter the pairing code once on each desktop. After that it connects on its own.',
+  '从另一台电脑连接时，每次打开桌面都要输入配对码。':
+    'From another computer, enter the pairing code each time you open the desktop.',
   配对码: 'Pairing code',
   复制配对码: 'Copy Pairing Code',
   '更换…': 'Change…',
   '它一直有效，直到你更换。知道配对码的人可以从这台 Mac 的浏览器连接 Mica，请不要发给别人。':
     'It stays valid until you change it. Anyone who knows it can connect to Mica from a browser on this Mac, so don’t share it.',
+  '它一直有效，直到你更换。同一网络里知道配对码的人都可以连接 Mica，请不要发给别人。':
+    'It stays valid until you change it. Anyone on the same network who knows it can connect to Mica, so don’t share it.',
   已连接的桌面: 'Connected desktop',
   连接地址: 'Connection address',
   允许配对的桌面: 'Desktop allowed to pair',
@@ -218,12 +226,18 @@ export const en = {
   怎样连接: 'How to connect',
   '在这台 Mac 的浏览器里打开网页桌面。第一次用时，先到「设置 → 远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。':
     'Open the web desktop in a browser on this Mac. The first time, go to Settings → Remote targets and add a target: enter the connection address above and select Files and Remote windows.',
+  '在另一台电脑上信任你选的证书，再用浏览器打开网页桌面。':
+    'On the other computer, trust the certificate you chose. Then open the web desktop in a browser.',
+  '第一次用时，先到桌面的「设置 → 远程目标」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。':
+    'The first time, go to the desktop’s Settings → Remote targets and add a target: enter the connection address above and select Files and Remote windows.',
+  '选刚添加的目标，填入配对码，点「连接」。': 'Choose the target you added, enter the pairing code and click Connect.',
   '从顶栏的「网关」进入配对。在「访达」的「网络」或「远程窗口」里也可以。':
     'Start pairing from Gateway in the menu bar. You can also do it from Network in Finder or from Remote Window.',
   '选刚添加的目标，填入配对码，点「连接」。以后打开桌面就会自动连上。':
     'Choose the target you added, enter the pairing code and click Connect. From then on, the desktop connects when you open it.',
   '现在没有桌面连接。配对过的桌面打开后会自动连接。':
     'No desktop is connected now. A paired desktop connects when you open it.',
+  '现在没有桌面连接。': 'No desktop is connected now.',
   '服务没有启动，桌面连接不上。': 'The service isn’t running, so desktops can’t connect.',
   '不限，只凭配对码': 'Any, with the pairing code',
   '已复制配对码。': 'Pairing code copied.',
@@ -251,6 +265,7 @@ export const en = {
   本机端口: 'Port on this Mac',
   '换了端口，桌面「设置 → 远程目标」里的目标也要改成同一个。':
     'If you change the port, change it for the target in the desktop’s Settings → Remote targets too.',
+  '开启局域网服务期间不用这个端口。': 'This port isn’t used while LAN access is on.',
   保存并重启服务: 'Save and Restart Service',
   '无法保存设置，请检查主目录下 .aiao-gateway 文件夹的权限和磁盘空间。':
     'Couldn’t save the settings. Check disk space and the permissions of the .aiao-gateway folder in your home folder.',
@@ -263,12 +278,74 @@ export const en = {
     'The service couldn’t start. Close any other gateway running on this Mac and try again.',
   '当前状态不支持此操作。': 'That can’t be done right now.',
 
+  /* 从另一台电脑连接 */
+  '从另一台电脑连接（局域网）': 'Connect from another computer (LAN)',
+  '现在只有这台 Mac 上的浏览器能连接。开启后改用加密的局域网地址，这台 Mac 上的浏览器也要用新地址。同一网络里知道配对码的人都能连接。':
+    'For now only browsers on this Mac can connect. Turning this on switches to an encrypted LAN address, which browsers on this Mac must use too. Anyone on the same network who knows the pairing code can connect.',
+  '这台 Mac 的地址': 'This Mac’s address',
+  '这台 Mac 现在没有局域网地址。请先连上 Wi-Fi 或网线。':
+    'This Mac has no LAN address now. Connect to Wi-Fi or a wired network first.',
+  局域网端口: 'LAN port',
+  证书: 'Certificate',
+  私钥: 'Private key',
+  '选择…': 'Choose…',
+  '选择证书…': 'Choose certificate…',
+  '选择私钥…': 'Choose private key…',
+  选择证书: 'Choose a certificate',
+  选择私钥: 'Choose a private key',
+  '都是 PEM 文件。证书里要写着上面选的地址，另一台电脑也要信任它，做法见「帮助」。':
+    'Both are PEM files. The certificate must include the address chosen above, and the other computer must trust it. See Help for how.',
+  复制连接地址: 'Copy connection address',
+  '换了网络、地址或证书时，先关闭，改好再开启。':
+    'If the network, address or certificate changes, turn this off, update it and turn it on again.',
+  '开启和关闭都会重启服务，正在开启的远程窗口会关闭。':
+    'Turning this on or off restarts the service and turns off Remote Window.',
+  开启局域网服务: 'Turn On LAN Access',
+  关闭局域网服务: 'Turn Off LAN Access',
+  '已开启局域网服务。桌面要用新的连接地址添加目标。':
+    'LAN access is on. On the desktop, add a target with the new connection address.',
+  '已关闭局域网服务，现在只有这台 Mac 能连接。': 'LAN access is off. Now only this Mac can connect.',
+  '已复制连接地址。': 'Connection address copied.',
+  '已选中连接地址，请按 ⌘C 复制。': 'Connection address selected. Press ⌘C to copy it.',
+  '从另一台电脑连接时，不能不限来源。请先填写允许配对的桌面。':
+    'Desktops on other computers can’t be left unrestricted. Fill in Desktop allowed to pair first.',
+  '从另一台电脑连接时，允许配对的桌面要用 https:// 开头的地址。':
+    'To connect from another computer, the desktop allowed to pair must use an https:// address.',
+  '请选择这台 Mac 的地址。': 'Choose this Mac’s address.',
+  '这台 Mac 现在没有所选的地址。请连上对应的网络，或重新选择。':
+    'This Mac doesn’t have the chosen address now. Connect to that network or choose another address.',
+  '局域网端口要在 1024 到 65535 之间。': 'The LAN port must be between 1024 and 65535.',
+  '请选择证书和私钥。': 'Choose a certificate and a private key.',
+  '还没读到证书和私钥。如果 macOS 弹出询问，请允许后再试一次。':
+    'The certificate and private key haven’t been read yet. If macOS asks for permission, allow it and try again.',
+  '读不到证书，请检查文件的位置和权限。': 'Couldn’t read the certificate. Check where the file is and its permissions.',
+  '读不到私钥，请检查文件的位置和权限。': 'Couldn’t read the private key. Check where the file is and its permissions.',
+  '证书不是 PEM 格式。': 'The certificate isn’t a PEM file.',
+  '证书已损坏，请重新选择。': 'The certificate is damaged. Choose another one.',
+  '证书已经过期，请换一份新的。': 'The certificate has expired. Choose a new one.',
+  '证书还没到生效时间，请检查这台 Mac 的时间。': 'The certificate isn’t valid yet. Check the clock on this Mac.',
+  '证书里没有所选的地址，请用这个地址重新签发。':
+    'The certificate doesn’t include the chosen address. Issue a new one for that address.',
+  '证书和私钥不是一对，请重新选择。': 'The certificate and private key don’t match. Choose them again.',
+  '私钥带着密码，Mica 打不开。请换成不带密码的私钥。':
+    'The private key has a password, so Mica can’t open it. Use a private key without one.',
+  '私钥不是 PEM 格式，或已损坏。': 'The private key isn’t a PEM file or is damaged.',
+
   /* 帮助 */
   '连接不上怎么办？': 'What if the desktop can’t connect?',
   '先看左侧是不是「服务运行中」。「配对」页里允许配对的桌面，要与浏览器地址栏的协议、域名和端口完全一致。浏览器询问时，允许桌面访问本地网络。':
     'Check that the sidebar says Service running. The desktop allowed to pair, shown under Pairing, must match the scheme, domain and port in the browser’s address bar exactly. If the browser asks, let the desktop access your local network.',
   '端口被占用时，在「设置」里换一个，桌面也要填同一个。':
     'If the port is in use, choose another one in Settings and enter the same port on the desktop.',
+  '从另一台电脑连接时，两台电脑要在同一网络，那台电脑要信任你选的证书。这台 Mac 开着防火墙时，要允许传入连接。':
+    'To connect from another computer, both must be on the same network, and the other computer must trust the certificate you chose. If the firewall on this Mac is on, allow incoming connections.',
+  '怎样准备局域网的证书？': 'How do I get a certificate for LAN access?',
+  '可以用 mkcert 这个工具。在这台 Mac 的终端里运行 mkcert 加这台 Mac 的地址，例如 mkcert 192.168.1.20，会得到证书和私钥两个文件。':
+    'You can use a tool called mkcert. In Terminal on this Mac, run mkcert followed by this Mac’s address, for example mkcert 192.168.1.20. You get two files: the certificate and the private key.',
+  '再运行 mkcert -CAROOT，把显示的文件夹里的 rootCA.pem 复制到另一台 Mac，用「钥匙串访问」打开并设为始终信任。同一个文件夹里的 rootCA-key.pem 不要给任何人。':
+    'Then run mkcert -CAROOT and copy rootCA.pem from the folder it shows to the other Mac. Open it in Keychain Access there and set it to Always Trust. Never give anyone rootCA-key.pem from the same folder.',
+  '路由器可能会换掉这台 Mac 的地址，换了就要重新签发。最好在路由器里把地址固定下来。':
+    'Your router may give this Mac a different address, and then you need a new certificate. It’s best to reserve the address in the router.',
   '首次启动需要下载什么？': 'What does the first start download?',
   '只需要 Node.js。优先使用签名、版本和架构匹配的本机 Node.js，没有兼容版本时才下载。':
     'Only Node.js. Mica uses the one on this Mac if its signature, version and architecture match, and downloads it only if there’s no compatible version.',

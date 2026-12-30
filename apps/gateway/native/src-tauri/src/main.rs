@@ -197,6 +197,7 @@ async fn dispatch(
                 | "folder_check"
                 | "folder_permission"
                 | "webdav_change"
+                | "lan_check"
                 | "app_add"
                 | "app_remove"
                 | "app_choices"
@@ -216,8 +217,9 @@ async fn dispatch(
         _ if temporary || action == "start" => *slot = Some(Server::launch(runtime, tools)?),
         "status" | "settings" | "models" | "test_model" | "model_result" | "replace_code"
         | "folder_add" | "folder_change" | "folder_remove" | "folder_check"
-        | "folder_permission" | "webdav_change" | "app_add" | "app_remove" | "app_choices"
-        | "app_icons" | "screen_check" | "screen_permission" | "screen_on" | "screen_off" => (),
+        | "folder_permission" | "webdav_change" | "lan_check" | "app_add" | "app_remove"
+        | "app_choices" | "app_icons" | "screen_check" | "screen_permission" | "screen_on"
+        | "screen_off" => (),
         _ => return Err("无效操作。"),
     }
     let server = slot.as_mut().ok_or("请先启动服务。")?;
@@ -376,6 +378,16 @@ async fn choose_folders(title: String) -> Vec<String> {
     paths(folders)
 }
 
+/// 选证书或私钥；内容合不合格由服务判断。
+#[tauri::command]
+async fn choose_file(title: String) -> Option<String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .pick_file()
+        .await?;
+    file.path().to_str().map(str::to_owned)
+}
+
 fn paths(picked: Option<Vec<rfd::FileHandle>>) -> Vec<String> {
     picked
         .unwrap_or_default()
@@ -393,7 +405,8 @@ fn main() {
             gateway,
             choose_projects,
             choose_apps,
-            choose_folders
+            choose_folders,
+            choose_file
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -542,6 +555,7 @@ mod tests {
             "folder_check",
             "folder_permission",
             "webdav_change",
+            "lan_check",
             "app_add",
             "app_choices",
             "screen_check",

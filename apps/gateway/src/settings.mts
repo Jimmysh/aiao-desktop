@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path';
 import { randomFixedCode, strongFixedCode } from './core/pairing.mjs';
 import { SCREEN_HOURS, type ScreenApp } from './core/screen-share.mjs';
 import { folderName, MAX_FOLDERS, type SharedFolder } from './folders.mjs';
+import type { Lan } from './lan.mjs';
 
 /** Mica 记住的设置（ADESK-US-227）。模型 API Key 不在其中，它只在内存里。 */
 export interface Settings {
@@ -12,6 +13,8 @@ export interface Settings {
   /** 允许配对的桌面来源；空的表示不限来源，只凭配对码。 */
   origin: string;
   port: number;
+  /** 局域网服务（ADESK-US-210）：地址、证书和私钥的位置。关掉以后还记着，不用重填。 */
+  lan: Lan;
   projectsRoot: string;
   /** 上次选的 Claude 编码认证方式；`off` 是没有启用编码。 */
   auth: 'off' | 'api' | 'local';
@@ -51,17 +54,35 @@ function readFolders(value: unknown): SharedFolder[] {
   return [...folders.values()].slice(0, MAX_FOLDERS);
 }
 
+const port = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1024 && value <= 65535 ? value : fallback;
+
+const path = (value: unknown): string => (text(value, 4096) && isAbsolute(value) ? value : '');
+
+/** 开着却坏了一项的，仍算开着：启动时会说明缺什么，不会悄悄改成只监听本机。 */
+export function readLan(value: unknown): Lan {
+  const stored = (value ?? {}) as Partial<Record<keyof Lan, unknown>>;
+  return {
+    enabled: stored.enabled === true,
+    host: text(stored.host, 64) ? stored.host : '',
+    port: port(stored.port, 8443),
+    cert: path(stored.cert),
+    key: path(stored.key)
+  };
+}
+
 /** 逐项校验：一项坏了只有那一项回到默认，不连累其余的。 */
 export function parseSettings(value: unknown): Settings {
   const stored = (value ?? {}) as Partial<Record<keyof Settings, unknown>>;
-  const { code, origin, port, projectsRoot, auth, baseUrl, folders, webdav, webdavPassword } = stored;
+  const { code, origin, projectsRoot, auth, baseUrl, folders, webdav, webdavPassword } = stored;
   const { apps, hours, control } = stored;
   const mountable = strongFixedCode(webdavPassword);
   return {
     code: strongFixedCode(code) ? code : randomFixedCode(),
     origin: text(origin, 2048) ? origin : 'https://desktop.aiao.io',
-    port: Number.isInteger(port) && Number(port) >= 1024 && Number(port) <= 65535 ? Number(port) : 4414,
-    projectsRoot: text(projectsRoot, 4096) && isAbsolute(projectsRoot) ? projectsRoot : '',
+    port: port(stored.port, 4414),
+    lan: readLan(stored.lan),
+    projectsRoot: path(projectsRoot),
     auth: auth === 'api' || auth === 'local' ? auth : 'off',
     baseUrl: text(baseUrl, 2048) ? baseUrl : '',
     folders: readFolders(folders),
