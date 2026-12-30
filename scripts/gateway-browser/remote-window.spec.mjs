@@ -12,6 +12,7 @@ import { fakeScreenHost } from '../../apps/gateway/test/support/screen-host.mjs'
 const TITLE = 'AIAO-WINDOW-TITLE-7f3a.txt';
 const TEXTEDIT = 'com.apple.TextEdit';
 const WECHAT = 'com.tencent.xinWeChat';
+const CODE = 'STUDIO-MAC-24680-code';
 
 /** 两种系统语言下登记目标、打开应用与查看窗口要点的文案（与桌面目录一致）。 */
 const LABELS = {
@@ -27,7 +28,8 @@ const LABELS = {
     consent: 'I authorize this target and the selected capabilities',
     register: 'Register target',
     app: 'Remote Window',
-    target: 'Target',
+    gateway: 'Remote Gateway',
+    target: 'Remote target',
     code: 'Pairing code',
     connect: 'Connect',
     stop: 'Stop Viewing',
@@ -46,7 +48,8 @@ const LABELS = {
     consent: '我授权此目标和所选能力',
     register: '登记目标',
     app: '远程窗口',
-    target: '目标',
+    gateway: '远程网关',
+    target: '远程目标',
     code: '配对码',
     connect: '连接',
     stop: '停止查看',
@@ -99,14 +102,17 @@ const encodeKeyFrame = async (page, width, height, left, right) =>
   );
 
 /** 正式桌面构建 + 回环网关：采集端是替身，授权、票据与画面通道都是真的。 */
-async function desktopFixture(t, { locale = 'en-US', appId = 'remote-window', appName, apps } = {}) {
+async function desktopFixture(
+  t,
+  { locale = 'en-US', appId = 'remote-window', appName, apps, installed, pairingCode, capability = 'screen' } = {}
+) {
   const text = LABELS[locale];
   const desktop = await startDesktopServer();
   t.after(() => desktop.close());
-  const host = fakeScreenHost({ apps });
+  const host = fakeScreenHost({ apps, installed });
   host.list[0] = { ...host.list[0], title: TITLE };
   const share = createScreenShare(host);
-  const gateway = await startLoopback(desktop.origin, { cwd: '.', env: {}, screen: share });
+  const gateway = await startLoopback(desktop.origin, { cwd: '.', env: {}, screen: share, pairingCode });
   let closing;
   const stop = () => (closing ??= gateway.close());
   t.after(stop);
@@ -132,6 +138,13 @@ async function desktopFixture(t, { locale = 'en-US', appId = 'remote-window', ap
       if (text.includes('dppx')) window.densityQuery = query;
       return query;
     };
+    window.sockets = [];
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        window.sockets.push(this);
+      }
+    };
   });
   const helpers = createHelpers(page);
   await page.goto(`${desktop.origin}/?boot=0`);
@@ -140,28 +153,34 @@ async function desktopFixture(t, { locale = 'en-US', appId = 'remote-window', ap
   const settings = helpers.win('settings');
   await settings.locator('[data-sec="remote-targets"]').click();
   const pane = settings.getByRole('region', { name: text.region });
-  for (const [name, address, capability] of [
-    ['Studio Mac', gateway.url, text.screen],
+  for (const [name, address, access] of [
+    ['Studio Mac', gateway.url, text[capability]],
     ['Terminal box', 'https://10.0.0.8:4500', text.terminal]
   ]) {
     await pane.getByRole('button', { name: text.add, exact: true }).click();
     await pane.getByLabel(text.name).fill(name);
     await pane.getByLabel(text.system).fill('macOS');
     await pane.getByLabel(text.address).fill(address);
-    await pane.getByRole('checkbox', { name: capability, exact: true }).check();
+    await pane.getByRole('checkbox', { name: access, exact: true }).check();
     await pane.getByLabel(text.consent).check();
     await pane.getByRole('button', { name: text.register }).click();
     await expect(pane.locator('[data-target-id]').filter({ hasText: name })).toBeVisible();
   }
   await settings.locator('.tl .c').click();
   await helpers.launch(appName ?? text.app);
-  const window = helpers.win(appId);
-  await window.waitFor();
+  /* 应用列表，和从列表里打开的应用各是一个窗口；「远程微信」没有列表。 */
+  const launcher = helpers.win('remote-window').filter({ has: page.locator('app-remote-launcher') });
+  const window = helpers.win(appId).filter({ has: page.locator('app-remote-app-window') });
+  const entry = appId === 'remote-window' ? launcher : window;
+  await entry.waitFor();
+  const panel = page.getByRole('dialog', { name: text.gateway, exact: true });
   return {
     text,
     page,
     helpers,
+    launcher,
     window,
+    panel,
     host,
     share,
     gateway,
@@ -170,18 +189,28 @@ async function desktopFixture(t, { locale = 'en-US', appId = 'remote-window', ap
     logs,
     phase: window.locator('[data-remote-window-phase]'),
     picture: window.getByRole('img', { name: text.picture }),
-    row: window.getByRole('button', { name: `${TITLE} TextEdit · 600 × 400`, exact: true }),
+    row: window.getByRole('button', { name: `${TITLE} 600 × 400`, exact: true }),
     allow: control => share.enable({ hours: 1, apps: [TEXTEDIT], control }),
     /** 等桌面打开画面连接，返回采集端收到的这一次采集。 */
     async capture(index = host.captures.length - 1) {
       await expect.poll(() => host.captures.length).toBeGreaterThan(index);
       return host.captures.at(index);
     },
-    async connect() {
-      const target = window.getByRole('combobox', { name: text.target, exact: true });
-      await target.selectOption({ label: `Studio Mac · ${gateway.url}` });
-      await window.getByLabel(text.code).fill(gateway.issue());
-      await window.getByRole('button', { name: text.connect, exact: true }).click();
+    /** 从窗口工具栏右侧的网关按钮配对，内容里没有连接表单。 */
+    async connect(code = gateway.issue()) {
+      await entry.locator('.rw-toolbar').locator('[data-remote-window-gateway]').press('Enter');
+      await panel.getByLabel(text.target).selectOption({ label: `Studio Mac · ${gateway.url}` });
+      await panel.getByLabel(text.code).fill(code);
+      await panel.getByRole('button', { name: text.connect, exact: true }).click();
+      await expect(panel.locator('[data-gateway-latency]')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await expect(entry.locator('[data-remote-window-gateway]')).toHaveText('Studio Mac');
+    },
+    /** 点列表里的应用图标；列表在后台时对读屏隐藏，不能按角色找。 */
+    async openApp(name = 'TextEdit') {
+      await launcher.locator('[data-remote-window-app]').filter({ hasText: name }).press('Enter');
+      await window.first().waitFor();
     }
   };
 }
@@ -194,30 +223,47 @@ const colorAt = (picture, x, y) =>
   picture.evaluate((canvas, [x, y]) => [...canvas.getContext('2d').getImageData(x, y, 1, 1).data.slice(0, 3)], [x, y]);
 const close = (actual, expected) => actual.every((value, index) => Math.abs(value - expected[index]) <= 24);
 
-test('未开启时说明到被控端开启；开启后列出所选应用的窗口，画面按窗口实际像素显示并跟随尺寸', async t => {
+test('网关按钮在工具栏；没开启时说明到被控端开启，开启后列出应用图标，点开就是窗口，画面按实际像素显示并跟随尺寸', async t => {
   const fixture = await desktopFixture(t);
-  const { page, window, host, picture, phase, row } = fixture;
+  const { page, host, launcher, window, picture, phase, row } = fixture;
 
-  /* AC#1：没登记能力的目标不可选；没开启时说明去哪里开，桌面没有开启的入口。 */
-  await expect(window.locator('option:disabled')).toHaveText(
-    'Terminal box · https://10.0.0.8:4500 (no Remote windows access)'
+  /* 还没连接：内容里只有说明，连接在工具栏右侧的网关按钮里。 */
+  await expect(launcher.locator('[data-remote-window-empty]')).toContainText('Press the Gateway button');
+  assert.deepEqual(
+    (await launcher.getByRole('button').allTextContents()).map(name => name.trim()),
+    ['', '', '', 'Gateway']
   );
+  assert.equal(await launcher.getByRole('textbox').count(), 0);
+  assert.deepEqual(await violations(page), []);
+  const box = await launcher.locator('[data-remote-window-gateway]').boundingBox();
+  const frame = await launcher.boundingBox();
+  assert.ok(frame.x + frame.width - box.x - box.width < 24 && box.y - frame.y < 24);
+
+  /* AC#1：没开启时说明去哪里开，桌面没有开启的入口。 */
   await fixture.connect();
-  const off = window.locator('[data-remote-window-off]');
+  const off = launcher.locator('[data-remote-window-off]');
   await expect(off).toContainText('Remote windows are off on Studio Mac.');
-  await expect(off).toContainText('Turn them on in Mica on that Mac');
-  assert.deepEqual(await window.getByRole('button').allTextContents(), ['', '', '', ' Disconnect ']);
+  await expect(off).toContainText('Turn them on in Mica');
+  assert.deepEqual(
+    (await launcher.getByRole('button').allTextContents()).map(name => name.trim()),
+    ['', '', '', 'Studio Mac']
+  );
   assert.deepEqual(await violations(page), []);
 
-  /* AC#4：只列所选应用的窗口，未授权应用的标题不到桌面。 */
+  /* AC#4：只列所选应用，图标由网关提供；未授权的应用和窗口标题不到桌面。 */
+  const icon = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+  host.icons = async ids => Object.fromEntries(ids.map(id => [id, icon]));
   assert.deepEqual(await fixture.allow(), {});
-  await expect(row).toBeVisible();
-  assert.equal(await window.locator('[data-remote-window-row]').count(), 2);
-  assert.ok(!(await window.textContent()).includes('Private page'));
+  const tile = launcher.locator('[data-remote-window-app]');
+  await expect(tile).toHaveCount(1);
+  await expect(tile).toHaveText('TextEdit');
+  await expect(tile.locator('img')).toHaveAttribute('src', `data:image/png;base64,${icon}`);
+  await expect(launcher.locator('[data-remote-window-share]')).toContainText('View only');
+  assert.ok(!(await launcher.textContent()).includes('Private page'));
   assert.deepEqual(await violations(page), []);
 
   /* AC#5 + AC#12：键盘打开，焦点在「停止查看」；画面是窗口的实际像素，补齐的偶数边不显示。 */
-  await row.press('Enter');
+  await fixture.openApp();
   await expect(window.getByRole('button', { name: 'Stop Viewing' })).toBeFocused();
   await expect(phase).toHaveText('Waiting for the picture…');
   await expect(picture).toBeHidden();
@@ -229,10 +275,10 @@ test('未开启时说明到被控端开启；开启后列出所选应用的窗�
   await expect(phase).toHaveText('Live');
   await expect(window.locator('[data-remote-window-mode]')).toHaveText('Studio Mac · View only');
   assert.deepEqual(await picture.evaluate(canvas => [canvas.width, canvas.height]), [601, 401]);
-  assert.deepEqual(
-    await picture.evaluate(canvas => [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height]),
-    [601, 401]
-  );
+  /* 窗口打开时有一小段放大的动画，等它停下再量。 */
+  const shown = () =>
+    picture.evaluate(canvas => [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height]);
+  await expect.poll(shown).toEqual([601, 401]);
   assert.ok(close(await colorAt(picture, 100, 200), [0, 0, 255]));
   assert.ok(close(await colorAt(picture, 500, 200), [0, 255, 0]));
   await expect.poll(() => capture.acked).toBe(1);
@@ -246,8 +292,6 @@ test('未开启时说明到被控端开启；开启后列出所选应用的窗�
    * 移到两倍像素密度的显示器：窗口没变大小，画面仍是一个像素对一个像素。
    * 浏览器仿真只改密度读数、不派发变化事件，由这里补上；第二次变化说明换了密度后仍在听。
    */
-  const box = () =>
-    picture.evaluate(canvas => [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height]);
   const cdp = await page.context().newCDPSession(page);
   const density = async deviceScaleFactor => {
     await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -259,9 +303,9 @@ test('未开启时说明到被控端开启；开启后列出所选应用的窗�
     await page.evaluate(() => window.densityQuery.dispatchEvent(new Event('change')));
   };
   await density(2);
-  await expect.poll(box).toEqual([240, 166.5]);
+  await expect.poll(shown).toEqual([240, 166.5]);
   await density(1);
-  await expect.poll(box).toEqual([480, 333]);
+  await expect.poll(shown).toEqual([480, 333]);
 
   /* 只看：点击、拖动、滚动和按键都不产生任何发往被控端的消息；发了别的消息，画面连接会被断开。 */
   await picture.click();
@@ -289,17 +333,17 @@ test('未开启时说明到被控端开启；开启后列出所选应用的窗�
   await expect(picture).toBeHidden();
   await expect(window.getByRole('button', { name: 'Open Again' })).toHaveCount(0);
   await window.getByRole('button', { name: 'Back to Windows' }).press('Enter');
-  await expect(window.getByRole('button', { name: 'Plan.txt TextEdit · 500 × 300', exact: true })).toBeFocused();
+  await expect(window.getByRole('button', { name: 'Plan.txt 500 × 300', exact: true })).toBeFocused();
   await expect(row).toHaveCount(0);
   assert.deepEqual(fixture.errors, []);
 });
 
 test('开启为可操作时，点击、滚动、文字和快捷键按画面位置送到被控端；可以只用键盘退出，断开时全部松开', async t => {
   const fixture = await desktopFixture(t);
-  const { page, window, picture, phase, row } = fixture;
+  const { page, window, picture, phase } = fixture;
   await fixture.connect();
   assert.deepEqual(await fixture.allow(true), {});
-  await row.press('Enter');
+  await fixture.openApp();
   const stop = window.getByRole('button', { name: 'Stop Viewing' });
   const capture = await fixture.capture(0);
   assert.deepEqual(capture.target, { window: 11, app: TEXTEDIT, control: true });
@@ -397,9 +441,9 @@ test('开启为可操作时，点击、滚动、文字和快捷键按画面位�
   fixture.share.disable();
   await expect(phase).toHaveText('Viewing ended: it was stopped on the target');
   await page.mouse.up();
+  await expect(window.locator('.rw-phase').getByRole('button')).toHaveCount(0);
   assert.deepEqual(await fixture.allow(false), {});
-  await window.getByRole('button', { name: 'Back to Windows' }).click();
-  await row.click();
+  /* 重新开启后不用再点，画面自己回来。 */
   const view = await fixture.capture(1);
   view.sink.status('live');
   view.frame(await encodeKeyFrame(page, 601, 401, 'blue', 'lime'), true);
@@ -416,10 +460,10 @@ test('开启为可操作时，点击、滚动、文字和快捷键按画面位�
 
 test('被控端关闭、撤销配对时一秒内断开并说明原因；标题和画面不进日志、本地库与窗口标题', async t => {
   const fixture = await desktopFixture(t);
-  const { page, window, share, gateway, picture, phase, row } = fixture;
+  const { page, window, share, gateway, picture, phase } = fixture;
   await fixture.connect();
   await fixture.allow();
-  await row.click();
+  await fixture.openApp();
   const first = await fixture.capture(0);
   first.sink.status('live');
   const frame = await encodeKeyFrame(page, 601, 401, 'blue', 'lime');
@@ -464,9 +508,9 @@ test('被控端关闭、撤销配对时一秒内断开并说明原因；标题�
     'Remote windows were turned off on Studio Mac.'
   );
 
-  /* AC#9：撤销配对后一秒内断开画面，回到输入配对码。 */
+  /* AC#9：撤销配对后一秒内断开画面，说明要重新配对。 */
   await fixture.allow();
-  await row.click();
+  await window.locator('[data-remote-window-row]').first().click();
   const second = await fixture.capture(1);
   second.sink.status('live');
   second.frame(frame, true);
@@ -476,20 +520,18 @@ test('被控端关闭、撤销配对时一秒内断开并说明原因；标题�
   await expect(picture).toBeHidden({ timeout: 1000 });
   assert.ok(Date.now() - from < 1000);
   assert.equal(second.closed, true);
-  await expect(window.locator('[data-remote-window-status]')).toHaveText(
-    'The pairing code was rejected, or the pairing has ended. Pair again.'
+  await expect(window.locator('[data-remote-window-status]')).toContainText(
+    'The pairing code is wrong, or it was changed in Mica.'
   );
   assert.deepEqual(fixture.errors, []);
 });
 
 test('正在看时停止 Mica 的服务，说明是停止了；没取完列表就关掉应用也不报错', async t => {
   const fixture = await desktopFixture(t);
-  const { window, host, picture, row } = fixture;
-  const note = window.locator('[data-remote-window-add-access]');
-  await expect(note).toContainText('Access cannot be added to a saved target.');
+  const { window, host, picture } = fixture;
   await fixture.connect();
   await fixture.allow();
-  await row.click();
+  await fixture.openApp();
   const capture = await fixture.capture(0);
   capture.sink.status('live');
   capture.frame(await encodeKeyFrame(fixture.page, 601, 401, 'blue', 'lime'), true);
@@ -504,7 +546,7 @@ test('正在看时停止 Mica 的服务，说明是停止了；没取完列表�
   const again = await desktopFixture(t);
   await again.connect();
   await again.allow();
-  await again.row.click();
+  await again.openApp();
   await again.capture(0);
   again.host.windows = () => new Promise(() => undefined);
   await again.window.getByRole('button', { name: 'Stop Viewing' }).click();
@@ -518,14 +560,16 @@ test('正在看时停止 Mica 的服务，说明是停止了；没取完列表�
 
 test('中文界面只用键盘完成浏览、打开与停止，读屏名称完整', async t => {
   const fixture = await desktopFixture(t, { locale: 'zh-CN' });
-  const { page, window, picture, phase, row, text } = fixture;
+  const { page, launcher, window, picture, phase, row, text } = fixture;
   await fixture.connect();
-  await expect(window.locator('[data-remote-window-off]')).toContainText('「Studio Mac」没有开启远程窗口。');
+  await expect(launcher.locator('[data-remote-window-off]')).toContainText('「Studio Mac」没有开启远程窗口。');
   await fixture.allow();
-  await expect(row).toBeVisible();
-  await window.getByRole('button', { name: '刷新', exact: true }).focus();
+  const tile = launcher.getByRole('button', { name: 'TextEdit', exact: true });
+  await expect(tile).toBeVisible();
+  const gateway = launcher.getByRole('button', { name: '远程网关，已连接 · Studio Mac', exact: true });
+  await expect(gateway).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(row).toBeFocused();
+  await expect(tile).toBeFocused();
   await page.keyboard.press('Space');
   await expect(window.getByRole('button', { name: text.stop })).toBeFocused();
   const capture = await fixture.capture(0);
@@ -555,11 +599,12 @@ test('远程微信连上就直接打开微信的窗口，不经过列表；停�
   host.list.push({ id: 31, app: WECHAT, appName: '微信', title: 'WeChat', width: 600, height: 400 });
   await fixture.allow();
   await fixture.connect();
-  await expect(window.getByRole('status').filter({ hasText: 'Open WeChat on that Mac' })).toBeVisible();
+  /* 微信还没有开放：说明没有它的窗口，别的应用的窗口不列出来。 */
+  await expect(window.locator('[data-remote-window-none]')).toContainText('Remote WeChat has no open windows');
   await expect(window.locator('[data-remote-window-row]')).toHaveCount(0);
   assert.deepEqual(await share.enable({ hours: 1, apps: [TEXTEDIT, WECHAT] }), {});
 
-  const row = window.getByRole('button', { name: 'WeChat 微信 · 600 × 400', exact: true });
+  const row = window.getByRole('button', { name: 'WeChat 600 × 400', exact: true });
   await expect(window.getByRole('button', { name: 'Stop Viewing' })).toBeFocused();
   const capture = await fixture.capture(0);
   assert.deepEqual(capture.target, { window: 31, app: WECHAT, control: false });
@@ -900,7 +945,7 @@ test('顶栏可配对，显示延迟与多个获准应用，并缓存原生图�
       { id: WECHAT, name: 'WeChat' }
     ]
   });
-  const { host, page, share, window, gateway } = fixture;
+  const { host, page, panel, share, window, gateway } = fixture;
   host.list.push({ id: 31, app: WECHAT, appName: 'WeChat', title: 'WeChat login', width: 600, height: 400 });
   const icon = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
   host.icons = async () => ({ [WECHAT]: icon });
@@ -908,7 +953,6 @@ test('顶栏可配对，显示延迟与多个获准应用，并缓存原生图�
 
   const toolbar = page.locator('#mb-status');
   await toolbar.getByRole('button', { name: 'Remote Gateway', exact: true }).press('Enter');
-  const panel = page.getByRole('dialog', { name: 'Remote Gateway', exact: true });
   await panel.getByLabel('Remote target').selectOption({ label: `Studio Mac · ${gateway.url}` });
   await panel.getByLabel('Pairing code').fill(gateway.issue());
   await panel.getByRole('button', { name: 'Connect', exact: true }).press('Enter');
@@ -930,6 +974,150 @@ test('顶栏可配对，显示延迟与多个获准应用，并缓存原生图�
   await toolbar.getByRole('button', { name: 'Remote Gateway, connected' }).press('Enter');
   share.disable();
   await expect(panel.getByRole('button', { name: 'WeChat', exact: true })).toHaveCount(0);
-  await expect(panel.getByText('Choose apps to share in Mica → Remote Window.')).toBeVisible();
+  await expect(panel.getByText('Add apps in Mica → Remote Window and turn it on.')).toBeVisible();
+  assert.deepEqual(fixture.errors, []);
+});
+
+test('配对一次以后一直能连：重新打开桌面、Mica 重启都自动接上；在 Mica 换了配对码才要重新输入', async t => {
+  const fixture = await desktopFixture(t, { pairingCode: CODE });
+  const { page, launcher, panel, gateway, share, helpers } = fixture;
+  await fixture.connect();
+  await fixture.allow(true);
+  const tile = launcher.getByRole('button', { name: 'TextEdit', exact: true });
+  await expect(tile).toBeVisible();
+
+  /* 刷新后不用再输配对码；打开过的应用窗口不恢复，应用列表恢复。 */
+  await fixture.openApp();
+  await fixture.capture(0);
+  await page.reload();
+  await expect(tile).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('app-remote-app-window')).toHaveCount(0);
+
+  /* 第二个标签页不来抢；本人要在那边用，点「在这里继续」，原来的说明被接手。 */
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const second = createHelpers(other);
+  await second.win('finder').waitFor({ timeout: 30_000 });
+  await second.launch('Remote Window');
+  const elsewhere = other.locator('app-remote-launcher');
+  await expect(elsewhere).toContainText('Another tab of this desktop is connected');
+  await expect(tile).toBeVisible();
+  await elsewhere.locator('[data-remote-window-gateway]').click();
+  await other.getByRole('button', { name: 'Continue Here', exact: true }).click();
+  await expect(elsewhere.getByRole('button', { name: 'TextEdit', exact: true })).toBeVisible();
+  await expect(launcher).toContainText('Another window or browser took over this gateway.');
+  await other.close();
+  await launcher.locator('[data-remote-window-gateway]').click();
+  await panel.getByRole('button', { name: 'Continue Here', exact: true }).click();
+  await expect(tile).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  /* Mica 停了再启动（同一个配对码）：自己接上，应用要在 Mica 里重新开启。 */
+  const { port } = new URL(gateway.url);
+  await fixture.stop();
+  await expect(launcher).toContainText('Gateway unavailable.');
+  await helpers.win('remote-window').first().waitFor();
+  const host = fakeScreenHost();
+  const again = createScreenShare(host);
+  const restarted = await startLoopback(new URL(page.url()).origin, {
+    cwd: '.',
+    env: {},
+    screen: again,
+    pairingCode: CODE,
+    loopbackPort: Number(port)
+  });
+  t.after(() => restarted.close());
+  restarted.issue();
+  await expect(launcher.locator('[data-remote-window-off]')).toContainText('Remote windows are off', {
+    timeout: 20_000
+  });
+  assert.equal(share.state().enabled, false);
+  assert.deepEqual(await again.enable({ hours: 1, apps: [TEXTEDIT], control: true }), {});
+  await expect(tile).toBeVisible();
+
+  /* 换了配对码：旧码立即失效，也不再记着；用新码配对一次就好。 */
+  restarted.replaceCode(`${CODE}-new`);
+  await launcher.locator('[data-remote-window-gateway]').click();
+  await expect(panel).toContainText('The pairing code is wrong, or it was changed in Mica.');
+  await expect(panel.getByLabel('Remote target').locator('option:checked')).toContainText('Studio Mac');
+  await panel.getByLabel('Pairing code').fill(`${CODE}-new`);
+  await panel.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Forget Pairing Code', exact: true })).toBeVisible();
+
+  /* 忘记配对码：断开，之后刷新也不再自动连接。 */
+  await panel.getByRole('button', { name: 'Forget Pairing Code', exact: true }).click();
+  await expect(panel.getByLabel('Pairing code')).toBeVisible();
+  /* 界面马上生效，写进本地库要几十毫秒；人刷新不了这么快，脚本会。 */
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(launcher.locator('[data-remote-window-empty]')).toBeVisible({ timeout: 30_000 });
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  assert.ok(![kept, fixture.logs.join('\n'), page.url()].join('\n').includes(CODE));
+  assert.deepEqual(fixture.errors, []);
+});
+
+test('点没有运行的应用就请那边打开；只看时说明不能打开；断线恢复后画面自己回来', async t => {
+  const fixture = await desktopFixture(t, {
+    pairingCode: CODE,
+    installed: [{ id: WECHAT, name: 'WeChat' }]
+  });
+  const { page, host, share, window } = fixture;
+  await fixture.connect();
+  assert.deepEqual(await share.enable({ hours: 1, apps: [WECHAT, TEXTEDIT] }), {});
+  await fixture.openApp('WeChat');
+  const none = window.locator('[data-remote-window-none]');
+  await expect(none).toContainText('This share is view only');
+  assert.deepEqual(host.opened, []);
+  assert.deepEqual(await violations(page), []);
+
+  /* 改成可以操作：不用再点，直接请那边打开，窗口出来就显示。 */
+  assert.deepEqual(await share.enable({ hours: 1, apps: [WECHAT, TEXTEDIT], control: true }), {});
+  await expect(window.locator('[data-remote-window-launching]')).toContainText('Opening WeChat on Studio Mac');
+  await expect.poll(() => host.opened).toEqual([WECHAT]);
+  assert.deepEqual(await violations(page), []);
+  host.list.push({ id: 31, app: WECHAT, appName: 'WeChat', title: TITLE, width: 600, height: 400 });
+  const capture = await fixture.capture(0);
+  assert.deepEqual(capture.target, { window: 31, app: WECHAT, control: true });
+
+  /* 每个应用各开一个窗口；再点一次图标只是调到前面。 */
+  await fixture.openApp('TextEdit');
+  await expect(window).toHaveCount(2);
+  await fixture.capture(1);
+  await fixture.openApp('WeChat');
+  await expect(window).toHaveCount(2);
+  await expect(page.locator('.win.front app-remote-app-window')).toHaveCount(1);
+
+  /* 连接断一下：两个窗口都自己接上，接着显示原来的窗口。 */
+  await page.evaluate(() => window.sockets.findLast(({ url }) => url.endsWith('/chat')).close());
+  await expect.poll(() => host.captures.length).toBe(4);
+  assert.deepEqual(
+    host.captures
+      .slice(2)
+      .map(({ target }) => target.window)
+      .toSorted(),
+    [11, 31]
+  );
+
+  /* 打不开时说明原因，可以再试。 */
+  host.list.length = 0;
+  for (const { sink } of [...host.captures]) sink.ended('quit');
+  host.open = async () => {
+    throw new Error('missing');
+  };
+  const quit = window.filter({ hasText: 'the app quit' });
+  await expect(quit).toHaveCount(2);
+  await quit.first().getByRole('button', { name: 'Open Again', exact: true }).click();
+  await expect(window.locator('[data-remote-window-none]')).toContainText('It could not be opened');
+  assert.deepEqual(fixture.errors, []);
+});
+
+test('登记时没有勾选远程窗口的目标，连上后说明要删掉重新登记', async t => {
+  const fixture = await desktopFixture(t, { capability: 'terminal' });
+  const { page, launcher, helpers } = fixture;
+  await fixture.connect();
+  await expect(launcher.locator('[data-remote-window-add-access]')).toContainText('access cannot be added later');
+  assert.deepEqual(await violations(page), []);
+  await launcher.locator('[data-remote-window-settings]').click();
+  await expect(helpers.win('settings').getByRole('region', { name: 'Remote targets' })).toBeVisible();
   assert.deepEqual(fixture.errors, []);
 });

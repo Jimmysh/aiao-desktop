@@ -23,6 +23,8 @@ export interface RemoteComputerHost {
     lost(reason: GatewayLoss): void;
   }): GatewayConnection | undefined;
   openStore(access: RemoteFolderAccess): Promise<RemoteFolderStore>;
+  /** 本人断开了这台电脑：不要自己连回去。 */
+  held(): boolean;
   /** 连上并拿到共享清单之后。 */
   online(): void;
 }
@@ -141,7 +143,7 @@ export class RemoteComputer implements RemoteFolderAccess {
     const wait = RETRY_MS[Math.min(this.retries++, RETRY_MS.length - 1)];
     /* 别处正在重新连接，或者用户主动断开了：都不用这里动手，过一会儿再看。 */
     this.retryTimer = setTimeout(() => {
-      if (!this.connection?.reconnect()) this.retry();
+      if (this.host.held() || !this.connection?.reconnect()) this.retry();
     }, wait);
   }
 

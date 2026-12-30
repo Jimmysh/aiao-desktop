@@ -16,6 +16,7 @@ import type { RemoteBlocked, RemoteEntry, RemoteShare } from '../remote-folders/
 import type { RemoteFolderStore, RemoteFolderView, StoredContent } from '../remote-folders/remote-folder-store';
 import { RemoteVolumes } from '../remote-folders/remote-volumes';
 import { GatewayConnections, type GatewayFrame, type GatewayLoss } from '../services/gateway-connections';
+import { GatewayPairings } from '../services/gateway-pairings';
 import { RemoteTargets, type RemoteTarget } from '../services/remote-targets';
 
 const parentOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
@@ -60,6 +61,8 @@ export class FakeRemote {
   repository: string | null = null;
   /** Git 操作的回答，按操作名。 */
   readonly git: Mock<(operation: string, body?: object) => object> = vi.fn(() => this.fail('not_repository'));
+  /** 本人断开了这台电脑。 */
+  readonly held = signal(false);
   reachable = true;
   /** 已经打开过的本地缓存的库名。 */
   readonly opened: string[] = [];
@@ -68,7 +71,11 @@ export class FakeRemote {
   /** 提供给 `configureServices`：登记、网关连接和偏好。 */
   readonly providers = [
     { provide: RemoteTargets, useValue: { entries: () => (this.unreadable() ? this.corrupt() : this.targets()) } },
-    { provide: GatewayConnections, useValue: { status: this.status, join: (...args: unknown[]) => this.join(args[3]) } }
+    {
+      provide: GatewayConnections,
+      useValue: { status: this.status, join: (...args: unknown[]) => this.join(args[3]) }
+    },
+    { provide: GatewayPairings, useValue: { held: () => this.held() } }
   ];
 
   constructor(files: Readonly<Record<string, string | null>> = {}) {

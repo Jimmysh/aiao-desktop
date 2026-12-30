@@ -62,9 +62,9 @@ async function sharedFolders(t) {
 
 /**
  * 正式桌面构建 + 回环网关；登记好一台电脑，停在 Finder 的「网络」。
- * 不给 `folders` 时用 {@link sharedFolders}；`terminal` 登记时另外授权远程终端。`cut()` 之后桌面连不上这个网关，`mend()` 恢复。`gateway()` 另起一个，`addComputer()` 再登记一台。
+ * 不给 `folders` 时用 {@link sharedFolders}；`terminal` 登记时另外授权远程终端；`pairingCode` 让网关像 Mica 一样用固定的配对码。`cut()` 之后桌面连不上这个网关，`mend()` 恢复。`gateway()` 另起一个，`addComputer()` 再登记一台。
  */
-export async function desktopFixture(t, { locale = 'en-US', folders, terminal = false } = {}) {
+export async function desktopFixture(t, { locale = 'en-US', folders, terminal = false, pairingCode } = {}) {
   const words = WORDS[locale];
   const shared = folders ? { folders } : await sharedFolders(t);
   const desktop = await startDesktopServer();
@@ -76,7 +76,7 @@ export async function desktopFixture(t, { locale = 'en-US', folders, terminal = 
     origins.add(started.url);
     return started;
   };
-  const gateway = await startGateway({ folders: shared.folders });
+  const gateway = await startGateway({ folders: shared.folders, pairingCode });
   const browser = await chromium.launch({ args: ['--disable-gpu'] });
   t.after(() => browser.close());
   const context = await browser.newContext({

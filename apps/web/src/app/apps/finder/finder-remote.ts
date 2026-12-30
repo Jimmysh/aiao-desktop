@@ -6,7 +6,7 @@ import { VOLUMES } from '../../disk/disk-path';
 import { RemoteFiles } from '../../remote-folders/remote-files';
 import type { GitRepository } from '../../remote-folders/remote-git';
 import { RemoteVolumes } from '../../remote-folders/remote-volumes';
-import { GatewayConnections } from '../../services/gateway-connections';
+import { GATEWAY_RESUME, GatewayPairings } from '../../services/gateway-pairings';
 import { WindowManager } from '../../services/window-manager';
 
 /** 「网络」和远程文件夹上方的一条：连接情况、只读、还没上传的内容，以及连接、推出和登记（ADESK-US-219）。 */
@@ -90,6 +90,11 @@ import { WindowManager } from '../../services/window-manager';
         {{ i18n.t('apps.finder.remote.eject') }}
       </button>
     }
+    @if (resume(); as label) {
+      <button class="btn pri" (click)="reconnect()" data-remote-resume tabindex="0" type="button">
+        {{ i18n.t(label) }}
+      </button>
+    }
     @if (needsCode()) {
       <form (submit)="$event.preventDefault(); connect(code)">
         <input
@@ -105,8 +110,8 @@ import { WindowManager } from '../../services/window-manager';
           {{ i18n.t('shell.gateway.connect') }}
         </button>
         <span role="status">
-          @if (tried() && link(); as state) {
-            {{ i18n.t('shell.gateway.state.' + state) }}
+          @if (tried() && link() !== 'unpaired') {
+            {{ i18n.t('shell.gateway.state.' + link()) }}
           }
         </span>
       </form>
@@ -115,11 +120,14 @@ import { WindowManager } from '../../services/window-manager';
 })
 export class FinderRemoteBar {
   private readonly volumes = inject(RemoteVolumes);
-  private readonly gateways = inject(GatewayConnections);
+  private readonly pairings = inject(GatewayPairings);
   private readonly windows = inject(WindowManager);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   /** 从这里去登记时已经有的电脑；多出来的那一台就是刚登记的。 */
   private known: ReadonlySet<string> | null = null;
+  private readonly address = computed(() => this.computer()?.target.address ?? '');
+  /** 记住了配对码（ADESK-US-227）：不用再输，等它自动连上，或由本人点一下。 */
+  private readonly remembered = computed(() => this.pairings.remembers(this.address()));
   /** 在这里提交过配对码：说明失败的原因，成功后表单留到共享文件夹列出来。 */
   protected readonly tried = signal(false);
   protected readonly i18n = useI18n();
@@ -134,12 +142,15 @@ export class FinderRemoteBar {
       .computers()
       .find(computer => (volume ? computer.target.id === volume.target : computer.name === name));
   });
-  /** 这台电脑的网关连接现在怎么样；这次打开桌面后还没连过时为空。 */
-  protected readonly link = computed(
-    () => this.gateways.status().find(({ address }) => address === this.computer()?.target.address)?.state
-  );
+  /** 这台电脑的网关连接现在怎么样。 */
+  protected readonly link = computed(() => this.pairings.presence(this.address()));
   protected readonly needsCode = computed(
-    () => this.computer()?.state === 'offline' && (this.link() !== 'connected' || this.tried())
+    () => this.computer()?.state === 'offline' && (this.tried() || (this.link() !== 'connected' && !this.remembered()))
+  );
+  protected readonly resume = computed(() =>
+    this.computer()?.state === 'offline' && this.remembered() && !this.needsCode() ?
+      GATEWAY_RESUME[this.link()]
+    : undefined
   );
   protected readonly unsent = computed(() => {
     const files = this.volumes.unsentIn(this.volume()?.name ?? '');
@@ -168,6 +179,8 @@ export class FinderRemoteBar {
     const link = this.link();
     const kind =
       link === 'connecting' || link === 'connected' ? 'connecting'
+      : link === 'replaced' || link === 'elsewhere' ? 'elsewhere'
+      : this.pairings.held(target.address) ? 'held'
       : link === 'disconnected' || link === 'unreachable' ? 'retrying'
       : 'offline';
     const text = this.i18n.t(`apps.finder.remote.state.${kind}`, { computer: name });
@@ -205,10 +218,14 @@ export class FinderRemoteBar {
   }
 
   protected connect(code: HTMLInputElement): void {
-    const address = this.computer()?.target.address;
-    if (!address) return;
+    if (!this.address()) return;
     this.tried.set(true);
-    if (this.gateways.connectDesktop(address, code.value.trim())) code.value = '';
+    if (this.pairings.connect(this.address(), code.value.trim())) code.value = '';
+  }
+
+  /** 按钮随后收起，焦点交回文件列表。 */
+  protected reconnect(): void {
+    if (this.pairings.connect(this.address())) this.connected.emit();
   }
 
   protected register(): void {

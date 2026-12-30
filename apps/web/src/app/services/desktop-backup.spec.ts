@@ -225,6 +225,27 @@ describe('桌面完整备份服务', () => {
     expect(preferences.create).toHaveBeenCalledTimes(1);
   });
 
+  it('网关配对码与 cladue 的一样：快照里没有这一行，也没有它的历史，之后原样写回', async () => {
+    const { backup, adapter, preferenceRows } = setup();
+    const row = {
+      key: 'gateway.pairings.v1',
+      value: [{ targetId: 'mac', origin: 'http://127.0.0.1:4414', code: 'x' }]
+    };
+    preferenceRows.push({ id: 'pref-gateway', ...row });
+    vi.mocked(adapter.backup).mockImplementationOnce(async sink => {
+      expect(preferenceRows.map(({ key }) => key)).toEqual(['seed:disk']);
+      const writer = sink.getWriter();
+      await writer.write(new Uint8Array([1]));
+      await writer.close();
+    });
+    await backup.export();
+    const erased = vi
+      .mocked(adapter.internalQuery)
+      .mock.calls.map(call => (call as unknown as [string, string[]])[1][0]);
+    expect(erased).toEqual(['pref-pairing', 'pref-gateway']);
+    expect(preferenceRows).toContainEqual(expect.objectContaining(row));
+  });
+
   it('摘除配对行时一并删除变更日志里该行的全部历史事件（D-33）', async () => {
     const { backup, adapter } = setup();
     await backup.export();
@@ -271,7 +292,7 @@ describe('桌面完整备份服务', () => {
     const { backup, preferences } = setup();
     vi.mocked(preferences.create).mockRejectedValueOnce('quota exhausted');
     await expect(backup.export()).rejects.toThrow(
-      /The cladue pairing code could not be restored after the backup snapshot\. Pair cladue again next time you open it\.$/
+      /The pairing codes could not be restored after the backup snapshot\. Enter the pairing code again to connect\.$/
     );
   });
 
@@ -283,7 +304,7 @@ describe('桌面完整备份服务', () => {
       vi.mocked(preferences.create).mockRejectedValueOnce(new Error('quota'));
       await expect(backup.export()).rejects.toThrow('disk full');
       expect(consoleError).toHaveBeenCalledWith(
-        'Failed to restore cladue pairing row after backup snapshot',
+        'Failed to restore pairing rows after backup snapshot',
         expect.any(Error)
       );
     } finally {

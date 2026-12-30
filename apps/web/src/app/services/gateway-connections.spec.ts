@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GatewayConnections, type GatewayFrame } from './gateway-connections';
+import { GatewayConnections, type GatewayFrame, type PairingMemory } from './gateway-connections';
 
 class Socket extends EventTarget {
   static readonly OPEN = 1;
@@ -24,8 +24,8 @@ class Socket extends EventTarget {
     this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }));
   }
 
-  drop(code = 1006) {
-    this.dispatchEvent(Object.assign(new Event('close'), { code }));
+  drop(code = 1006, reason = '') {
+    this.dispatchEvent(Object.assign(new Event('close'), { code, reason }));
   }
 
   token() {
@@ -158,6 +158,9 @@ describe('同一网关共用一条连接', () => {
     expect(gateways.join(origin, 'two', 'coding', listener(), false)).toBeUndefined();
     Socket.opened[0].ready();
     expect(gateways.join(origin, 'two', 'coding', listener(), false)).toBeUndefined();
+    const same = gateways.join(origin, 'one', 'coding', listener(), false);
+    expect(same).toBeDefined();
+    same!.close();
     Socket.opened[0].drop();
     const coding = listener();
     await gateways.join(origin, 'two', 'coding', coding, false)!.opened;
@@ -176,7 +179,9 @@ describe('同一网关共用一条连接', () => {
     const terminal = listener();
     const connection = gateways.join(origin, 'one', 'terminal', terminal)!;
     expect(gateways.connectDesktop(origin, '')).toBe(true);
-    expect(gateways.status()).toEqual([{ address: origin, state: 'connecting', latency: undefined, apps: [] }]);
+    expect(gateways.status()).toEqual([
+      { address: origin, state: 'connecting', latency: undefined, apps: [], screen: null }
+    ]);
     await connection.opened;
     expect(session).not.toHaveBeenCalled();
     Socket.opened[0].ready();
@@ -228,5 +233,133 @@ describe('同一网关共用一条连接', () => {
     socket.frame({ ...second, apps: [app] });
     expect(gateways.status()[0].apps).toEqual([]);
     gateways.disconnectDesktop(origin);
+  });
+
+  it('远程窗口的状态和大图标跟着连接走：小图标先用着，大的逐个取；旧版 Mica 不认识就不再要', async () => {
+    const [small, large] = ['iVBORw0KGgoSMALL=', 'iVBORw0KGgoLARGE='];
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined });
+    gateways.connectDesktop(origin, 'one');
+    await vi.waitFor(() => expect(Socket.opened).toHaveLength(1));
+    const socket = Socket.opened[0];
+    socket.ready({ screen: true });
+    const last = (): GatewayFrame => JSON.parse(socket.send.mock.lastCall![0]);
+    const icons = () => gateways.status()[0].apps.map(app => app.icon?.replace('data:image/png;base64,', ''));
+    const state = { kind: 'screen_state', enabled: true, mode: 'control', expiresAt: 5000 };
+    const apps = ['a', 'b'].map(id => ({ id, name: id, icon: small }));
+    socket.frame(state);
+    expect(gateways.status()[0].screen).toEqual({ enabled: true, control: true, expiresAt: 5000 });
+    socket.frame({ ...last(), apps });
+    expect(last()).toEqual({ kind: 'screen_icon', requestId: expect.any(String), bundleId: 'a' });
+    expect(icons()).toEqual([small, small]);
+    socket.frame({ ...last(), icon: large });
+    expect(icons()).toEqual([large, small]);
+    expect(last()).toMatchObject({ kind: 'screen_icon', bundleId: 'b' });
+    socket.frame({ kind: 'screen_error', requestId: last()['requestId'], error: 'invalid' });
+    const sent = socket.send.mock.calls.length;
+    expect(icons()).toEqual([large, small]);
+    expect(socket.send).toHaveBeenCalledTimes(sent);
+    socket.frame({ kind: 'screen_state', enabled: false, reason: 'stopped' });
+    expect(gateways.status()[0].screen).toEqual({ enabled: false, reason: 'stopped' });
+    socket.drop();
+    expect(gateways.status()[0].screen).toBeNull();
+    gateways.disconnectDesktop(origin);
+
+    gateways.connectDesktop(origin, 'one');
+    await vi.waitFor(() => expect(Socket.opened).toHaveLength(2));
+    Socket.opened[1].ready();
+    expect(gateways.status()[0].screen).toBe('unsupported');
+    gateways.disconnectDesktop(origin);
+  });
+
+  describe('记住的配对码', () => {
+    let codesKept: Map<string, string>;
+    let detach: () => void;
+    const memory = (): PairingMemory => ({
+      recall: address => codesKept.get(address),
+      remember: (address, code) => void codesKept.set(address, code),
+      forget: (address, code) => {
+        if (codesKept.get(address) === code) codesKept.delete(address);
+      }
+    });
+    beforeEach(() => {
+      codesKept = new Map();
+      detach = gateways.attachMemory(memory());
+    });
+    const opened = (count: number) => vi.waitFor(() => expect(Socket.opened).toHaveLength(count));
+
+    it('网关说可以重复使用才记；之后不带码也能连，网关不认了就忘掉', async () => {
+      await gateways.join(origin, 'once', 'terminal', listener())!.opened;
+      expect(codesKept.size).toBe(0);
+      gateways = new GatewayConnections();
+      gateways.attachMemory(memory());
+      expect(gateways.connectDesktop(origin)).toBe(false);
+
+      answer = code => Response.json({ token: `token-${code}`, reusable: true });
+      expect(gateways.connectDesktop(origin, 'fixed')).toBe(true);
+      await opened(2);
+      expect(codesKept.get(origin)).toBe('fixed');
+      gateways.disconnectDesktop(origin);
+      const screen = listener();
+      await gateways.join(origin, '', 'screen', screen)!.opened;
+      Socket.opened.at(-1)!.ready();
+      expect(codes).toEqual(['once', 'fixed', 'fixed']);
+      expect(screen.seen).toEqual(['ready']);
+
+      Socket.opened.at(-1)!.drop(1008, 'revoked');
+      expect(screen.seen).toEqual(['ready', 'lost:rejected']);
+      answer = () => new Response(null, { status: 401 });
+      gateways.connectDesktop(origin);
+      await vi.waitFor(() => expect(codesKept.size).toBe(0));
+      expect(gateways.status()[0].state).toBe('rejected');
+    });
+
+    it('重连先用旧凭据，网关不认它就当场用记住的码重新配对，应用只看到恢复', async () => {
+      answer = code => Response.json({ token: `token-${codes.length}-${code}`, reusable: true });
+      gateways.connectDesktop(origin, 'fixed');
+      const terminal = listener();
+      gateways.join(origin, '', 'terminal', terminal);
+      await opened(1);
+      Socket.opened[0].ready();
+      Socket.opened[0].drop();
+      expect(gateways.connectDesktop(origin)).toBe(true);
+      await opened(2);
+      Socket.opened[1].dispatchEvent(new Event('open'));
+      expect(Socket.opened[1].token()).toBe('token-1-fixed');
+      Socket.opened[1].drop(1008);
+      await opened(3);
+      Socket.opened[2].ready();
+      expect(Socket.opened[2].token()).toBe('token-2-fixed');
+      expect(terminal.seen).toEqual(['ready', 'lost:disconnected', 'ready']);
+    });
+
+    it('桌面自己在后台重试失败，不打扰等着重连的应用', async () => {
+      answer = code => Response.json({ token: `token-${code}`, reusable: true });
+      gateways.connectDesktop(origin, 'fixed');
+      const terminal = listener();
+      gateways.join(origin, '', 'terminal', terminal);
+      await opened(1);
+      Socket.opened[0].ready();
+      Socket.opened[0].drop();
+      gateways.connectDesktop(origin);
+      await opened(2);
+      Socket.opened[1].drop();
+      expect(gateways.status()[0].state).toBe('unreachable');
+      expect(terminal.seen).toEqual(['ready', 'lost:disconnected']);
+    });
+
+    it('另一个桌面接手后说明是被接手，凭据作废；摘下记忆后不再用它', async () => {
+      answer = code => Response.json({ token: `token-${code}`, reusable: true });
+      gateways.connectDesktop(origin, 'fixed');
+      await opened(1);
+      Socket.opened[0].ready();
+      Socket.opened[0].drop(1008, 'replaced');
+      expect(gateways.status()[0].state).toBe('replaced');
+      expect(gateways.connectDesktop(origin)).toBe(true);
+      await opened(2);
+      Socket.opened[1].drop();
+      gateways.disconnectDesktop(origin);
+      detach();
+      expect(gateways.connectDesktop(origin)).toBe(false);
+    });
   });
 });

@@ -30,6 +30,7 @@ owner: jimmy
 远程应用：
 
 - [ ] 经被控端本人限时开启后，在桌面查看并操作局域网内另一台 Mac 上的单个应用窗口（[ADESK-US-220](../stories/application/ADESK-US-220-remote-window.md)），画面异常时能查看并复制诊断信息（[ADESK-US-222](../stories/application/ADESK-US-222-remote-window-diagnostics.md)）。
+- [ ] 配对一次以后自动连接，打开「远程窗口」就看到能用的应用；在 Mica 里能添加和拖入应用（[ADESK-US-227](../stories/application/ADESK-US-227-pair-once-app-launcher.md)）。
 
 共同基础：
 
@@ -60,6 +61,7 @@ owner: jimmy
 - [ADESK-US-224 用 Aiao Code 打开远程文件夹开发](../stories/application/ADESK-US-224-remote-folder-in-aiao-code.md) (High)
 - [ADESK-US-225 远程文件夹的 Git：初始化、提交、推送与拉取](../stories/application/ADESK-US-225-remote-folder-git.md) (High)
 - [ADESK-US-226 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主](../stories/application/ADESK-US-226-park-claude-coding.md) (High)
+- [ADESK-US-227 一次配对、远程应用列表与 Mica 新界面](../stories/application/ADESK-US-227-pair-once-app-launcher.md) (High)
 - [ADESK-US-014 Mica 安装包的正式签名与发布检查](../stories/platform/ADESK-US-014-mica-signed-release.md) (Low)
 
 ## 非目标

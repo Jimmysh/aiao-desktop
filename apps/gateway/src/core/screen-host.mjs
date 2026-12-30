@@ -179,8 +179,17 @@ export function screenHost(path) {
     async requestInput() {
       await run('request-input');
     },
+    /** 正在运行的应用。 */
     apps: async () => (await request({ cmd: 'apps' })).apps,
-    icons: async apps => (await request({ cmd: 'icons', apps })).icons,
+    /** 装在这台 Mac 上的应用。 */
+    installed: async () => (await request({ cmd: 'installed' })).apps,
+    /** 按应用标识或文件路径认应用；认不出的不返回。 */
+    describe: async ({ apps = [], paths = [] }) => (await request({ cmd: 'describe', apps, paths })).apps,
+    icons: async (apps, size) => (await request({ cmd: 'icons', apps, size })).icons,
+    /** 启动应用，或者请它重新打开窗口。 */
+    async open(app) {
+      await request({ cmd: 'open', app });
+    },
     windows: async apps => (await request({ cmd: 'windows', apps })).windows,
     capture(target, sink) {
       const session = ++nextSession;

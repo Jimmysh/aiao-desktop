@@ -57,6 +57,7 @@
 | 6    | [ADESK-US-222 画面信息与诊断复制](stories/application/ADESK-US-222-remote-window-diagnostics.md)                                                                                        | 第 1、5 项                                            |
 | 7    | [ADESK-US-014 Mica 安装包的正式签名与发布检查](stories/platform/ADESK-US-014-mica-signed-release.md)                                                                                    | 第 5 项；Apple Developer Program 与证书               |
 
+- [ADESK-US-227](stories/application/ADESK-US-227-pair-once-app-launcher.md)（2026-12-30 负责人试用后要求）插在第 4 项之前，代码已完成：配对一次以后自动连接，按图标打开应用，重做 Mica 的界面。随 Mica 0.7.0 提供，待发布。
 - 第 4、5 项需要两台在同一局域网的 Mac；Apple 开发者证书到第 7 项才需要。
 - 测试阶段的 Mica 用临时签名发布，不等第 7 项；第 7 项在正式产品 1.0 之前再议（2026-12-29 改定，[D-36](decisions.md#d-36远程窗口的范围与授权边界)）。
 - 经 Tailscale 跨网络连接还没有决定，留在[后续方向](future-requirements.md#候选方向)，不在这个顺序里。

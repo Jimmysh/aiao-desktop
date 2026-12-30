@@ -198,14 +198,14 @@ test('开启还在等应用列表和授权检查时，停止或撤销配对都�
     菜单栏停止: async ({ host }) => host.captures.at(-1).sink.ended('stopped'),
     撤销配对或本人停止: async ({ share }) => share.disable()
   };
-  for (const wait of ['apps', 'check'])
+  for (const wait of ['describe', 'check'])
     for (const [name, stop] of Object.entries(stops)) {
       const context = await shared(t);
       const { share, host } = context;
       await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
       const { window } = await share.find(11);
       share.view({ window, origin: 'http://127.0.0.1:4411' }, { ended: () => undefined });
-      const answer = await host[wait]();
+      const answer = await host[wait]({ apps: ['com.apple.Safari'] });
       const waiting = Promise.withResolvers();
       host[wait] = () => waiting.promise;
       const pending = share.enable({ hours: 8, apps: ['com.apple.Safari'] });
@@ -308,5 +308,64 @@ test('同一个桌面可以同时看几个窗口；同一个窗口再开、或�
   for (let id = 100; id < 100 + MAX_VIEWS; id += 1) view(other, id);
   assert.deepEqual(ended.splice(0), [[12, 'replaced']], '到上限时顶替最早的');
   share.disable();
+  assert.equal(share.state().enabled, false);
+});
+
+test('没有运行的应用也能选；从访达拖进来的文件只认能共享的应用', async t => {
+  const { share } = await shared(t, {
+    installed: [
+      { id: 'com.tencent.xinWeChat', name: 'WeChat' },
+      { id: 'com.apple.Terminal', name: 'Terminal' }
+    ]
+  });
+  assert.deepEqual(
+    (await share.installed()).map(app => app.id),
+    ['com.apple.TextEdit', 'com.apple.Safari', 'com.tencent.xinWeChat']
+  );
+  assert.deepEqual(
+    await share.describe({ paths: ['/Applications/WeChat.app', '/Applications/Terminal.app', '/etc/hosts'] }),
+    [{ id: 'com.tencent.xinWeChat', name: 'WeChat' }]
+  );
+  assert.deepEqual(await share.icons(['com.tencent.xinWeChat', 'com.apple.Terminal'], 64), {
+    'com.tencent.xinWeChat': 'com.tencent.xinWeChat@64'
+  });
+  assert.deepEqual(await share.enable({ hours: 1, apps: ['com.tencent.xinWeChat'] }), {});
+  assert.deepEqual(share.catalog(), [
+    { id: 'com.tencent.xinWeChat', name: 'WeChat', icon: 'com.tencent.xinWeChat@48' }
+  ]);
+});
+
+test('开启期间增减应用当场生效：还在名单里的窗口不断开，拿掉的当场结束', async t => {
+  const { share, host, now } = await shared(t);
+  const [text, safari] = ['com.apple.TextEdit', 'com.apple.Safari'];
+  assert.deepEqual(await share.adjust({ apps: [text] }), { error: 'stopped' });
+  await share.enable({ hours: 1, apps: [text] });
+  const { signal } = await share.find(11);
+  const seen = [];
+  share.watch(state => seen.push(state.expiresAt - now()));
+  const ended = [];
+  const view = async id => {
+    const { window } = await share.find(id);
+    share.view({ window, origin: 'https://desktop.test' }, { ended: reason => ended.push([id, reason]) });
+  };
+  assert.deepEqual(await share.adjust({ apps: [text, safari] }), {});
+  assert.equal(signal.aborted, false);
+  assert.deepEqual(
+    share.catalog().map(app => app.icon),
+    [`${text}@48`, `${safari}@48`]
+  );
+  await view(11);
+  await view(21);
+  assert.deepEqual(await share.adjust({ apps: [text], hours: 4 }), {});
+  assert.deepEqual(ended, [[21, 'refused']]);
+  assert.equal(share.permits(text), true);
+  assert.equal(share.permits(safari), false);
+  assert.deepEqual(seen, [HOUR, 4 * HOUR]);
+  for (const bad of [{ apps: [] }, { apps: ['com.apple.Terminal'] }, { apps: [text], hours: 3 }])
+    assert.deepEqual(await share.adjust(bad), { error: 'invalid' });
+  assert.equal(host.captures[0].closed, false);
+  const pending = share.adjust({ apps: [safari] });
+  share.disable();
+  assert.deepEqual(await pending, { error: 'stopped' });
   assert.equal(share.state().enabled, false);
 });

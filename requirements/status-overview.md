@@ -1,6 +1,6 @@
 # Aiao Desktop 状态总览
 
-2026-12-30 更新。当前 58 条 Done、10 条 In Progress、0 条 In Review、4 条 Backlog、2 条 Blocked。故事 YAML 记录状态，验收台账记录验证结果。浏览器范围沿用桌面 Chrome，安装版按对应平台故事验收。[浏览器范围](decisions.md#d-19只验收桌面-chrome) · [验收台账](verification-report.md)
+2026-12-30 更新。当前 58 条 Done、11 条 In Progress、0 条 In Review、4 条 Backlog、2 条 Blocked。故事 YAML 记录状态，验收台账记录验证结果。浏览器范围沿用桌面 Chrome，安装版按对应平台故事验收。[浏览器范围](decisions.md#d-19只验收桌面-chrome) · [验收台账](verification-report.md)
 
 2026-11-16 新增 PWA 安装、离线桌面与版本更新的本地正式构建验收已完成（US-009），[证据](evidence/2026-11-16/pwa.md)与既有线上发布分开记录；当时没有生产发布，2026-12-06 已在两个生产域名上[复验断网重载](evidence/2026-12-06/web-production-75112ae0-readback.json)。
 
@@ -9,11 +9,11 @@
 | 状态           | 数量 |
 | -------------- | ---- |
 | ✅ Done        | 58   |
-| 🚧 In Progress | 10   |
+| 🚧 In Progress | 11   |
 | 👀 In Review   | 0    |
 | 📝 Backlog     | 4    |
 | 🚫 Blocked     | 2    |
-| **合计**       | 74   |
+| **合计**       | 75   |
 
 ## 自动完成计划
 
@@ -25,7 +25,7 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 
 2026-12-05 在 macOS arm64 上复验当前隔离候选：只读磁盘映像复制安装、宿主进程禁网下首次初始化、首启中断后重试与重开均通过；本机 Chromium 网关回归 10/10（含真实 Docker PTY）。不替代整机断网、正式签名包、Windows 或双机验收。见[本机复验](evidence/2026-12-05/README.md)。
 
-## 进行中（10 条）
+## 进行中（11 条）
 
 - [ADESK-US-219 远程文件夹：在 Finder「网络」里使用另一台电脑的文件夹](stories/application/ADESK-US-219-remote-files.md)：本机档已完成，可以浏览、编辑、整理和离线保存，原来的「远程文件」应用已移除。还差两台电脑之间的验收。[记录](plans/ADESK-US-219-evidence.md)
 - [ADESK-US-223 远程文件夹的共享、接口与增量同步](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)：网关的接口、桌面的增量同步与离线保存已完成。还差 Mica 里的共享入口，目前只能在启动网关时用环境变量共享文件夹。[记录](plans/ADESK-US-223-evidence.md)
@@ -45,6 +45,8 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 - 正式 Chromium 桌面通过本机 Docker 隔离 PTY 验证了目标区分、输入输出、缩放、中断、断线追赶和网关重启。网关进程退出后旧 PTY 被回收，桌面可在原地址重新配对。本机各采样 30 次，按键回显与命令输出 P95 均低于 200 ms。异机连接与局域网延迟继续验收。[ADESK-US-215 远程终端](stories/application/ADESK-US-215-remote-terminal.md) · [实测](plans/ADESK-US-215-evidence.md)
 
 - [ADESK-US-220 远程窗口：查看与操作远程 Mac 上的应用窗口](stories/application/ADESK-US-220-remote-window.md)：阶段 A（本机，只看）代码已完成，在本机真实窗口上测过画面、尺寸变化、清晰度和断开；还差 Mica 内的首次授权、真实锁屏和空闲机器上的延迟复测。阶段 B（本机，可操作）代码已完成，在测试窗口上测过鼠标、键盘、菜单、同步大小、输入法位置、新窗口和断开；还差打包后的授权、真实键盘与输入法、微信和 Electron 应用。阶段 C（局域网）未开工。[记录](plans/ADESK-US-220-evidence.md)
+
+- [ADESK-US-227 一次配对、远程应用列表与 Mica 新界面](stories/application/ADESK-US-227-pair-once-app-launcher.md)：代码已完成，自动化回归通过；还差由本人在安装好的 Mica 里从「访达」拖入应用、关窗与退出，以及看一眼程序坞图标。随 Mica 0.7.0 提供，待发布。
 
 ## 待评审（0 条）
 
@@ -169,4 +171,5 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 - 🚧 [ADESK-US-224 用 Aiao Code 打开远程文件夹开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)
 - 🚧 [ADESK-US-225 远程文件夹的 Git：初始化、提交、推送与拉取](stories/application/ADESK-US-225-remote-folder-git.md)
 - ⬜ [ADESK-US-226 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主](stories/application/ADESK-US-226-park-claude-coding.md)
+- 🚧 [ADESK-US-227 一次配对、远程应用列表与 Mica 新界面](stories/application/ADESK-US-227-pair-once-app-launcher.md)
 - ⬜ [ADESK-US-014 Mica 安装包的正式签名与发布检查](stories/platform/ADESK-US-014-mica-signed-release.md)

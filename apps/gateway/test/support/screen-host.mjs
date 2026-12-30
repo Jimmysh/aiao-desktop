@@ -1,5 +1,9 @@
 /** 替身采集端：不碰真实屏幕，按测试的指令产生窗口、画面和状态。 */
-export function fakeScreenHost({ permitted = true, controllable = true, apps } = {}) {
+export function fakeScreenHost({ permitted = true, controllable = true, apps, installed = [] } = {}) {
+  const running = apps ?? [
+    { id: 'com.apple.TextEdit', name: 'TextEdit' },
+    { id: 'com.apple.Safari', name: 'Safari' }
+  ];
   const host = {
     permitted,
     controllable,
@@ -24,13 +28,26 @@ export function fakeScreenHost({ permitted = true, controllable = true, apps } =
     async requestInput() {
       host.inputPrompted = true;
     },
+    opened: [],
     async apps() {
-      return (
-        apps ?? [
-          { id: 'com.apple.TextEdit', name: 'TextEdit' },
-          { id: 'com.apple.Safari', name: 'Safari' }
-        ]
-      );
+      return running;
+    },
+    async installed() {
+      return [...running, ...installed];
+    },
+    async describe({ apps: ids = [], paths = [] }) {
+      const known = [...running, ...installed];
+      return [
+        ...ids.flatMap(id => known.find(app => app.id === id) ?? []),
+        ...paths.flatMap(path => known.find(app => path === `/Applications/${app.name}.app`) ?? [])
+      ];
+    },
+    async icons(ids, size) {
+      return Object.fromEntries(ids.map(id => [id, `${id}@${size}`]));
+    },
+    async open(app) {
+      if (host.failing) throw new Error('open');
+      host.opened.push(app);
     },
     async windows(ids) {
       host.requested.push(ids);

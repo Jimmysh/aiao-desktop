@@ -2,6 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- 系统菜单、选文件的面板和列出的应用名称都跟随这台 Mac 的语言。 -->
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

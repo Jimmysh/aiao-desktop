@@ -1,0 +1,100 @@
+@let status = session.status();
+@let view = session.view();
+@let share = session.share();
+
+@if (!bare()) {
+  <header class="tb tall rw-toolbar" data-drag>
+    <app-traffic-lights />
+    <span class="rw-title">{{ appName() }}</span>
+    @if (view) {
+      <span class="rw-badge" data-remote-window-mode>
+        {{ targetName() }} ·
+        {{ i18n.t(session.control() ? 'apps.remoteWindow.control' : 'apps.remoteWindow.viewOnly') }}
+      </span>
+      <button class="btn" #stopButton (click)="stop()" data-nodrag data-remote-window-stop tabindex="0" type="button">
+        {{ i18n.t(view.phase === 'ended' ? 'apps.remoteWindow.back' : 'apps.remoteWindow.stop') }}
+      </button>
+    }
+    <app-remote-gateway-button />
+  </header>
+}
+
+@if (!view && !bare()) {
+  <div class="rw-state" [class.rw-listing]="!launching() && visibleWindows().length">
+    @if (icon(); as src) {
+      <img [src]="src" alt="" />
+    }
+    @if (!target()) {
+      <div class="rw-message" data-remote-window-empty role="status">
+        <strong>{{ i18n.t('apps.remoteWindow.noGateway') }}</strong>
+        <p>{{ i18n.t(wechat ? 'apps.remoteWechat.howTo' : 'apps.remoteWindow.noGateway.howTo') }}</p>
+      </div>
+    } @else if (status === 'unsupported' || status === 'shutdown') {
+      <p class="rw-message" data-remote-window-status role="status">
+        {{ i18n.t('apps.remoteWindow.status.' + status) }}
+      </p>
+    } @else if (offline(); as presence) {
+      <div class="rw-message" data-remote-window-status role="status">
+        <strong>{{ targetName() }}</strong>
+        <p>{{ i18n.t('shell.gateway.state.' + presence) }}</p>
+        @if (status === 'disconnected' && presence !== 'connecting') {
+          <button class="btn" (click)="session.reconnect()" tabindex="0" type="button">
+            {{ i18n.t('apps.remoteWindow.reconnect') }}
+          </button>
+        }
+      </div>
+    } @else if (share && !share.enabled) {
+      <div class="rw-message" data-remote-window-off role="status">
+        <strong>{{ i18n.t('apps.remoteWindow.share.' + share.reason, { target: targetName() }) }}</strong>
+        <p>{{ i18n.t('apps.remoteWindow.share.howTo') }}</p>
+      </div>
+    } @else if (launching()) {
+      <p class="rw-message" data-remote-window-launching role="status">
+        {{ i18n.t('apps.remoteWindow.launching', { app: appName(), target: targetName() }) }}
+      </p>
+    } @else if (session.listError(); as error) {
+      <p class="rw-alert" role="alert">
+        {{ i18n.t('apps.remoteWindow.listFailed', { reason: reason(error) }) }}
+      </p>
+    } @else if (visibleWindows().length) {
+      <section class="rw-windows" [attr.aria-busy]="session.listing()" [attr.aria-label]="appName()">
+        <ul>
+          @for (row of visibleWindows(); track row.id) {
+            <li>
+              <button class="rw-row" #rowButton (click)="open(row)" data-remote-window-row tabindex="0" type="button">
+                <strong>{{ titleOf(row) }}</strong>
+                <span class="rw-note">{{ row.width }} × {{ row.height }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    } @else if (!share || session.listing()) {
+      <p class="rw-message" role="status">{{ i18n.t('apps.remoteWindow.loading') }}</p>
+    } @else {
+      <div class="rw-message" data-remote-window-none role="status">
+        <strong>{{ i18n.t('apps.remoteWindow.none', { app: appName(), target: targetName() }) }}</strong>
+        @if (outdated()) {
+          <p>{{ i18n.t('apps.remoteWindow.outdated') }}</p>
+        } @else if (!share.control) {
+          <p>{{ i18n.t('apps.remoteWindow.none.viewOnly') }}</p>
+        } @else if (launchError(); as error) {
+          <p>{{ i18n.t('apps.remoteWindow.launchFailed', { reason: reason(error) }) }}</p>
+        }
+        <button class="btn" #launchButton (click)="begin()" data-remote-window-launch tabindex="0" type="button">
+          {{ i18n.t(share.control ? 'apps.remoteWindow.launch' : 'apps.remoteWindow.refresh') }}
+        </button>
+      </div>
+    }
+  </div>
+}
+
+<app-remote-window-stage
+  [bare]="bare()"
+  [hidden]="!view && !bare()"
+  [reopenable]="reopenable()"
+  [session]="session"
+  [targetName]="targetName()"
+  (exit)="leave()"
+  (reopen)="reopen()"
+/>

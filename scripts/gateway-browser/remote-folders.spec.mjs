@@ -37,7 +37,7 @@ test('在「网络」里连上电脑，打开共享文件夹，浏览、编辑�
   await expect(bar).toHaveText(`Not connected to ${COMPUTER}. Enter the pairing code shown in Mica.`);
   await finder.locator('[data-remote-code]').fill('wrong-code');
   await finder.locator('[data-remote-connect]').click();
-  await expect(finder.getByRole('status')).toContainText(['The pairing code was rejected or expired.']);
+  await expect(finder.getByRole('status')).toContainText(['The pairing code is wrong, or it was changed in Mica.']);
   await fixture.pair();
   await expect(bar).toHaveText(`Connected to ${COMPUTER}`);
   assert.deepEqual(await names(), ['Archive', 'Site']);
@@ -647,4 +647,52 @@ test('断线后看过的照常能看，没看过的说明要连接；断线时�
   await expect(other.finder.locator('[data-place="Volumes/Site"]')).toHaveCount(0);
   await expect.poll(kept).toBe(0);
   assert.deepEqual(errors, []);
+});
+
+test('配对一次以后：刷新后自动连上并接着看；本人断开就不自己连回去；换了配对码要重新输入', async t => {
+  const fixture = await desktopFixture(t, { locale: 'zh-CN', pairingCode: 'office-mac-code-42' });
+  const { page, helpers, finder, gateway, site, item, bar, errors } = fixture;
+  await fixture.openShare('Site');
+  await page.reload();
+  await finder.waitFor({ timeout: 30_000 });
+  await finder.locator('[data-place="Volumes/Site"]').click();
+  await expect(bar).toHaveText(`已连接到 ${COMPUTER}`);
+  await expect(finder.locator('[data-remote-code]')).toHaveCount(0);
+  await writeFile(join(site, 'later.txt'), 'later');
+  await expect(item('later.txt')).toBeVisible();
+
+  await page.getByRole('button', { name: /^远程网关/u }).click();
+  const panel = page.getByRole('dialog', { name: '远程网关', exact: true });
+  await panel.getByRole('button', { name: '断开网关', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(bar).toContainText(`已和 ${COMPUTER} 断开。`);
+  await wait(2500);
+  await expect(bar).toContainText(`已和 ${COMPUTER} 断开。`);
+  await expect(item('later.txt')).toBeVisible();
+  await finder.locator('[data-remote-resume]').press('Enter');
+  await expect(bar).toHaveText(`已连接到 ${COMPUTER}`);
+  await expect
+    .poll(() => finder.locator('[data-body]').evaluate(body => body.contains(document.activeElement)))
+    .toBe(true);
+
+  gateway.replaceCode('office-mac-code-43');
+  await expect(bar).toContainText(`没有连接到 ${COMPUTER}。请输入 Mica 里显示的配对码。`);
+  await finder.locator('[data-remote-code]').fill('office-mac-code-42');
+  await finder.locator('[data-remote-connect]').click();
+  await expect(finder.getByRole('status')).toContainText(['配对码不对，或已经在 Mica 里更换。']);
+  await finder.locator('[data-remote-code]').fill('office-mac-code-43');
+  await finder.locator('[data-remote-connect]').click();
+  await expect(bar).toHaveText(`已连接到 ${COMPUTER}`);
+
+  /* 另一个桌面接手：说明情况，由本人决定要不要接回来。 */
+  const second = await fixture.openPage();
+  await second.finder.locator('[data-place="Volumes/Site"]').click();
+  await expect(second.bar).toContainText(`另一个桌面正连着 ${COMPUTER}。`);
+  await second.finder.locator('[data-remote-resume]').click();
+  await expect(second.bar).toHaveText(`已连接到 ${COMPUTER}`);
+  await expect(bar).toContainText(`另一个桌面正连着 ${COMPUTER}。`);
+  await wait(1500);
+  await expect(second.bar).toHaveText(`已连接到 ${COMPUTER}`);
+  assert.deepEqual(errors, []);
+  assert.equal(await helpers.win('finder').count(), 1);
 });

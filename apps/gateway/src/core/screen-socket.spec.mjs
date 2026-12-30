@@ -225,7 +225,7 @@ test('撤销配对后重新配对，远程窗口仍是关闭的；要在被控�
   assert.deepEqual(await again.read(), { kind: 'screen_state', enabled: false, reason: 'stopped' });
   again.send({ kind: 'screen_open', window: 11, requestId: 'x' });
   assert.deepEqual(await again.read(), { kind: 'screen_error', requestId: 'x', error: 'off' });
-  assert.deepEqual(share.shared(), []);
+  assert.deepEqual(share.catalog(), []);
 });
 
 test('只是换一台桌面配对时，本人开启的时长不受影响', async t => {
@@ -247,26 +247,65 @@ test('停止网关时，桌面在断开之前先收到原因', async t => {
 });
 
 test('配对到期时，画面连接用「配对已到期」结束', async t => {
-  /* 配对最长一小时：只替换这个长计时，其余短计时照常。 */
-  const expiry = new AbortController();
-  const timeout = AbortSignal.timeout.bind(AbortSignal);
-  t.mock.method(AbortSignal, 'timeout', ms => (ms > 60_000 ? expiry.signal : timeout(ms)));
-  const host = fakeScreenHost();
-  const share = createScreenShare(host);
-  const gateway = await startLoopback(origin, { cwd: '.', env: {}, screen: share });
-  t.after(() => gateway.close());
+  /* 配对一小时没有探测就到期：只拦下这个长计时，时刻由测试拨快，其余短计时照常。 */
+  let expire;
+  let ahead = 0;
+  const [timer, clock] = [globalThis.setTimeout, Date.now];
+  t.mock.method(Date, 'now', () => clock() + ahead);
+  t.mock.method(globalThis, 'setTimeout', (run, ms, ...rest) => {
+    if (ms > 60_000) expire = run;
+    return timer(run, ms, ...rest);
+  });
+  const { view, share } = await fixture(t, { enabled: false });
   await share.enable({ hours: 4, apps: ['com.apple.TextEdit'] });
-  const chat = await open(t, gateway, '/chat');
-  chat.send({ kind: 'auth', token: await pair(gateway) });
-  await chat.read();
-  chat.send({ kind: 'screen_open', window: 11, requestId: 'a' });
-  const ticket = await chat.read();
-  const screen = await open(t, gateway, '/screen');
-  screen.send({ kind: 'auth_screen', token: ticket.token });
-  await screen.read();
-  expiry.abort(new DOMException('The operation timed out', 'TimeoutError'));
+  const { screen } = await view();
+  ahead = 3_600_000;
+  expire();
   assert.deepEqual(await screen.read(), { kind: 'screen_ended', reason: 'pairing_expired' });
   assert.equal(share.state().enabled, true);
+});
+
+test('桌面被另一次配对顶替时，断开的原因写明是被顶替，桌面据此不自动抢回来', async t => {
+  const { gateway, chat } = await fixture(t);
+  await pair(gateway);
+  assert.equal(String((await chat.closed)[1]), 'replaced');
+  const revoked = await fixture(t);
+  revoked.gateway.revoke();
+  assert.equal(String((await revoked.chat.closed)[1]), 'revoked');
+});
+
+test('桌面点一个没有窗口的应用时，可操作才替它打开；只看时不行，名单外的也不行', async t => {
+  const { ask, host } = await fixture(t, { control: true });
+  const launch = bundleId => ask({ kind: 'screen_launch', bundleId });
+  assert.equal((await launch('com.apple.TextEdit')).kind, 'screen_launched');
+  for (const app of ['com.apple.Safari', 'com.apple.Terminal', null])
+    assert.equal((await launch(app)).error, 'refused');
+  assert.deepEqual(host.opened, ['com.apple.TextEdit']);
+  host.failing = true;
+  assert.equal((await launch('com.apple.TextEdit')).error, 'unavailable');
+  const viewing = await fixture(t);
+  assert.equal((await viewing.ask({ kind: 'screen_launch', bundleId: 'com.apple.TextEdit' })).error, 'refused');
+  assert.deepEqual(viewing.host.opened, []);
+});
+
+test('大图标按应用单独取，名单外的不给', async t => {
+  const { ask, share } = await fixture(t);
+  const [listed] = (await ask({ kind: 'screen_catalog' })).apps;
+  assert.deepEqual(listed, { id: 'com.apple.TextEdit', name: 'TextEdit', icon: 'com.apple.TextEdit@48' });
+  assert.equal((await ask({ kind: 'screen_icon', bundleId: 'com.apple.TextEdit' })).icon, 'com.apple.TextEdit@128');
+  assert.equal((await ask({ kind: 'screen_icon', bundleId: 'com.apple.Safari' })).error, 'refused');
+  share.disable();
+  assert.equal((await ask({ kind: 'screen_icon', bundleId: 'com.apple.TextEdit' })).error, 'off');
+});
+
+test('换到票据之后本人把应用拿掉了，画面不会打开', async t => {
+  const { ask, share, gateway, host } = await fixture(t);
+  const { token } = await ask({ kind: 'screen_open', window: 11 });
+  assert.deepEqual(await share.adjust({ apps: ['com.apple.Safari'] }), {});
+  const screen = await open(t, gateway, '/screen');
+  screen.send({ kind: 'auth_screen', token });
+  assert.deepEqual(await screen.read(), { kind: 'screen_ended', reason: 'refused' });
+  assert.equal(host.captures.length, 0);
 });
 
 test('浏览器不收却反复要求重来时，网关只补一次，不堆积画面', async t => {

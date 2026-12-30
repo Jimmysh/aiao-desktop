@@ -28,6 +28,7 @@ function setup() {
       return connection;
     }),
     openStore: vi.fn(async () => store as unknown as RemoteFolderStore),
+    held: vi.fn(() => false),
     online: vi.fn()
   };
   const computer = new RemoteComputer('http://127.0.0.1:4400', host);
@@ -110,6 +111,18 @@ describe('一台电脑的连接', () => {
     lose('rejected');
     await vi.advanceTimersByTimeAsync(120_000);
     expect(connection.reconnect).toHaveBeenCalledTimes(2);
+  });
+
+  it('本人断开后不自己连回去；本人要求连接之后才接着重试', async () => {
+    const { connection, host, lose, online } = setup();
+    await online();
+    host.held.mockReturnValue(true);
+    lose('disconnected');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(connection.reconnect).not.toHaveBeenCalled();
+    host.held.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(connection.reconnect).toHaveBeenCalledTimes(1);
   });
 });
 

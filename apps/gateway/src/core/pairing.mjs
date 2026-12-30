@@ -1,5 +1,6 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 
+const SESSION_MS = 3_600_000;
 const digest = value => createHash('sha256').update(value).digest();
 
 function credential(now, lifetime) {
@@ -22,8 +23,20 @@ function matches(record, candidate, now) {
  * 固定码是局域网端点唯一的认证屏障，且失败限速只有每分钟 8 次：
  * 至少 16 位且不少于 8 个不同字符，挡住常见口令与重复字符。
  */
-const strongFixedCode = code =>
+export const strongFixedCode = code =>
   typeof code === 'string' && /^[A-Za-z0-9_-]{16,64}$/u.test(code) && new Set(code).size >= 8;
+
+/** 去掉了 0、1、O、I、L，照着屏幕手抄不会看混。 */
+const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+
+/** 随机的固定码：16 个字符分四组，约 79 位随机量。 */
+export function randomFixedCode() {
+  for (;;) {
+    const letters = Array.from({ length: 16 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+    const code = letters.match(/.{4}/gu).join('-');
+    if (strongFixedCode(code)) return code;
+  }
+}
 
 /** 本机单用户配对；配对码只由本机操作者签发，不经网络提供。 */
 function webOrigin(value) {
@@ -31,24 +44,72 @@ function webOrigin(value) {
   return !!url && (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
 }
 
+const REASONS = ['replaced', 'revoked', 'expired'];
+
+/** 租约为什么结束，只有这三种：另一次配对顶替、操作者撤销或换码、到期。 */
+export const leaseLoss = lease => (REASONS.includes(lease.reason) ? lease.reason : 'revoked');
+
+/**
+ * 没有固定码时，每次签发一个 60 秒内有效的一次性码，会话一小时后到期。
+ * 有固定码时，它一直有效，只有 `replace` 才换掉；会话由持有凭据的桌面探测 `renew` 续期，一小时没有探测才到期。
+ */
 export function createPairing(origin, now = Date.now, fixedCode) {
   if (origin !== null && !webOrigin(origin)) throw new Error('Expected an exact HTTP origin');
-  if (origin === null && fixedCode !== undefined) throw new Error('An unrestricted origin requires a one-time code');
-  if (fixedCode !== undefined && !strongFixedCode(fixedCode))
-    throw new Error(
-      'The fixed pairing code must use 16–64 letters, digits, underscores or hyphens with at least 8 distinct characters'
-    );
-  const fixed = fixedCode === undefined ? null : { digest: digest(fixedCode), expires: Infinity };
-  let tries = 0;
+  let fixed = null;
+  let attempts = new Map();
   let windowEnd = 0;
   let pending = null;
   let session = null;
-  let revoked = new AbortController();
+
+  function adopt(code) {
+    if (!strongFixedCode(code))
+      throw new Error(
+        'The fixed pairing code must use 16–64 letters, digits, underscores or hyphens with at least 8 distinct characters'
+      );
+    fixed = { code, digest: digest(code), expires: Infinity };
+  }
+  if (fixedCode !== undefined) adopt(fixedCode);
+
+  function end(reason) {
+    if (!session) return;
+    clearTimeout(session.timer);
+    session.lifetime.abort(reason);
+    session = null;
+  }
+
+  /** 续期只推后到期时刻，不动计时器；计时器到点再看是不是真的到期了。 */
+  function watch(current) {
+    clearTimeout(current.timer);
+    current.timer = setTimeout(
+      () => {
+        if (current !== session) return;
+        if (now() < current.expires) watch(current);
+        else end('expired');
+      },
+      Math.max(0, current.expires - now())
+    );
+    current.timer.unref();
+  }
+
   const allows = source => (origin === null ? webOrigin(source) : source === origin);
   const pairedOrigin = () => (session && now() < session.expires ? session.source : null);
+  const accepts = (source, token) => source === session?.source && matches(session, token, now());
+
+  /** 每个来源各算各的次数：不限来源时，别的网页乱试不能占掉真正桌面的次数。 */
+  function throttled(source, time) {
+    if (time >= windowEnd) {
+      windowEnd = time + 60_000;
+      attempts = new Map();
+    }
+    return (attempts.get(source) ?? 0) >= 8;
+  }
+
   return {
     allows,
     pairedOrigin,
+    accepts,
+    /** 现在的码能不能重复使用；桌面据此决定要不要记住它。 */
+    reusable: () => fixed !== null,
     status() {
       const time = now();
       return {
@@ -59,44 +120,49 @@ export function createPairing(origin, now = Date.now, fixedCode) {
     issue() {
       if (fixed) {
         pending = fixed;
-        tries = 0;
-        windowEnd = 0;
-        return fixedCode;
+        attempts = new Map();
+        return fixed.code;
       }
       const code = credential(now(), 60_000);
       pending = code.record;
       return code.value;
     },
+    /** 换一个固定码：旧码和用旧码配对的会话立即失效。 */
+    replace(code) {
+      adopt(code);
+      end('revoked');
+      return this.issue();
+    },
     exchange(source, candidate) {
       if (!allows(source) || !pending) return null;
       const time = now();
-      if (fixed && time >= windowEnd) {
-        windowEnd = time + 60_000;
-        tries = 0;
-      }
-      if (fixed && tries >= 8) return null;
+      if (fixed && throttled(source, time)) return null;
       if (!matches(pending, candidate, time)) {
-        if (fixed) tries++;
+        if (fixed) attempts.set(source, (attempts.get(source) ?? 0) + 1);
         return null;
       }
       if (!fixed) pending = null;
-      const token = credential(time, 3_600_000);
-      revoked.abort();
-      revoked = new AbortController();
-      session = { ...token.record, source };
+      const token = credential(time, SESSION_MS);
+      end('replaced');
+      session = { ...token.record, source, lifetime: new AbortController() };
+      watch(session);
       return token.value;
     },
-    accepts(source, token) {
-      return source === session?.source && matches(session, token, now());
+    /** 桌面探测会话：固定码配对的顺带续一小时，桌面开着就不会到期。 */
+    renew(source, token) {
+      if (!accepts(source, token)) return false;
+      if (fixed) session.expires = now() + SESSION_MS;
+      return true;
     },
+    /** 电脑睡眠时计时器会停；每次交出租约都按现在的时刻重新计时。 */
     lease(source, token) {
-      if (source !== session?.source || !matches(session, token, now())) return null;
-      return AbortSignal.any([revoked.signal, AbortSignal.timeout(Math.max(0, session.expires - now()))]);
+      if (!accepts(source, token)) return null;
+      watch(session);
+      return session.lifetime.signal;
     },
     revoke() {
-      revoked.abort();
       pending = null;
-      session = null;
+      end('revoked');
     }
   };
 }

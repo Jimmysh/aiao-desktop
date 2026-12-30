@@ -3,12 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { validateConfig } from './config.mjs';
+import { stateDirectory, validateConfig } from './config.mjs';
 import { checkModels, type ModelProvider } from './core/coding-models.mjs';
 import { codingHistoryOptions } from './core/operator-config.mjs';
 import { modelBase, operatorGateway, type Gateway } from './core/operator.mjs';
+import { randomFixedCode, strongFixedCode } from './core/pairing.mjs';
 import { screenHost } from './core/screen-host.mjs';
 import { createScreenShare, type ScreenShare } from './core/screen-share.mjs';
+import { loadSettings, MAX_APPS, parseSettings, saveSettings, type Settings } from './settings.mjs';
 
 type Request = Record<string, unknown>;
 
@@ -16,9 +18,21 @@ const profile = join(homedir(), '.config/anthropic');
 // 仅由原生宿主在清空环境后传入，IPC 请求不能指定可执行文件。
 const claude = process.env.MICA_CLAUDE_PATH;
 const screenHelper = process.env.MICA_SCREEN_PATH;
+/** 没有启动服务时也要能列应用、改名单，所以共享不随网关创建；网关停止时把它一起关掉。 */
+const screen = screenHelper ? createScreenShare(screenHost(screenHelper)) : undefined;
+const directory = stateDirectory(process.env);
+let settings: Settings;
+/** 设置没能写下来：这次照常用，但界面要说明下次打开会变。 */
+let unsaved = false;
+try {
+  settings = await loadSettings(directory);
+} catch {
+  settings = parseSettings({});
+  unsaved = true;
+}
 
 /** 只采信宿主校验过的 CLI 的状态分类，不将账号信息、输出或错误写入 IPC。 */
-function status(cwd: string, isolated: boolean): Promise<'none' | 'console' | 'unsupported' | 'unknown'> {
+function loginStatus(cwd: string, isolated: boolean): Promise<'none' | 'console' | 'unsupported' | 'unknown'> {
   if (!claude) return Promise.resolve('unknown');
   const env = {
     PATH: process.env.PATH,
@@ -50,8 +64,8 @@ async function detectLogin() {
   const cwd = await mkdtemp(join(tmpdir(), 'aiao-login-'));
   try {
     // 先用与推理一致的隔离环境验证 Console 档案；普通 Claude Code 登录只用来解释为何不能使用。
-    const login = await status(cwd, true);
-    return login === 'none' ? await status(cwd, false) : login;
+    const login = await loginStatus(cwd, true);
+    return login === 'none' ? await loginStatus(cwd, false) : login;
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -82,14 +96,15 @@ async function credentials({ auth, apiKey, baseUrl }: Request): Promise<ModelPro
   }
 }
 
+/** 没有给出的设置沿用上次的。`coding` 为假只是这次不启用编码，不改变记住的认证方式。 */
 async function start(request: Request) {
-  const { origin, port, projectsRoot } = request;
+  const { origin = settings.origin, port = settings.port, projectsRoot = settings.projectsRoot } = request;
+  const auth = request.auth ?? settings.auth;
+  const { apiKey = '', baseUrl = auth === 'api' ? settings.baseUrl : '' } = request;
   if (typeof origin !== 'string') return { error: '请检查桌面来源。' };
-  const coding = request.coding !== false;
-  if (request.screen === true && !screenHelper) return { error: '此安装包缺少远程窗口采集组件。' };
-  const screen = screenHelper && request.screen !== false ? createScreenShare(screenHost(screenHelper)) : undefined;
-  if (!coding && !screen) return { error: '请至少选择一项服务。' };
-  const provider = coding ? await credentials(request) : undefined;
+  const coding = request.coding !== false && auth !== 'off';
+  if (!coding && !screen) return { error: '此安装包缺少远程窗口采集组件，请启用 Claude 编码。' };
+  const provider = coding ? await credentials({ auth, apiKey, baseUrl }) : undefined;
   if (provider && 'error' in provider) return provider;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return { error: '端口无效。' };
   let config;
@@ -105,15 +120,27 @@ async function start(request: Request) {
     return { error: '请检查桌面来源、项目目录和模型地址。仅本机允许 HTTP。' };
   }
   try {
-    const { apiKey, ...options } = provider ?? {};
-    const service = await operatorGateway(origin ? config.origin : null, apiKey, {
-      ...options,
+    const service = await operatorGateway(origin ? config.origin : null, provider?.apiKey, {
+      baseUrl: provider?.baseUrl,
+      consoleProfile: provider?.consoleProfile,
+      claudePath: provider?.claudePath,
+      pairingCode: settings.code,
       loopbackPort: port,
       projectsRoot: config.projectsRoot,
       screen,
       ...codingHistoryOptions({})
     });
-    return { ...service, provider, origin, screen };
+    service.issue();
+    await remember({
+      origin,
+      /* 0 是让系统挑端口，只有测试这么用。 */
+      ...(port && { port }),
+      ...(request.auth !== undefined && { auth: coding ? (auth as 'api' | 'local') : 'off' }),
+      ...(coding && { baseUrl: provider?.baseUrl ?? '', projectsRoot: config.projectsRoot ?? '' })
+    }).catch(() => {
+      unsaved = true;
+    });
+    return { ...service, provider };
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'EADDRINUSE') {
       return { error: '端口被占用，请更换端口或停止其他网关。' };
@@ -122,7 +149,14 @@ async function start(request: Request) {
   }
 }
 
-let gateway: (Gateway & { provider?: ModelProvider; origin: string; screen?: ScreenShare }) | undefined;
+async function remember(change: Partial<Settings>) {
+  const next = { ...settings, ...change };
+  await saveSettings(directory, next);
+  settings = next;
+  unsaved = false;
+}
+
+let gateway: (Gateway & { provider?: ModelProvider }) | undefined;
 const lifetime = new AbortController();
 type CheckResult = { models: string[] } | { tested: true } | { error: string };
 let checking: Promise<void> | undefined;
@@ -151,16 +185,16 @@ async function diagnostic(request: Request) {
   const model = request.action === 'test_model' ? request.model : undefined;
   if (request.action === 'test_model' && (typeof model !== 'string' || !model)) return { error: '请先选择模型。' };
   const selected = typeof model === 'string' ? model : undefined;
-  if (!gateway) {
+  /* 带着凭据来的是还没启用的配置，宿主为它单独起进程；不带的才用正在运行的凭据，也不接受换地址。 */
+  if ('auth' in request) {
     const provider = await credentials(request);
     return 'error' in provider ? provider : inspect(provider, selected);
   }
-  if ('auth' in request || 'apiKey' in request || 'baseUrl' in request)
-    return { error: '请先停止服务再更换模型配置。' };
+  if (!gateway || 'apiKey' in request || 'baseUrl' in request) return { error: '请先填写模型认证信息。' };
   const { provider } = gateway;
   if (!provider) return { error: '请先启用 Claude 编码服务。' };
   if (checking) return { error: '正在检查模型，请稍候。' };
-  // 运行中不能让上游网络请求占用串行管道，否则检查期间无法撤销配对。
+  // 运行中不能让上游网络请求占用串行管道，否则检查期间无法换配对码或停止共享。
   checking = inspect(provider, selected).then(result => {
     lastCheck = result;
     checking = undefined;
@@ -169,81 +203,145 @@ async function diagnostic(request: Request) {
 }
 
 const refusals = {
-  invalid: '请选择开启时长和至少一个正在运行的应用。',
+  invalid: '名单里的应用都找不到了，或时长无效。请重新添加应用。',
   permission: 'Mica 还没有「屏幕录制」授权，远程窗口没有开启。请在系统设置里允许 Mica，再试一次。',
   accessibility:
-    'Mica 还没有「辅助功能」授权，不能操作鼠标和键盘，远程窗口没有开启。请在系统设置里允许 Mica，或取消勾选，只开启查看。',
+    'Mica 还没有「辅助功能」授权，不能操作鼠标和键盘，远程窗口没有开启。请在系统设置里允许 Mica，或改成「只看」。',
   stopped: '开启途中被停止，远程窗口没有开启。需要时请再开启一次。',
   unavailable: '无法读取窗口，远程窗口没有开启。请稍后重试。'
 };
 
-/** 远程窗口只在这里开启和关闭（D-36）：网络侧没有对应的接口。返回空表示照常回服务状态。 */
-async function share(screen: ScreenShare, request: Request) {
-  if (request.action === 'screen_off') return screen.disable();
-  if (request.action === 'screen_on') {
-    const { error } = await screen.enable(request);
-    return error && { error: refusals[error] };
-  }
-  if (request.action === 'screen_permission') {
-    const page = request.input === true ? '辅助功能' : '屏幕与系统音频录制';
-    return (request.input === true ? screen.requestInput() : screen.request()).then(
+type Failure = { error: string };
+const UNSAVED = '无法保存设置，请检查主目录下 .aiao-gateway 文件夹的权限和磁盘空间。';
+const ids = (value: unknown) => (Array.isArray(value) ? value.filter(id => typeof id === 'string') : []);
+
+/**
+ * 开启、续时长都用记住的名单。已经在用同一种方式共享时只改时长，不断开正在看的桌面。
+ * 卸载了的应用跳过，不拦着其余的。
+ */
+async function turnOn(share: ScreenShare, { hours, control }: Request): Promise<Failure | undefined> {
+  const state = share.state();
+  const apps = (await share.describe({ apps: settings.apps.map(app => app.id) })).map(app => app.id);
+  const same = state.enabled && (state.mode === 'control') === control;
+  const { error } = await (same ? share.adjust({ hours, apps }) : share.enable({ hours, apps, control }));
+  if (error) return { error: refusals[error] };
+  await remember({ hours: Number(hours), control: control === true });
+}
+
+/** 改名单：先保存再生效；正在共享时当场生效，拿掉最后一个就关闭。 */
+async function setApps(share: ScreenShare, apps: Settings['apps']): Promise<Failure | undefined> {
+  if (!apps.length) share.disable();
+  await remember({ apps });
+  if (!share.state().enabled) return;
+  const { error } = await share.adjust({ apps: apps.map(app => app.id) });
+  /* 名单已经改了却没能生效，不能让拿掉的应用继续被看。 */
+  if (error) share.disable();
+}
+
+async function addApps(share: ScreenShare, request: Request) {
+  const [wanted, paths] = [ids(request.ids), ids(request.paths)];
+  const found = await share.describe({ apps: wanted, paths });
+  const apps = new Map([...settings.apps, ...found].map(app => [app.id, app]));
+  if (apps.size > MAX_APPS) return { error: `最多添加 ${MAX_APPS} 个应用。` };
+  const added = [...apps.values()].slice(settings.apps.length).map(app => app.name);
+  if (added.length) await setApps(share, [...apps.values()]);
+  return { ...status(), added, ignored: wanted.length + paths.length - found.length };
+}
+
+/** 远程窗口只在这里开启、改名单和关闭（D-36）：网络侧没有对应的接口。返回空表示照常回服务状态。 */
+const screenActions: Record<string, (share: ScreenShare, request: Request) => Promise<object | undefined> | void> = {
+  screen_on: async (share, request) => (gateway ? turnOn(share, request) : { error: '请先启动服务，再开启远程窗口。' }),
+  screen_off: share => share.disable(),
+  async screen_check(share) {
+    const [permitted, controllable] = await Promise.all([share.check(), share.checkInput()]);
+    return { permitted, controllable };
+  },
+  screen_permission(share, { input }) {
+    const page = input === true ? '辅助功能' : '屏幕与系统音频录制';
+    return (input === true ? share.requestInput() : share.request()).then(
       () => ({}),
       () => ({ error: `无法打开系统设置，请手动前往「隐私与安全性 → ${page}」。` })
     );
-  }
-  try {
-    const [apps, permitted, controllable] = await Promise.all([screen.apps(), screen.check(), screen.checkInput()]);
-    return { apps, permitted, controllable };
-  } catch {
-    return { error: '无法读取正在运行的应用，请稍后重试。' };
-  }
+  },
+  /** 可以添加的应用：正在运行的排在前面。 */
+  async app_choices(share) {
+    const [running, installed] = await Promise.all([share.apps(), share.installed()]);
+    const active = new Set(running.map(app => app.id));
+    const rows = [
+      ...running.map(app => ({ ...app, running: true })),
+      ...installed.filter(app => !active.has(app.id)).map(app => ({ ...app, running: false }))
+    ];
+    return { choices: rows };
+  },
+  app_icons: async (share, request) => ({
+    icons: await share.icons(ids(request.ids).slice(0, MAX_APPS), request.large === true ? 128 : 64)
+  }),
+  app_add: addApps,
+  app_remove: (share, { id }) =>
+    setApps(
+      share,
+      settings.apps.filter(app => app.id !== id)
+    )
+};
+
+async function replaceCode({ code = randomFixedCode() }: Request): Promise<Failure | undefined> {
+  if (!strongFixedCode(code))
+    return { error: '配对码要有 16 到 64 位，只用字母、数字、下划线和连字符，并且至少有 8 个不同的字符。' };
+  await remember({ code });
+  gateway?.replaceCode(code);
 }
 
-const SCREEN_ACTIONS = ['screen_apps', 'screen_on', 'screen_off', 'screen_permission'];
+/** 设置和服务状态一起给：界面只认这一份，不自己另存。 */
+function status() {
+  const { code, ...saved } = settings;
+  return {
+    code,
+    settings: saved,
+    ...(unsaved && { unsaved }),
+    ...(gateway && {
+      endpoint: gateway.url,
+      pairedOrigin: gateway.pairedOrigin(),
+      auth:
+        gateway.provider ?
+          gateway.provider.consoleProfile ?
+            'local'
+          : 'api'
+        : 'off'
+    }),
+    ...(screen && { screen: { ...screen.state(), viewer: screen.viewer() } })
+  };
+}
 
-async function handle(request: Request) {
-  const { action } = request;
+async function handle(request: Request): Promise<object> {
+  const action = String(request.action);
+  if (action === 'status' || action === 'settings') return status();
   if (action === 'models' || action === 'test_model') return diagnostic(request);
   if (action === 'model_result' && gateway)
     return checking ? { pending: true } : (lastCheck ?? { error: '请先检查模型。' });
-  if (action === 'auth' && !gateway) return { login: await detect() };
+  if (action === 'auth') return { login: await detect() };
   if (action === 'start' && !gateway) {
     const result = await start(request);
     if ('error' in result) return result;
     gateway = result;
-  } else if (gateway?.screen && SCREEN_ACTIONS.includes(String(action))) {
-    const result = await share(gateway.screen, request);
-    if (result) return result;
-  } else if (!gateway || !['issue', 'status', 'revoke'].includes(String(action))) {
-    return { error: '当前状态不支持此操作。' };
+    return status();
   }
-  if (action === 'revoke') gateway.revoke();
-  const code = action === 'issue' || action === 'start' ? gateway.issue() : undefined;
-  const auth =
-    gateway.provider ?
-      gateway.provider.consoleProfile ?
-        'local'
-      : 'api'
-    : 'off';
-  const { screen } = gateway;
-  return {
-    endpoint: gateway.url,
-    origin: gateway.origin,
-    ...(!gateway.origin && { pairedOrigin: gateway.pairedOrigin() }),
-    auth,
-    code,
-    ...gateway.pairingStatus(),
-    ...(screen && { screen: { ...screen.state(), apps: screen.shared(), viewer: screen.viewer() } })
-  };
+  if (action === 'replace_code') return (await replaceCode(request)) ?? status();
+  if (!screen || !Object.hasOwn(screenActions, action)) return { error: '当前状态不支持此操作。' };
+  return (await screenActions[action](screen, request)) ?? status();
 }
+
+/** 走到这里的只有两种：设置写不下去，或采集程序没有回应。 */
+const failure = (error: unknown): Failure => ({
+  error: error instanceof Error && 'syscall' in error ? UNSAVED : '无法读取这台 Mac 上的应用，请稍后重试。'
+});
 
 // 只与宿主走匿名管道，不开 HTTP 管理口。宿主异常退出时 EOF 同样关闭网关。
 try {
   for await (const line of createInterface({ input: process.stdin })) {
-    const response = await handle(JSON.parse(line));
+    const response = await handle(JSON.parse(line)).catch(failure);
     process.stdout.write(JSON.stringify(response) + '\n');
   }
 } finally {
   lifetime.abort();
-  await Promise.all([gateway?.close(), checking]);
+  await Promise.all([gateway?.close() ?? screen?.close(), checking]);
 }

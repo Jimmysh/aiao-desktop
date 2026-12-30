@@ -9,6 +9,7 @@ import { VOLUMES, parentOf, uniqueName, type DiskPath } from '../disk/disk-path'
 import { DiskError, type DiskErrorCode } from '../disk/disk-store';
 import type { FsNode } from '../disk/disk-tree';
 import { GatewayConnections } from '../services/gateway-connections';
+import { GatewayPairings } from '../services/gateway-pairings';
 import { RemoteTargets, type RemoteTarget } from '../services/remote-targets';
 import { RemoteComputer, type RemoteComputerState } from './remote-computer';
 import { RemoteFolderError, type RemoteFolderAccess, type RemoteFolderProblem } from './remote-folder-client';
@@ -110,6 +111,7 @@ export class RemoteVolumes {
   private readonly preferences = inject(Preferences);
   private readonly targets = inject(RemoteTargets);
   private readonly gateways = inject(GatewayConnections);
+  private readonly pairings = inject(GatewayPairings);
   private readonly data = inject(DesktopData);
   private readonly runtime = inject(I18N);
   private readonly machines = signal<ReadonlyMap<string, RemoteComputer>>(new Map());
@@ -442,6 +444,7 @@ export class RemoteVolumes {
     return new RemoteComputer(address, {
       join: listener => this.gateways.join(address, '', 'folders', listener),
       openStore: access => this.openStore(id, access),
+      held: () => untracked(() => this.pairings.held(address)),
       online: () => this.onlineTargets.next(id)
     });
   }

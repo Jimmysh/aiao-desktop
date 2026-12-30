@@ -33,8 +33,10 @@ import { PREFERENCES_LOCK } from '../data/tab-sync';
 import { DesktopFile } from '../disk/desktop-file.entity';
 import { CLADUE_PAIRING_KEY } from './cladue-pairing';
 import { FileSystem } from './file-system';
+import { GATEWAY_PAIRINGS_KEY } from './gateway-pairings';
 
 const ALL = { combinator: 'and' as const, rules: [] };
+const PAIRING_KEYS = [CLADUE_PAIRING_KEY, GATEWAY_PAIRINGS_KEY];
 
 export type DesktopStorageHealth =
   | { readonly kind: 'tauri'; readonly path: string | null; readonly error: string | null }
@@ -84,14 +86,17 @@ export class DesktopBackup {
             chunks.push(chunk.slice());
           }
         });
-        /* D-31/D-33：本机配对码不进桌面备份——在偏好写锁内先摘除该行，快照后原样写回。 */
+        /* D-31、D-33、D-38：配对码不进桌面备份——在偏好写锁内先摘除这些行，快照后原样写回。 */
         let pairingRestoreError: unknown;
         try {
           await this.data.tabs.exclusive(async () => {
             const preferences = await this.data.repository(SystemPreference);
-            const [existing] = await preferences.find({ where: keyIs(CLADUE_PAIRING_KEY), limit: 1 });
+            const removed: { readonly key: string; readonly value: SystemPreference['value'] }[] = [];
             try {
-              if (existing) {
+              for (const key of PAIRING_KEYS) {
+                const [existing] = await preferences.find({ where: keyIs(key), limit: 1 });
+                if (!existing) continue;
+                removed.push({ key, value: existing.value });
                 await preferences.remove(existing);
                 /* 变更日志里该行的全部历史事件（含这次删除）同样载有配对码，一并摘除，归档不留字节痕迹（D-33）。
                    entityId 列里编码值与历史原值两种格式都要删（平台助手生成 IN 列表的两种形态）。
@@ -105,11 +110,9 @@ export class DesktopBackup {
               }
               await adapter.backup(sink);
             } finally {
-              if (existing) {
+              for (const row of removed) {
                 try {
-                  await preferences.create(
-                    this.data.instantiate(SystemPreference, { key: CLADUE_PAIRING_KEY, value: existing.value })
-                  );
+                  await preferences.create(this.data.instantiate(SystemPreference, row));
                 } catch (error: unknown) {
                   pairingRestoreError = error;
                 }
@@ -119,7 +122,7 @@ export class DesktopBackup {
         } catch (error: unknown) {
           /* 快照与写回同时失败：备份错误原样传播，写回失败只能记录——配对行已随摘除消失，用户会再次被要求配对。 */
           if (pairingRestoreError !== undefined)
-            console.error('Failed to restore cladue pairing row after backup snapshot', pairingRestoreError);
+            console.error('Failed to restore pairing rows after backup snapshot', pairingRestoreError);
           throw error;
         }
         /* 摘除后写回失败：配对记录已从库里消失。快照本身完整，但要向调用方报清楚需要重新配对。 */

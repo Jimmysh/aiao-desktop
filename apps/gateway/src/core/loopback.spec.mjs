@@ -100,5 +100,14 @@ test('an operator-configured fixed code exchanges for a fresh session through th
   const second = await pair();
   assert.equal(first.status, 200);
   assert.equal(second.status, 200);
-  assert.notEqual((await first.json()).token, (await second.json()).token);
+  const [before, now] = [await first.json(), await second.json()];
+  assert.notEqual(before.token, now.token);
+  assert.equal(now.reusable, true, '桌面据此知道这个码以后还能用');
+  const next = 'fixture-replaced-code';
+  assert.equal(gateway.replaceCode(next), next);
+  assert.equal((await pair()).status, 401);
+  const probe = await fetch(gateway.url + '/session', {
+    headers: { Origin: origin, Authorization: `Bearer ${now.token}` }
+  });
+  assert.equal(probe.status, 401, '换码后，用旧码配对的桌面立即失效');
 });

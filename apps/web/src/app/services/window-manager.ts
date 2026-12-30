@@ -37,6 +37,13 @@ function insertByLayer(list: readonly DesktopWindow[], win: DesktopWindow): Desk
   return at < 0 ? [...list, win] : [...list.slice(0, at), win, ...list.slice(at)];
 }
 
+/**
+ * 远程窗口按「哪台 Mac 的哪个应用」复用，没有指定应用的是应用列表自己那个窗口。
+ * 远程应用自己开出来的窗口只对应它那一个远程窗口，不拿来复用。
+ */
+const reusableFor = (wanted: DesktopOpenOptions['remoteWindow'], shown: DesktopOpenOptions['remoteWindow']): boolean =>
+  shown?.window === undefined && shown?.targetId === wanted?.targetId && shown?.bundleId === wanted?.bundleId;
+
 /** 窗口列表、层叠顺序与焦点。几何和动画由各自的窗口框架组件负责。 */
 @Service({ autoProvided: false })
 export class WindowManager {
@@ -176,8 +183,7 @@ export class WindowManager {
      */
     if (options.keepHidden) this.forgetHiddenApp(appId);
     else this.unhideApp(appId);
-    /* 远程应用自己开出来的窗口只对应它那一个远程窗口，不拿来复用。 */
-    const candidates = this.byApp(appId).filter(win => win.options.remoteWindow?.window === undefined);
+    const candidates = this.byApp(appId).filter(win => reusableFor(options.remoteWindow, win.options.remoteWindow));
     const fileRequest =
       appId === 'vscode' && options.projectId && options.workspaceFile ?
         { projectId: options.projectId, path: options.workspaceFile }
