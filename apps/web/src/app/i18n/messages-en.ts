@@ -1803,6 +1803,12 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'shell.gateway.code': 'Pairing code',
   'shell.gateway.connect': 'Connect',
   'shell.gateway.settings': 'Remote Target Settings…',
+  'shell.gateway.empty':
+    'No targets yet. Install and start Mica on the Mac you want to reach, then add it in Remote Target Settings.',
+  'shell.gateway.download': 'Download Mica',
+  'shell.gateway.apple': 'Apple silicon',
+  'shell.gateway.intel': 'Intel',
+  'shell.gateway.downloadHint': 'Install or update it on the Mac you want to reach. About This Mac shows its chip.',
   'shell.gateway.state.connecting': 'Connecting…',
   'shell.gateway.state.unreachable':
     'Gateway unavailable. Check that Mica is running and accepts this desktop address.',

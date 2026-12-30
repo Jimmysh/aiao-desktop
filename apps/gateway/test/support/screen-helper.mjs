@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 /**
  * 替身采集程序：说与 Mica 随附程序相同的管道协议，画面是固定字节。
- * `MODE` 写在启动脚本里：`denied` 缺屏幕录制授权，`crash` 收到开始采集后退出，`broken` 回不合规的长度，
+ * `MODE` 写在启动脚本里：`denied` 缺屏幕录制授权，`view` 缺辅助功能授权，`crash` 收到开始采集后退出，`broken` 回不合规的长度，
  * `later` 有没有授权看 `granted` 文件在不在，而且和 macOS 一样，常驻进程一直沿用启动那一刻的结果。
  * `starts()` 返回常驻进程一共启动过几次。
  */
@@ -48,6 +48,7 @@ function frame(session, sequence, key, data) {
 
 const { MODE, GRANTED, STARTED } = process.env;
 const permitted = MODE === 'later' ? existsSync(GRANTED) : MODE !== 'denied';
+const controllable = permitted && MODE !== 'view';
 
 const handlers = {
   icons: ({ id }) => json({ id, icons: {} }),
@@ -77,6 +78,16 @@ const handlers = {
     frame(session, 1, true, Buffer.alloc(100_000, 7));
   },
   ack: ({ session, count }) => frame(session, 1 + count, false, Buffer.from([count])),
+  /* 把收到的输入原样放进一帧送回去；常驻进程没有授权时报告丢弃了。 */
+  input: ({ session, ...command }) =>
+    controllable ?
+      frame(session, 50, false, Buffer.from(JSON.stringify(command)))
+    : json({ event: 'input', session, blocked: 'accessibility' }),
+  /* 改大小时回报窗口的样子；其余操作原样放进一帧送回去。 */
+  arrange: ({ session, ...command }) =>
+    command.action === 'resize' ?
+      json({ event: 'window', session, width: command.width, height: command.height, asked: command.asked })
+    : frame(session, 51, false, Buffer.from(JSON.stringify(command))),
   refresh: ({ session }) => json({ event: 'status', session, state: 'offscreen' }),
   stop: ({ session }) => frame(session, 99, false, Buffer.from([0]))
 };
@@ -84,7 +95,8 @@ const handlers = {
 if (import.meta.main) {
   const [action] = process.argv.slice(2);
   if (action === 'check') process.exit(permitted ? 0 : 1);
-  if (action === 'request') process.exit(0);
+  if (action === 'check-input') process.exit(controllable ? 0 : 1);
+  if (action === 'request' || action === 'request-input') process.exit(0);
   appendFileSync(STARTED, '.');
   createInterface({ input: process.stdin }).on('line', line => {
     const request = JSON.parse(line);

@@ -57,7 +57,8 @@ function appCatalog(value: unknown, origin: string): readonly GatewayApp[] {
 }
 
 class GatewayTransport {
-  private readonly listeners = new Map<Channel, Listener>();
+  /** 正在用这条连接的应用和它用的通道。除了远程窗口，同一种通道同一时间只有一个。 */
+  private readonly listeners = new Map<Listener, Channel>();
   private lifetime?: AbortController;
   private timeout?: ReturnType<typeof setTimeout>;
   private probeTimer?: ReturnType<typeof setTimeout>;
@@ -77,26 +78,25 @@ class GatewayTransport {
   ) {}
 
   /**
-   * 加入这条连接；同一种通道已有人用时返回 undefined。
+   * 加入这条连接；同一种通道已有人用时返回 undefined。远程窗口每个窗口各用各的画面连接，这里可以同时有几个。
    * 已就绪的直接沿用，正在连接的等同一次结果，已断开的用 `code` 重新配对。
    * `reuse` 为 false 时只接受最后一种和首次配对：就绪必须证明 `code` 有效。
    */
   add(channel: Channel, listener: Listener, code: string, reuse: boolean): GatewayConnection | undefined {
-    if (this.listeners.has(channel)) return;
+    if (channel !== 'screen' && [...this.listeners.values()].includes(channel)) return;
     const existing = this.listeners.size > 0;
     const lost = existing && !this.lifetime;
     if (lost ? !code : existing && !reuse) return;
-    this.listeners.set(channel, listener);
+    this.listeners.set(listener, channel);
     if (lost) this.trial = new Set([listener]);
     else this.trial?.add(listener);
-    const opened = existing && !lost ? this.replay(channel, listener) : this.pair(code);
+    const opened = existing && !lost ? this.replay(listener) : this.pair(code);
     return {
       opened,
-      send: frame => this.listeners.get(channel) === listener && this.send(frame),
-      reconnect: () => this.listeners.get(channel) === listener && this.reconnect(channel, listener),
+      send: frame => this.listeners.has(listener) && this.send(frame),
+      reconnect: () => this.listeners.has(listener) && this.reconnect(listener),
       close: () => {
-        if (this.listeners.get(channel) !== listener) return;
-        this.listeners.delete(channel);
+        if (!this.listeners.delete(listener)) return;
         this.trial?.delete(listener);
         if (!this.listeners.size) {
           this.token = undefined;
@@ -114,10 +114,10 @@ class GatewayTransport {
   }
 
   /** 连接已经就绪时，把就绪消息补给后来的应用。 */
-  private async replay(channel: Channel, listener: Listener): Promise<void> {
+  private async replay(listener: Listener): Promise<void> {
     await Promise.resolve();
     const ready = this.ready();
-    if (ready && this.listeners.get(channel) === listener) listener.receive(ready);
+    if (ready && this.listeners.has(listener)) listener.receive(ready);
   }
 
   private send(frame: object): boolean {
@@ -147,7 +147,7 @@ class GatewayTransport {
     this.catalogRequest = '';
     if (reason) this.state.set(reason);
     if (reason === 'rejected' && !trial) this.token = undefined;
-    if (reason) for (const listener of trial ?? [...this.listeners.values()]) listener.lost(reason);
+    if (reason) for (const listener of trial ?? [...this.listeners.keys()]) listener.lost(reason);
   }
 
   private begin(): AbortSignal {
@@ -215,10 +215,10 @@ class GatewayTransport {
     }
   }
 
-  private reconnect(channel: Channel, listener: Listener): boolean {
+  private reconnect(listener: Listener): boolean {
     // 别的应用已经把连接恢复了。
     if (this.ready()) {
-      void this.replay(channel, listener);
+      void this.replay(listener);
       return true;
     }
     if (!this.token || this.lifetime) return false;
@@ -260,10 +260,11 @@ class GatewayTransport {
             this.state.set('connected');
             void this.probe(token, signal);
             if (frame['screen'] === true) this.send({ kind: 'screen_watch' });
-            for (const listener of this.listeners.values()) listener.receive(frame);
+            for (const listener of [...this.listeners.keys()]) listener.receive(frame);
           } else if (this.ready()) {
             this.updateCatalog(frame);
-            this.listeners.get(channelOf(frame.kind))?.receive(frame);
+            const target = channelOf(frame.kind);
+            for (const [listener, channel] of [...this.listeners]) if (channel === target) listener.receive(frame);
           }
         } catch {
           this.stop('failed');

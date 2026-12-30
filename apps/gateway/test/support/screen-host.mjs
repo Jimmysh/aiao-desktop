@@ -1,7 +1,8 @@
 /** 替身采集端：不碰真实屏幕，按测试的指令产生窗口、画面和状态。 */
-export function fakeScreenHost({ permitted = true, apps } = {}) {
+export function fakeScreenHost({ permitted = true, controllable = true, apps } = {}) {
   const host = {
     permitted,
+    controllable,
     failing: false,
     closed: false,
     requested: [],
@@ -16,6 +17,12 @@ export function fakeScreenHost({ permitted = true, apps } = {}) {
     },
     async request() {
       host.prompted = true;
+    },
+    async checkInput() {
+      return host.controllable;
+    },
+    async requestInput() {
+      host.inputPrompted = true;
     },
     async apps() {
       return (
@@ -36,6 +43,8 @@ export function fakeScreenHost({ permitted = true, apps } = {}) {
         sink,
         acked: 0,
         refreshed: 0,
+        inputs: [],
+        arranged: [],
         closed: false,
         sequence: 0,
         /** 发一帧：内容不解码的测试只关心序号和关键帧标记。 */
@@ -49,6 +58,11 @@ export function fakeScreenHost({ permitted = true, apps } = {}) {
         refresh() {
           capture.refreshed += 1;
           capture.onRefresh?.();
+        },
+        input: command => capture.inputs.push(command),
+        arrange(command) {
+          capture.arranged.push(command);
+          capture.onArrange?.(command);
         },
         close: () => (capture.closed = true)
       };

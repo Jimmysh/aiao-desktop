@@ -7,17 +7,20 @@ export interface ScreenHost {
   close(): Promise<void>;
 }
 export type ScreenState =
-  | { enabled: true; mode: 'view'; expiresAt: number }
+  | { enabled: true; mode: 'view' | 'control'; expiresAt: number }
   | { enabled: false; reason: 'off' | 'stopped' | 'expired' | 'permission' | 'shutdown' };
-export type ScreenRefusal = 'invalid' | 'permission' | 'stopped' | 'unavailable';
+export type ScreenRefusal = 'invalid' | 'permission' | 'accessibility' | 'stopped' | 'unavailable';
 export interface ScreenShare {
   state(): ScreenState;
   shared(): string[];
+  /** `app` 是正在看的应用，几个应用用顿号隔开。 */
   viewer(): { origin: string; app: string } | null;
   apps(): Promise<ScreenApp[]>;
   check(): Promise<boolean>;
+  checkInput(): Promise<boolean>;
   request(): Promise<void>;
-  enable(request: { hours?: unknown; apps?: unknown }): Promise<{ error?: ScreenRefusal }>;
+  requestInput(): Promise<void>;
+  enable(request: { hours?: unknown; apps?: unknown; control?: unknown }): Promise<{ error?: ScreenRefusal }>;
   disable(): void;
   close(): Promise<void>;
 }

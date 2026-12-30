@@ -40,17 +40,18 @@ const FLIPS = [
 const ARRIVED = 0.8;
 /** 停下后网页画布与系统截图的最低接近程度；两者的颜色换算不同，完全清晰时约 39.8。 */
 const SHARP_DB = 39;
+/** 标题栏的高度（点）。 */
 const TITLE_BAR = 40;
 
-/** 在页面里旁听画面连接：记下每帧的取得时刻、画完（发出确认）与下一次绘制的时刻，不改产品代码。 */
-function instrument() {
+/** 在页面里旁听画面连接：记下每帧的取得时刻、画完（发出确认）与下一次绘制的时刻，不改产品代码。`scale` 是被控屏幕的倍数。 */
+function instrument(scale) {
   const frames = new Map();
   const log = (window.screenLog = { drawn: [], received: 0, open: 0, closed: 0, last: 0 });
   /* 读回画布左下角的页码方块（见 TestWindow.swift 的 drawPage）。 */
   const pageNumber = () => {
     const canvas = document.querySelector('[data-remote-window-picture]');
-    const { data } = canvas.getContext('2d').getImageData(0, canvas.height - 8, 176, 1);
-    return Array.from({ length: 8 }, (_, bit) => Number(data[(48 + bit * 16) * 4] < 128) << bit).reduce(
+    const { data } = canvas.getContext('2d').getImageData(0, canvas.height - 8 * scale, 176 * scale, 1);
+    return Array.from({ length: 8 }, (_, bit) => Number(data[(48 + bit * 16) * scale * 4] < 128) << bit).reduce(
       (a, b) => a | b
     );
   };
@@ -93,13 +94,13 @@ const firstDraws = rows =>
   rows.filter((row, index) => row.paintedAt && (index === 0 || rows[index - 1].capturedAt !== row.capturedAt));
 
 /** 两张图去掉标题栏后的差异：系统会在标题栏加录屏标记，两边不一样。`psnr` 越高越接近。 */
-async function compare(...paths) {
+async function compare(scale, ...paths) {
   const [canvas, native] = await Promise.all(
     paths.map(path =>
       sharp(path).flatten({ background: 'black' }).greyscale().raw().toBuffer({ resolveWithObject: true })
     )
   );
-  const skip = canvas.info.width * TITLE_BAR;
+  const skip = canvas.info.width * TITLE_BAR * scale;
   const difference = canvas.data.subarray(skip).map((value, index) => Math.abs(value - native.data[skip + index]));
   const mean = difference.reduce((sum, value) => sum + value, 0) / difference.length;
   const squared = difference.reduce((sum, value) => sum + value * value, 0) / difference.length;
@@ -140,7 +141,7 @@ async function main() {
   cleanup.defer(() => browser.close());
   const context = await browser.newContext({ locale: 'zh-CN', serviceWorkers: 'block', viewport: null });
   const page = await context.newPage();
-  await page.addInitScript(instrument);
+  await page.addInitScript(instrument, initial.scale);
   const { win, launch } = createHelpers(page);
   await page.goto(`${desktop.origin}/?boot=0`);
   await win('finder').waitFor({ timeout: 30_000 });
@@ -251,7 +252,7 @@ async function main() {
     const png = await picture.evaluate(canvas => canvas.toDataURL('image/png'));
     await writeFile(paths[0], Buffer.from(png.split(',')[1], 'base64'));
     execFileSync('screencapture', ['-x', '-o', `-l${initial.window}`, paths[1]]);
-    return compare(...paths);
+    return compare(initial.scale, ...paths);
   };
   await source.send('still');
   await delay(1_000);

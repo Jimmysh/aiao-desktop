@@ -10,6 +10,7 @@ import { startLoopback } from './loopback.mjs';
 import { createScreenShare } from './screen-share.mjs';
 
 const origin = 'http://127.0.0.1:4411';
+const click = { kind: 'screen_input', type: 'pointer', action: 'down', button: 0, frame: 1, x: 10.5, y: 20 };
 
 async function open(t, gateway, path, from = origin) {
   const socket = new WebSocket(gateway.url.replace(/^http/u, 'ws') + path, { origin: from });
@@ -45,14 +46,14 @@ async function pair(gateway) {
   return (await response.json()).token;
 }
 
-async function fixture(t, { enabled = true, config = { cwd: '.', env: {} } } = {}) {
+async function fixture(t, { enabled = true, control = false, config = { cwd: '.', env: {} } } = {}) {
   const host = fakeScreenHost();
   const share = createScreenShare(host);
   const gateway = await startLoopback(origin, { ...config, screen: share });
   let closing;
   const stop = () => (closing ??= gateway.close());
   t.after(stop);
-  if (enabled) await share.enable({ hours: 1, apps: ['com.apple.TextEdit'] });
+  if (enabled) await share.enable({ hours: 1, apps: ['com.apple.TextEdit'], control });
   const chat = await open(t, gateway, '/chat');
   chat.send({ kind: 'auth', token: await pair(gateway) });
   const ready = await chat.read();
@@ -64,11 +65,11 @@ async function fixture(t, { enabled = true, config = { cwd: '.', env: {} } } = {
     return reply;
   };
   /** 换票据并接入画面通道，返回画面连接与替身采集。 */
-  const view = async (window = 11) => {
+  const view = async (window = 11, shapes = undefined) => {
     const { token } = await ask({ kind: 'screen_open', window });
     const screen = await open(t, gateway, '/screen');
-    screen.send({ kind: 'auth_screen', token });
-    assert.deepEqual(await screen.read(), { kind: 'screen_started', mode: 'view' });
+    screen.send({ kind: 'auth_screen', token, shapes });
+    assert.deepEqual(await screen.read(), { kind: 'screen_started', mode: control ? 'control' : 'view' });
     return { screen, token, capture: host.captures.at(-1) };
   };
   return { host, share, gateway, stop, chat, ready, ask, view };
@@ -123,7 +124,7 @@ test('列表只有所选应用的窗口；直接请求其他窗口被拒绝，�
 test('画面带序号与取得时刻；浏览器确认后才归还额度，重复和超前的确认不算', async t => {
   const { view, share } = await fixture(t);
   const { screen, capture } = await view();
-  assert.deepEqual(capture.target, { window: 11, app: 'com.apple.TextEdit' });
+  assert.deepEqual(capture.target, { window: 11, app: 'com.apple.TextEdit', control: false });
   assert.deepEqual(share.viewer(), { origin, app: 'TextEdit' });
   const before = Date.now();
   for (let index = 0; index < 3; index++) capture.frame(Buffer.from([index]));
@@ -148,15 +149,24 @@ test('画面带序号与取得时刻；浏览器确认后才归还额度，重�
   assert.equal((await screen.closed)[0], 1008);
 });
 
-test('只看时发送任何操作都被拒绝并断开', async t => {
-  const { view } = await fixture(t);
-  for (const frame of [{ kind: 'screen_input', key: 'a' }, { kind: 'auth_screen', token: 'x' }, 'text']) {
+test('只看时发送任何操作都被拒绝并断开，采集端收不到输入', async t => {
+  const { view, share } = await fixture(t);
+  const frames = [
+    click,
+    { kind: 'screen_input', type: 'text', text: 'a' },
+    { kind: 'screen_input' },
+    { kind: 'auth_screen', token: 'x' },
+    'text'
+  ];
+  for (const frame of frames) {
     const { screen, capture } = await view();
     if (typeof frame === 'string') screen.socket.send(frame);
     else screen.send(frame);
     assert.equal((await screen.closed)[0], 1008);
     await until(() => capture.closed);
+    assert.deepEqual(capture.inputs, []);
   }
+  assert.equal(share.state().mode, 'view');
 });
 
 test('票据只能用一次；没有票据、来源不对、授权已关闭都在第一帧之前拒绝', async t => {
@@ -277,13 +287,17 @@ test('浏览器不收却反复要求重来时，网关只补一次，不堆积�
   assert.equal(capture.refreshed, 1);
 });
 
-test('窗口关闭或应用退出时说明原因；新的画面连接顶替旧的，同一时间只有一个', async t => {
+test('窗口关闭或应用退出时说明原因；同一个窗口再开一次顶替旧的，不同的窗口可以同时看', async t => {
   const { view, share } = await fixture(t);
   const first = await view();
-  const second = await view(12);
+  const other = await view(12);
+  const second = await view();
   assert.deepEqual(await first.screen.read(), { kind: 'screen_ended', reason: 'replaced' });
   assert.equal(first.capture.closed, true);
   assert.equal(second.capture.closed, false);
+  assert.equal(other.capture.closed, false);
+  other.screen.socket.close();
+  await until(() => other.capture.closed);
   second.capture.sink.ended('quit');
   assert.deepEqual(await second.screen.read(), { kind: 'screen_ended', reason: 'quit' });
   assert.equal(share.viewer(), null);
@@ -330,4 +344,70 @@ test('画面端一直不收、不确认时，同一配对上的编码对话和�
   assert.deepEqual(share.viewer(), { origin, app: 'TextEdit' });
   screen.socket.resume();
   for (let index = 1; index <= 60; index++) assert.equal((await screen.read()).readUInt32LE(4), index);
+});
+
+test('可操作时输入按顺序交给采集端，被挡下的原因回给桌面', async t => {
+  const { view, chat, share } = await fixture(t, { control: true });
+  chat.send({ kind: 'screen_watch' });
+  assert.equal((await chat.read()).mode, 'control');
+  const { screen, capture } = await view();
+  screen.send(click);
+  screen.send({ ...click, action: 'up', modifiers: 8 });
+  screen.send({ kind: 'screen_input', type: 'key', code: 'KeyC', down: true, modifiers: 8 });
+  screen.send({ kind: 'screen_input', type: 'text', text: '你好' });
+  screen.send({ kind: 'screen_input', type: 'release' });
+  await until(() => capture.inputs.length === 5);
+  assert.deepEqual(capture.inputs, [
+    { type: 'pointer', action: 'down', button: 0, frame: 1, x: 10.5, y: 20, modifiers: 0 },
+    { type: 'pointer', action: 'up', button: 0, frame: 1, x: 10.5, y: 20, modifiers: 8 },
+    { type: 'key', code: 8, down: true, modifiers: 8 },
+    { type: 'text', text: '你好' },
+    { type: 'release' }
+  ]);
+  capture.sink.blocked('permission');
+  assert.deepEqual(await screen.read(), { kind: 'screen_input', blocked: 'permission' });
+  capture.sink.blocked(null);
+  assert.deepEqual(await screen.read(), { kind: 'screen_input', blocked: null });
+  share.disable();
+  assert.deepEqual(await screen.read(), { kind: 'screen_ended', reason: 'stopped' });
+  await screen.closed;
+  assert.equal(capture.closed, true);
+});
+
+test('可操作时不合规的输入也断开', async t => {
+  const { view } = await fixture(t, { control: true });
+  const { screen, capture } = await view();
+  screen.send({ ...click, x: 'left' });
+  assert.equal((await screen.closed)[0], 1008);
+  assert.deepEqual(capture.inputs, []);
+});
+
+test('窗口的样子、取景、光标和新开的窗口只发给认识它们的桌面；改大小、最小化、关闭交给采集端', async t => {
+  const { view } = await fixture(t, { control: true });
+  const old = await view(12);
+  old.capture.sink.shape('scene', { scale: 2 });
+  old.capture.sink.status('offscreen');
+  assert.deepEqual(await old.screen.read(), { kind: 'screen_status', state: 'offscreen' });
+
+  const { screen, capture } = await view(11, true);
+  assert.equal(capture.target.control, true);
+  capture.sink.shape('window', { width: 600, height: 400, asked: 1, kind: 'ready' });
+  assert.deepEqual(await screen.read(), { kind: 'screen_window', width: 600, height: 400, asked: 1 });
+  capture.sink.shape('opened', { window: 13, x: 5, y: 6, width: 300, height: 200 });
+  assert.deepEqual(await screen.read(), { kind: 'screen_opened', window: 13, x: 5, y: 6, width: 300, height: 200 });
+  const resize = { action: 'resize', width: 700, height: 500, asked: 2 };
+  screen.send({ kind: 'screen_arrange', ...resize });
+  screen.send({ kind: 'screen_arrange', action: 'close' });
+  await until(() => capture.arranged.length === 2);
+  assert.deepEqual(capture.arranged, [resize, { action: 'close' }]);
+  screen.send({ kind: 'screen_arrange', action: 'quit' });
+  assert.equal((await screen.closed)[0], 1008);
+});
+
+test('只看时改窗口也不行：断开，采集端收不到', async t => {
+  const { view } = await fixture(t);
+  const { screen, capture } = await view(11, true);
+  screen.send({ kind: 'screen_arrange', action: 'minimize' });
+  assert.equal((await screen.closed)[0], 1008);
+  assert.deepEqual(capture.arranged, []);
 });

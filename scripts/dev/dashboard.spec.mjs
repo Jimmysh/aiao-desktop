@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { createDashboardServer, probeService, renderDashboard } from './dashboard.mjs';
 import { previewUrl, webUrl } from './services.mjs';
@@ -106,6 +109,30 @@ test('导航服务拒绝其他 Host、其他方法与未知路径', async t => {
   assert.equal((await request(port, '/', { host: `localhost:${port}` })).status, 200);
   assert.equal((await request(port, '/', { method: 'POST' })).status, 405);
   assert.equal((await request(port, '/README.md')).status, 404);
+});
+
+test('下载本机打好的 Mica 安装包，没打过包时说明怎么打', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'dashboard-mica-'));
+  t.after(() => rm(directory, { recursive: true }));
+  const mica = arch => path.join(directory, `Mica-9.9.9-macos-${arch}.dmg`);
+  await writeFile(mica('arm64'), 'fixture-dmg');
+  const port = await listen(t, createDashboardServer({ render: async () => '', probe: async () => ({}), mica }));
+
+  const file = await request(port, '/mica/arm64');
+  assert.equal(file.status, 200);
+  assert.equal(file.body, 'fixture-dmg');
+  assert.equal(file.headers['content-length'], '11');
+  assert.equal(file.headers['content-disposition'], 'attachment; filename="Mica-9.9.9-macos-arm64.dmg"');
+  assert.equal(file.headers['cache-control'], 'no-store');
+  const head = await request(port, '/mica/arm64', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body, '');
+
+  const missing = await request(port, '/mica/x64');
+  assert.equal(missing.status, 404);
+  assert.match(missing.body, /Mica-9\.9\.9-macos-x64\.dmg.*aiao-desktop-gateway:native-pack/u);
+  for (const other of ['/mica/', '/mica/arm64/', '/mica/..%2Farm64', '/mica/riscv'])
+    assert.equal((await request(port, other)).body, 'Not Found', other);
 });
 
 test('网关导航状态不含配对码，只有导航页的同源请求可以读取固定码', async t => {

@@ -23,10 +23,10 @@
 在仓库根启动本地开发环境，先切 Node 26：
 
 ```bash
-pnpm nx dev aiao-desktop
+pnpm dev
 ```
 
-它先检查固定端口，再启动支持热更新的开发服务器，就绪后自动打开[开发导航](http://127.0.0.1:4412/)。导航页集中展示服务入口与实时状态（是否运行、跨源隔离响应头是否齐全）、常用命令（一键复制）、在 VS Code 中打开的文档与源码，以及当前检出位和分支。
+它等同于 `pnpm nx dev aiao-desktop`：先检查固定端口，再启动支持热更新的开发服务器，就绪后自动打开[开发导航](http://127.0.0.1:4412/)。导航页集中展示服务入口与实时状态（是否运行、跨源隔离响应头是否齐全）、常用命令（一键复制）、在 VS Code 中打开的文档与源码，以及当前检出位和分支。
 
 | 服务           | 地址                   | 说明                                                                                |
 | -------------- | ---------------------- | ----------------------------------------------------------------------------------- |
@@ -37,9 +37,10 @@ pnpm nx dev aiao-desktop
 
 开发服务器和开发导航的端口被占用时，启动阶段会报错。网关端口被占用时，导航页会显示网关状态，其他开发入口仍可用。固定端口统一登记在 [scripts/dev/services.mjs](scripts/dev/services.mjs)。
 
-- 无需自动打开浏览器：`AIAO_DEV_OPEN=false pnpm nx dev aiao-desktop`。
-- 交互终端默认使用 Nx TUI，可切换查看各服务日志；`pnpm nx dev aiao-desktop --tui=false` 输出普通日志。
+- 无需自动打开浏览器：`AIAO_DEV_OPEN=false pnpm dev`。
+- 交互终端默认使用 Nx TUI，可切换查看各服务日志；`pnpm dev --tui=false` 输出普通日志。
 - Ctrl-C 停止全部服务。
+- 开发服务器里的「下载 Mica」给的是本机按当前源码版本打好的安装包，不是线上已发布的版本。先用 `pnpm nx run aiao-desktop-gateway:native-pack` 打包，改了 Mica 后要重新打。正式构建和正式构建预览仍下载线上版本。
 
 开发服务器与正式构建预览都返回跨源隔离所需的 COOP / COEP（终端才能启动 Vivari）；正式构建预览还返回与生产一致的防嵌入 `X-Frame-Options: SAMEORIGIN`，开发服务器不带它（IDE 内置预览用 iframe 打开 localhost）；开发服务器的 production 配置两者都不带。开发导航只监听 `127.0.0.1`，仅接受本机 Host，独立于 Web 构建产物。
 

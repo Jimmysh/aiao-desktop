@@ -367,7 +367,7 @@ async function watchWindow(t, { endpoint, origin, code }) {
 
 test(
   'Mica 里开启远程窗口：先选时长和应用，写明能看到什么，显示正在被谁查看，停止即断开',
-  { timeout: 25000 },
+  { timeout: 40000 },
   async t => {
     const { env, cli } = await fixture(t);
     const { sidecar } = await import('./sidecar.mjs');
@@ -381,14 +381,15 @@ test(
     page.on('pageerror', error => errors.push(error.message));
     let current;
     let permitted = false;
+    let controllable = false;
     const requests = [];
     await page.exposeFunction('invoke', async (_, { request }) => {
-      requests.push(request.action);
+      requests.push(request.input ? `${request.action}:input` : request.action);
       if (request.action === 'prepare') return { node: 'local', screenAvailable: true };
       if (request.action === 'provider') return null;
       if (request.action === 'auth') return { login: 'none' };
       if (request.action === 'status' && !current) return {};
-      if (request.action === 'screen_apps' && !permitted) return { ...(await service.send(request)), permitted };
+      if (request.action === 'screen_apps') return { ...(await service.send(request)), permitted, controllable };
       if (request.action === 'screen_on' && !permitted) return { error: '还没有「屏幕录制」授权' };
       const reply = await service.send(request.action === 'start' ? { ...request, port: 0 } : request);
       if (request.action === 'start') current = reply;
@@ -408,10 +409,13 @@ test(
     const panel = page.getByRole('region', { name: '远程窗口' });
     const button = name => panel.getByRole('button', { name, exact: true });
     await panel.getByText('未开启', { exact: true }).waitFor();
-    await panel.getByText(/目前只能看，不能操作/u).waitFor();
+    await panel.getByText(/可以查看所选应用的全部窗口.*屏幕会保持点亮/su).waitFor();
+    await panel.getByText(/不勾选时对方只能看。勾选后.*发消息、改文件/su).waitFor();
     const app = panel.getByRole('checkbox', { name: 'TextEdit' });
     await app.waitFor();
-    assert.equal(await panel.getByRole('checkbox').count(), 1);
+    const control = panel.getByRole('checkbox', { name: '允许操作鼠标和键盘' });
+    assert.equal(await panel.getByRole('checkbox').count(), 2);
+    assert.equal(await control.isChecked(), false);
     assert.equal(await app.isChecked(), false);
     assert.ok(await button('开启远程窗口').isDisabled());
     await panel.getByLabel('开启时长').selectOption({ label: '4 小时' });
@@ -456,6 +460,32 @@ test(
     assert.equal(await panel.getByLabel('开启时长').inputValue(), '');
     await app.waitFor();
     assert.equal(await app.isChecked(), false);
+
+    /* 可操作：勾选后才提示缺哪一项授权，给出入口；开启后写明能操作，关闭后不沿用。 */
+    const missing = panel.getByText('缺少 macOS「辅助功能」授权，不能操作鼠标和键盘。');
+    assert.ok(await missing.isHidden());
+    await control.press('Space');
+    await missing.waitFor();
+    await button('打开辅助功能设置').press('Enter');
+    assert.ok(requests.includes('screen_permission:input'));
+    assert.deepEqual(
+      (await new AxeBuilder({ page }).include('#screen').analyze()).violations.map(item => item.id),
+      []
+    );
+    controllable = true;
+    await button('刷新应用').press('Enter');
+    await missing.waitFor({ state: 'hidden' });
+    assert.ok(await control.isChecked());
+    await panel.getByLabel('开启时长').selectOption({ label: '1 小时' });
+    await app.press('Space');
+    await button('开启远程窗口').press('Enter');
+    await panel.getByText('已开启 · 可操作', { exact: true }).waitFor();
+    await panel.getByText('可以查看和操作：TextEdit').waitFor();
+    await watchWindow(t, { ...current, ...(await service.send({ action: 'issue' })), origin: viewerOrigin });
+    await panel.getByText(`${viewerOrigin} 正在查看并可操作「com.apple.TextEdit」的窗口`).waitFor();
+    await button('停止并关闭远程窗口').press('Enter');
+    await panel.getByText('已关闭', { exact: true }).waitFor();
+    assert.equal(await control.isChecked(), false);
     assert.deepEqual(errors, []);
     await service.close();
   }

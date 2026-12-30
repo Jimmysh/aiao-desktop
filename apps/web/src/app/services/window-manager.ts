@@ -176,7 +176,8 @@ export class WindowManager {
      */
     if (options.keepHidden) this.forgetHiddenApp(appId);
     else this.unhideApp(appId);
-    const candidates = this.byApp(appId);
+    /* 远程应用自己开出来的窗口只对应它那一个远程窗口，不拿来复用。 */
+    const candidates = this.byApp(appId).filter(win => win.options.remoteWindow?.window === undefined);
     const fileRequest =
       appId === 'vscode' && options.projectId && options.workspaceFile ?
         { projectId: options.projectId, path: options.workspaceFile }
@@ -204,8 +205,9 @@ export class WindowManager {
     const width = Math.min(options.w ?? app.w ?? 860, innerWidth - 60);
     const height = Math.min(options.h ?? app.h ?? 560, innerHeight - mb - 90);
     const step = (this.cascade++ % 7) * 26;
-    const left = Math.round(clamp((innerWidth - width) / 2 - 90 + step, 14, innerWidth - width - 14));
-    const top = Math.round(clamp(mb + 26 + step, mb + 6, innerHeight - height - 90));
+    const at = options.at ?? { left: (innerWidth - width) / 2 - 90 + step, top: mb + 26 + step };
+    const left = Math.round(clamp(at.left, 14, innerWidth - width - 14));
+    const top = Math.round(clamp(at.top, mb + 6, innerHeight - height - 90));
     const win = new DesktopWindow(`w${++this.seq}`, app, options, { left, top, width, height });
     win.quiet = !this.started;
     if (fileRequest) win.workspaceFileRequest.set(fileRequest);

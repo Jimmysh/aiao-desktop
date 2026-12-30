@@ -10,7 +10,7 @@ import { Icon } from './icon';
  * 三个都是原生按钮（Enter、空格触发，Tab 能到，名称是 Close / Minimize / Zoom），符号是装饰。
  *
  * macOS 修饰键：⌥+关闭=关闭该应用全部窗口，⌥+最小化=最小化该应用全部窗口；
- * 绿键单击=全屏空间（再点或 Esc 退出），⌥+绿键=Zoom（填满菜单栏下方）。
+ * 绿键单击=全屏空间（再点或 Esc 退出），⌥+绿键=Zoom（填满菜单栏下方）；`zoomFirst` 把两者对调。
  */
 @Component({
   selector: 'app-traffic-lights',
@@ -30,7 +30,7 @@ import { Icon } from './icon';
     <button
       class="m"
       [attr.aria-label]="i18n.t('shell.window.minimize')"
-      [disabled]="closeOnly()"
+      [disabled]="closeOnly() || !minimizable()"
       (click)="minimize($event)"
       data-w="min"
       tabindex="0"
@@ -41,7 +41,7 @@ import { Icon } from './icon';
     <button
       class="f"
       [attr.aria-label]="i18n.t('shell.window.zoom')"
-      [disabled]="closeOnly()"
+      [disabled]="closeOnly() || !zoomable()"
       (click)="zoom($event)"
       data-w="zoom"
       tabindex="0"
@@ -56,6 +56,9 @@ export class TrafficLights {
   private readonly wm = inject(WindowManager);
   protected readonly i18n = useI18n();
   readonly closeOnly = input(false);
+  readonly minimizable = input(true);
+  readonly zoomable = input(true);
+  readonly zoomFirst = input(false);
 
   protected close(event: MouseEvent): void {
     event.stopPropagation();
@@ -71,7 +74,7 @@ export class TrafficLights {
 
   protected zoom(event: MouseEvent): void {
     event.stopPropagation();
-    if (event.altKey) this.wm.zoom(this.win.id);
+    if (event.altKey !== this.zoomFirst()) this.wm.zoom(this.win.id);
     else this.wm.toggleFullscreen(this.win.id);
   }
 }

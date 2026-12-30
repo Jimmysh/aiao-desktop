@@ -1,7 +1,8 @@
 import { addAbortListener } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createHostTickets } from './host-tickets.mjs';
-import { ScreenError } from './screen-share.mjs';
+import { readArrangement, readInput } from './screen-input.mjs';
+import { MAX_VIEWS, ScreenError } from './screen-share.mjs';
 
 /** 画面通道的地址；`/chat` 只收 JSON 且积压即断，不能共用。 */
 export const SCREEN_PATH = '/screen';
@@ -39,7 +40,9 @@ function lossOf(grant, lease) {
 }
 
 /**
- * 只看的画面连接：先交一次性票据，之后只接受「已画完」与「需要关键帧」两种帧，其余（包括任何操作）都断开。
+ * 画面连接：先交一次性票据，之后接受「已画完」「需要关键帧」，以及开启为「可操作」时的鼠标键盘输入和改窗口大小、最小化、关闭。
+ * 只看时收到任何操作，或者收到其他帧、不合规的操作，都断开。窗口的样子、取景和输入光标只发给接入时说认识它们的桌面，
+ * 旧版桌面收到不认识的消息会断开。
  * 已送出未画完的帧数由采集端按确认限制，浏览器或网络变慢时在编码之前跳过旧画面，这里不积压。
  * 「需要关键帧」会让采集端重新计数，所以要等已送出的画面全部离开本机才执行，期间再要多少次都只算一次。
  */
@@ -53,26 +56,28 @@ function connect(socket, tickets, share) {
   const timeout = setTimeout(close, AUTH_TIMEOUT_MS).unref();
   const send = event => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(event));
 
-  function accept(token) {
+  function accept({ token, shapes }) {
     const ticket = tickets.consume(token);
     if (!ticket || ticket.lease.aborted) return close();
     clearTimeout(timeout);
     const { window, grant, lease } = ticket.context;
-    send({ kind: 'screen_started', mode: 'view' });
     session = share.view(
-      { window, origin: ticket.origin },
+      { window, origin: ticket.origin, desktop: lease },
       {
         frame(frame) {
           sent = frame.sequence;
           if (socket.readyState === WebSocket.OPEN) socket.send(encode(frame), () => renewing && renew());
         },
         status: state => send({ kind: 'screen_status', state }),
+        blocked: reason => send({ kind: 'screen_input', blocked: reason }),
+        shape: (event, shape) => shapes === true && send({ ...shape, kind: `screen_${event}` }),
         ended(reason) {
           send({ kind: 'screen_ended', reason });
           socket.close(1000);
         }
       }
     );
+    send({ kind: 'screen_started', mode: session.input ? 'control' : 'view' });
     listener = addAbortListener(ticket.lease, () => session.end(lossOf(grant, lease)));
   }
 
@@ -81,6 +86,12 @@ function connect(socket, tickets, share) {
     if (sequence <= acked) return;
     session.ack(sequence - acked);
     acked = sequence;
+  }
+
+  function operate(frame, read, run) {
+    const command = run && read(frame);
+    if (!command) return close();
+    run(command);
   }
 
   function renew() {
@@ -93,8 +104,10 @@ function connect(socket, tickets, share) {
   socket.on('message', (bytes, binary) => {
     if (socket.readyState !== WebSocket.OPEN) return;
     const frame = decode(bytes, binary);
-    if (!session) return frame?.kind === 'auth_screen' ? accept(frame.token) : close();
+    if (!session) return frame?.kind === 'auth_screen' ? accept(frame) : close();
     if (frame?.kind === 'screen_ack') return acknowledge(frame.sequence);
+    if (frame?.kind === 'screen_input') return operate(frame, readInput, session.input);
+    if (frame?.kind === 'screen_arrange') return operate(frame, readArrangement, session.arrange);
     if (frame?.kind !== 'screen_refresh') return close();
     renew();
   });
@@ -112,6 +125,8 @@ function connect(socket, tickets, share) {
  */
 export function screenChannel(share, allowed) {
   const tickets = createHostTickets();
+  /** 顶替时新旧连接会同时在，所以比能看的窗口多留几个。 */
+  const limit = MAX_VIEWS + 4;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
 
   function commands(send, lease, origin) {
@@ -124,13 +139,14 @@ export function screenChannel(share, allowed) {
       );
     async function list() {
       const rows = await share.windows();
-      const windows = rows.map(({ id, app, appName, title, width, height }) => ({
+      const windows = rows.map(({ id, app, appName, title, width, height, shown }) => ({
         id,
         app: appName,
         bundleId: app,
         title,
         width,
-        height
+        height,
+        shown
       }));
       return { kind: 'screen_windows', windows };
     }
@@ -160,7 +176,7 @@ export function screenChannel(share, allowed) {
   return {
     commands,
     upgrade(req, socket, head) {
-      if (!allowed(req) || req.headers['sec-websocket-protocol'] || sockets.clients.size >= 4) return false;
+      if (!allowed(req) || req.headers['sec-websocket-protocol'] || sockets.clients.size >= limit) return false;
       sockets.handleUpgrade(req, socket, head, client => connect(client, tickets, share));
       return true;
     },

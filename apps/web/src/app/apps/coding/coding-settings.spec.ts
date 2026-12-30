@@ -307,13 +307,13 @@ it('线上桌面不显示本地开发的来源设置提示', async () => {
   expect(root.querySelector('app-coding-gateway-download input[readonly]')).toBeNull();
 });
 
-it('本机设置展示两个架构的 R2 安装包、默认端口和键盘可达的安装帮助', async () => {
+it('开发时展示两个架构的本机安装包、默认端口和键盘可达的安装帮助', async () => {
   const { root } = await render();
   const links = Array.from(root.querySelectorAll<HTMLAnchorElement>('.downloads a'));
   expect(links).toHaveLength(2);
   for (const [index, arch] of ['arm64', 'x64'].entries()) {
     const link = links[index];
-    expect(link.href).toBe(`https://pub-f153483b54324e1690d86beab82831e2.r2.dev/v0.4.2/Mica-0.4.2-macos-${arch}.dmg`);
+    expect(link.href).toBe(`http://127.0.0.1:4412/mica/${arch}`);
     expect(link.rel).toContain('noreferrer');
     expect(link.target).toBe('_blank');
     expect(link.tabIndex).toBe(0);

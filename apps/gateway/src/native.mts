@@ -171,6 +171,8 @@ async function diagnostic(request: Request) {
 const refusals = {
   invalid: '请选择开启时长和至少一个正在运行的应用。',
   permission: 'Mica 还没有「屏幕录制」授权，远程窗口没有开启。请在系统设置里允许 Mica，再试一次。',
+  accessibility:
+    'Mica 还没有「辅助功能」授权，不能操作鼠标和键盘，远程窗口没有开启。请在系统设置里允许 Mica，或取消勾选，只开启查看。',
   stopped: '开启途中被停止，远程窗口没有开启。需要时请再开启一次。',
   unavailable: '无法读取窗口，远程窗口没有开启。请稍后重试。'
 };
@@ -183,14 +185,15 @@ async function share(screen: ScreenShare, request: Request) {
     return error && { error: refusals[error] };
   }
   if (request.action === 'screen_permission') {
-    return screen.request().then(
+    const page = request.input === true ? '辅助功能' : '屏幕与系统音频录制';
+    return (request.input === true ? screen.requestInput() : screen.request()).then(
       () => ({}),
-      () => ({ error: '无法打开系统设置，请手动前往「隐私与安全性 → 屏幕与系统音频录制」。' })
+      () => ({ error: `无法打开系统设置，请手动前往「隐私与安全性 → ${page}」。` })
     );
   }
   try {
-    const [apps, permitted] = await Promise.all([screen.apps(), screen.check()]);
-    return { apps, permitted };
+    const [apps, permitted, controllable] = await Promise.all([screen.apps(), screen.check(), screen.checkInput()]);
+    return { apps, permitted, controllable };
   } catch {
     return { error: '无法读取正在运行的应用，请稍后重试。' };
   }

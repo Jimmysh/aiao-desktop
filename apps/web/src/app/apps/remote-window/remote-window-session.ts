@@ -7,6 +7,8 @@ import type {
   GatewayLoss
 } from '../../services/gateway-connections';
 import type { RemoteTarget } from '../../services/remote-targets';
+import type { ScreenInput } from './remote-window-input';
+import type { Box, ScreenArrangement, ScreenShape } from './remote-window-shape';
 import { type ScreenPhase, ScreenViewer, type ScreenViewerEvents } from './remote-window-viewer';
 
 export type RemoteWindowStatus =
@@ -14,7 +16,8 @@ export type RemoteWindowStatus =
 
 /** 被控端公布的状态：是否已由本人开启；没开启时带关闭的原因。 */
 export type ScreenShareState =
-  { readonly enabled: true; readonly expiresAt: number } | { readonly enabled: false; readonly reason: string };
+  | { readonly enabled: true; readonly control: boolean; readonly expiresAt: number }
+  | { readonly enabled: false; readonly reason: string };
 
 export interface RemoteWindowRow {
   readonly id: number;
@@ -23,6 +26,8 @@ export interface RemoteWindowRow {
   readonly title: string;
   readonly width: number;
   readonly height: number;
+  /** 现在在不在屏幕上；旧版 Mica 不说。 */
+  readonly shown?: boolean;
 }
 
 export interface RemoteWindowView {
@@ -31,7 +36,9 @@ export interface RemoteWindowView {
   readonly reason?: string;
 }
 
-type OpenViewer = (address: string, token: string, events: ScreenViewerEvents) => { close(): void };
+type Viewer = Pick<ScreenViewer, 'close' | 'frame' | 'input' | 'arrange'>;
+export type RemoteWindowEvents = Pick<ScreenViewerEvents, 'draw' | 'opened'>;
+type OpenViewer = (address: string, token: string, events: ScreenViewerEvents) => Viewer;
 
 const REQUEST_TIMEOUT_MS = 10_000;
 /** 没开启时的原因，与界面文案 `apps.remoteWindow.share.*` 一一对应。 */
@@ -54,12 +61,14 @@ const REASONS = [
   'timeout',
   'unavailable'
 ];
+/** 输入被挡下的原因，与界面文案 `apps.remoteWindow.blocked.*` 一一对应。 */
+const BLOCKED = ['accessibility', 'hidden'];
 /** 不认识的原因算协议错误，界面不显示原始代码。 */
 const reasonOf = (value: unknown): string => (typeof value === 'string' && REASONS.includes(value) ? value : 'failed');
 
 function readShare(frame: GatewayFrame): ScreenShareState | null {
-  const { enabled, expiresAt, reason } = frame;
-  if (enabled === true && typeof expiresAt === 'number') return { enabled, expiresAt };
+  const { enabled, expiresAt, reason, mode } = frame;
+  if (enabled === true && typeof expiresAt === 'number') return { enabled, control: mode === 'control', expiresAt };
   if (enabled === false && typeof reason === 'string' && CLOSED_REASONS.includes(reason)) return { enabled, reason };
   return null;
 }
@@ -76,13 +85,13 @@ function isRow(value: unknown): value is RemoteWindowRow {
 }
 
 /**
- * 「远程窗口」与一个网关的会话（ADESK-US-220，D-36）：只看状态、列窗口、用一次性票据打开画面。
+ * 「远程窗口」与一个网关的会话（ADESK-US-220，D-36）：看状态、列窗口、用一次性票据打开画面，可操作时转发输入。
  * 开启、选应用和关闭只能在被控端的 Mica 里做，这里没有对应的请求。窗口标题只留在内存里。
  */
 export class RemoteWindowSession {
   private connection?: GatewayConnection;
   private readonly pending = new Map<string, PromiseWithResolvers<GatewayFrame>>();
-  private viewer?: { close(): void };
+  private viewer?: Viewer;
   readonly target = signal<RemoteTarget | null>(null);
   readonly status = signal<RemoteWindowStatus>('idle');
   readonly share = signal<ScreenShareState | null>(null);
@@ -90,6 +99,12 @@ export class RemoteWindowSession {
   readonly listing = signal(false);
   readonly listError = signal<string | null>(null);
   readonly view = signal<RemoteWindowView | null>(null);
+  /** 正在看的窗口能不能操作，以及输入现在为什么被挡下。 */
+  readonly control = signal(false);
+  readonly blocked = signal<string | null>(null);
+  /** 正在看的窗口现在的样子和输入光标；旧版 Mica 不报告，一直是空。 */
+  readonly shape = signal<ScreenShape | null>(null);
+  readonly caret = signal<Box | null>(null);
   readonly connected = computed(() => this.status() === 'connected');
 
   constructor(
@@ -147,8 +162,8 @@ export class RemoteWindowSession {
     this.windows.set(listed ? rows.filter(isRow) : []);
   }
 
-  /** 打开一个窗口的画面：先换一次性票据，被控端核对通过才接画面。同一时间只有一个。 */
-  async open(window: RemoteWindowRow, draw: ScreenViewerEvents['draw']): Promise<void> {
+  /** 打开一个窗口的画面：先换一次性票据，被控端核对通过才接画面。一个会话同一时间只看一个。 */
+  async open(window: RemoteWindowRow, events: RemoteWindowEvents): Promise<void> {
     const target = this.target();
     if (!target) return;
     this.closeViewer();
@@ -160,11 +175,16 @@ export class RemoteWindowSession {
     if (answer.kind !== 'screen_ticket' || typeof token !== 'string')
       return this.view.set({ window, phase: 'ended', reason: reasonOf(answer['error']) });
     const viewer = this.openViewer(target.address, token, {
-      draw,
+      ...events,
       phase: (phase, reason) => {
         if (this.viewer !== viewer) return;
         this.view.set(phase === 'ended' ? { window, phase, reason: reasonOf(reason) } : { window, phase });
-      }
+        if (phase === 'ended') this.quiet();
+      },
+      control: allowed => this.control.set(allowed),
+      blocked: reason => this.blocked.set(reason === null || BLOCKED.includes(reason) ? reason : 'failed'),
+      shape: shape => this.shape.set(shape),
+      caret: caret => this.caret.set(caret)
     });
     this.viewer = viewer;
   }
@@ -176,10 +196,31 @@ export class RemoteWindowSession {
     return this.refresh();
   }
 
+  /** 画布上现在是第几帧。 */
+  frame(): number {
+    return this.viewer?.frame() ?? 0;
+  }
+
+  send(input: ScreenInput): void {
+    this.viewer?.input(input);
+  }
+
+  arrange(arrangement: ScreenArrangement): void {
+    this.viewer?.arrange(arrangement);
+  }
+
   private closeViewer(): void {
     const viewer = this.viewer;
     this.viewer = undefined;
+    this.quiet();
     viewer?.close();
+  }
+
+  private quiet(): void {
+    this.control.set(false);
+    this.blocked.set(null);
+    this.shape.set(null);
+    this.caret.set(null);
   }
 
   private request(kind: string, payload: object): Promise<GatewayFrame> {
@@ -212,6 +253,8 @@ export class RemoteWindowSession {
 
   private follow(share: ScreenShareState | null): void {
     if (!share) return this.stop('failed');
+    // 同一条连接上开了另一个远程窗口，状态会原样再来一遍。
+    if (JSON.stringify(share) === JSON.stringify(this.share())) return;
     this.share.set(share);
     this.windows.set([]);
     this.listing.set(false);

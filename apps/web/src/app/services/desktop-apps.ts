@@ -197,6 +197,8 @@ export interface RemoteWindowOpenRequest {
   readonly targetId: string;
   readonly bundleId: string;
   readonly name: string;
+  /** 直接显示这个远程窗口：它是在另一个远程窗口里操作时新开出来的。 */
+  readonly window?: number;
 }
 
 /** 打开窗口的参数，按应用各取所需。 */
@@ -207,6 +209,8 @@ export interface DesktopOpenOptions {
   readonly force?: boolean;
   readonly w?: number;
   readonly h?: number;
+  /** 窗口左上角的位置；默认居中并依次错开。 */
+  readonly at?: { readonly left: number; readonly top: number };
   readonly path?: readonly string[];
   readonly section?: string;
   readonly file?: string | FsNode;
@@ -230,7 +234,7 @@ export interface DesktopOpenOptions {
 
 /**
  * 开窗参数里能存进窗口布局、刷新后交还给应用的那一部分（ADESK-US-104）：只含可序列化的最小集合。
- * `force`、`w`、`h` 是开窗那一刻的指令（尺寸由几何记录接管），`select` 是选中项（属于应用内部状态），都不记；
+ * `force`、`w`、`h`、`at` 是开窗那一刻的指令（尺寸由几何记录接管），`select` 是选中项（属于应用内部状态），都不记；
  * `node` 是磁盘节点对象，不能序列化，改记它的卷内路径 `nodePath`，恢复时按路径重新取节点。
  *
  * 各应用恢复哪些参数：

@@ -26,6 +26,8 @@ export interface WindowFrameHandle {
   toggleZoom(): void;
   requestFullscreen(): void;
   keepOnScreen(): void;
+  /** 左上角不动，改成这么大；放不下时以视口为限。填满屏幕或全屏时不改。 */
+  resizeTo(width: number, height: number): void;
   /**
    * 把键盘焦点交给这个窗口：窗口里上次有焦点的元素（还在的话），否则是窗口本身（`role="dialog"`，读屏念出标题）。
    */
@@ -70,6 +72,10 @@ export class DesktopWindow {
   /** 窗口的全屏空间与 `zoomed`（填满菜单栏下方）独立。 */
   readonly fullscreenMode = signal<'native' | 'viewport' | null>(null);
   readonly fullscreen = computed(() => this.fullscreenMode() !== null);
+  /** 用户正拖着缩放把手。 */
+  readonly resizing = signal(false);
+  /** 窗口圆角（像素）；内容自带圆角的应用用它让窗口贴合，默认是桌面统一的圆角。 */
+  readonly radius = signal<number | null>(null);
   /** 用户拖动缩放把手松手后触发。 */
   readonly afterResize = new Subject<void>();
   /** 关闭动画开始前触发，应用在这里释放资源。 */
@@ -78,8 +84,9 @@ export class DesktopWindow {
   readonly fileRequest = signal<{ readonly node: FsNode } | null>(null);
   readonly workspaceFileRequest = signal<{ readonly projectId: string; readonly path: string } | null>(null);
   readonly remoteWindowRequest = signal<DesktopOpenOptions['remoteWindow']>(undefined);
-  readonly minWidth: number;
-  readonly minHeight: number;
+  /** 用户拖动时的最小尺寸；内容自己决定能缩到多小的应用可以改。 */
+  minWidth: number;
+  minHeight: number;
   /**
    * 窗口当前的几何（缩放前的盒子：窗口缩放到全屏时它仍是还原后的位置与大小）。窗口框架在拖动、缩放、还原与视口修正
    * 结束时写入，逐帧的拖动位置只在 DOM 里；窗口布局（ADESK-US-104）据此记录，内容没变不通知。

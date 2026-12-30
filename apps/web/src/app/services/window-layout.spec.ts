@@ -481,6 +481,7 @@ describe('WindowLayoutStore 恢复', () => {
       }),
       toggleZoom: vi.fn(),
       requestFullscreen: vi.fn(),
+      resizeTo: vi.fn(),
       keepOnScreen: vi.fn(),
       focusContent: vi.fn(),
       holdsFocus: vi.fn(() => false),
@@ -677,6 +678,16 @@ describe('WindowLayoutStore 写回', () => {
       updatedAt: NOW + 50,
       windows: [{ appId: 'notes', name: 'Notes', box: win?.box(), minimized: false, zoomed: false, options: {} }]
     });
+  });
+
+  it('远程应用自己开出来的窗口不记：刷新后不知道该对应哪一个', async () => {
+    const ctx = await started();
+    const remoteWindow = { targetId: 'mac', name: 'Notes', bundleId: 'notes' };
+    ctx.wm.open('notes', { remoteWindow });
+    ctx.wm.open('notes', { force: true, remoteWindow: { ...remoteWindow, window: 12 } });
+    await settle();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(ctx.saved()?.windows.map(({ appId }) => appId)).toEqual(['notes']);
   });
 
   it('紧接着发生的几处变化合并成一次写入，记的是最后的状态', async () => {

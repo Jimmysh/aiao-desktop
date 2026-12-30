@@ -197,12 +197,14 @@ test('远程窗口只能经父子管道开启；缺授权时说明，应用清�
   await send(settings);
   assert.deepEqual(await send({ action: 'screen_apps' }), {
     apps: [{ id: 'com.apple.TextEdit', name: 'TextEdit' }],
-    permitted: true
+    permitted: true,
+    controllable: true
   });
   assert.ok((await send({ action: 'screen_on', hours: 3, apps: ['com.apple.TextEdit'] })).error);
   assert.ok((await send({ action: 'screen_on', hours: 1, apps: ['com.apple.Terminal'] })).error);
   const { screen } = await send({ action: 'screen_on', hours: 8, apps: ['com.apple.TextEdit'] });
   assert.equal(screen.enabled, true);
+  assert.equal(screen.mode, 'view');
   assert.deepEqual(screen.apps, ['TextEdit']);
   assert.ok(Math.abs(screen.expiresAt - Date.now() - 8 * 3_600_000) < 5000);
   assert.deepEqual((await send({ action: 'screen_off' })).screen, {
@@ -215,6 +217,30 @@ test('远程窗口只能经父子管道开启；缺授权时说明，应用清�
   const revoked = await send({ action: 'revoke' });
   assert.equal(revoked.paired, false);
   assert.deepEqual(revoked.screen, { enabled: false, reason: 'stopped', apps: [], viewer: null });
+  await close();
+});
+
+test('可操作要由本人勾选并有辅助功能授权；缺授权时说明，不悄悄降成只看', { timeout: 15000 }, async t => {
+  const { env, cli } = await fixture(t);
+  const launch = async mode => {
+    const { path } = await screenHelper(t, mode);
+    const service = await sidecar(t, join(cli, '../native.mjs'), { ...env, MICA_SCREEN_PATH: path });
+    await service.send(settings);
+    return service;
+  };
+  const request = { action: 'screen_on', hours: 1, apps: ['com.apple.TextEdit'], control: true };
+  const viewOnly = await launch('view');
+  const { permitted, controllable } = await viewOnly.send({ action: 'screen_apps' });
+  assert.deepEqual([permitted, controllable], [true, false]);
+  assert.match((await viewOnly.send(request)).error, /辅助功能/u);
+  assert.equal((await viewOnly.send({ action: 'status' })).screen.enabled, false);
+  assert.deepEqual(await viewOnly.send({ action: 'screen_permission', input: true }), {});
+  assert.equal((await viewOnly.send({ ...request, control: false })).screen.mode, 'view');
+  await viewOnly.close();
+
+  const { send, close } = await launch();
+  assert.ok((await send({ ...request, control: 'yes' })).error);
+  assert.equal((await send(request)).screen.mode, 'control');
   await close();
 });
 

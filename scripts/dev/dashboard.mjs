@@ -1,10 +1,12 @@
 // 开发导航：只监听本机回环地址的小服务器，提供导航页与各服务的运行状态。只在本地开发时运行，不进入 web 的构建产物。
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { installer, output } from '../../apps/gateway/native/release.mjs';
 import { startDevGateway } from './gateway.mjs';
 import { dashboardUrl, gatewayUrl, previewUrl, services, webUrl } from './services.mjs';
 
@@ -77,16 +79,50 @@ function respond(request, response, status, type, body, headers = {}) {
   response.end(request.method === 'HEAD' ? undefined : body);
 }
 
+/** 当前源码版本在本机打好的 Mica 安装包。 */
+const localInstaller = arch => path.join(output, installer(arch));
+
+/** 发送本机打好的安装包。没打过包时说明怎么打，不改给线上的旧版。 */
+async function sendInstaller(request, response, file) {
+  let handle;
+  try {
+    handle = await open(file);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    const hint = `还没有 ${path.basename(file)}。先在仓库根执行 pnpm nx run aiao-desktop-gateway:native-pack，再刷新此页。`;
+    return respond(request, response, 404, 'text/plain; charset=utf-8', hint);
+  }
+  try {
+    response.writeHead(200, {
+      'Content-Type': 'application/x-apple-diskimage',
+      'Content-Length': (await handle.stat()).size,
+      'Content-Disposition': `attachment; filename="${path.basename(file)}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    if (request.method === 'HEAD') response.end();
+    else await pipeline(handle.createReadStream({ autoClose: false }), response);
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
- * 导航服务：`/` 返回导航页，`/status.json` 返回各服务的运行状态。
+ * 导航服务：`/` 返回导航页，`/status.json` 返回各服务的运行状态，`/mica/<架构>` 下载本机打好的 Mica 安装包。
  * 只接受指向本机回环地址的 Host（挡住 DNS 重绑定），只接受 GET 与 HEAD。
  * 导航页每次请求重新渲染：改模板刷新即见，切分支后页脚也跟着变；渲染出错返回 500 并写明原因。
  *
  * @param options.render 渲染导航页的函数
  * @param options.probe 探测单个服务的函数（测试替身用）
  * @param options.gateway 读取当前网关生命周期状态的函数
+ * @param options.mica 按架构给出安装包路径的函数（测试替身用）
  */
-export function createDashboardServer({ render, probe = probeService, gateway = () => undefined }) {
+export function createDashboardServer({
+  render,
+  probe = probeService,
+  gateway = () => undefined,
+  mica = localInstaller
+}) {
   const server = createServer(async (request, response) => {
     const { port } = server.address();
     if (request.headers.host !== `127.0.0.1:${port}` && request.headers.host !== `localhost:${port}`)
@@ -129,6 +165,17 @@ export function createDashboardServer({ render, probe = probeService, gateway = 
         'application/json; charset=utf-8',
         JSON.stringify({ web, preview, gateway: gateway()?.status })
       );
+    }
+    const arch = /^\/mica\/(arm64|x64)$/u.exec(pathname)?.[1];
+    if (arch) {
+      try {
+        return await sendInstaller(request, response, mica(arch));
+      } catch (error) {
+        // 浏览器取消下载也会走到这里：响应头已发出，只能断开。
+        if (response.headersSent) return response.destroy();
+        console.error(`读取 Mica 安装包失败：${error.message}`);
+        return respond(request, response, 500, 'text/plain; charset=utf-8', `读取 Mica 安装包失败：${error.message}`);
+      }
     }
     return respond(request, response, 404, 'text/plain; charset=utf-8', 'Not Found');
   });

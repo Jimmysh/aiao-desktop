@@ -1500,7 +1500,7 @@ button.sw {
      surfaces, so the desktop has to be visible *behind* the window. Every
      content pane below paints its own opaque background. */
   background: transparent;
-  border-radius: 11px;
+  border-radius: var(--win-radius, 11px);
   box-shadow: var(--shadow-win-blur);
   overflow: hidden;
   transition: box-shadow 0.3s var(--e-io);
@@ -1619,7 +1619,7 @@ button.sw {
 /* Above `.rz` (20) so a corner handle can never swallow the close button. */
 .tl {
   display: flex;
-  gap: 8px;
+  gap: var(--tl-gap, 8px);
   align-items: center;
   position: relative;
   z-index: 24;
@@ -1634,8 +1634,8 @@ button.sw {
 }
 .tl button {
   position: relative;
-  width: 12px;
-  height: 12px;
+  width: var(--tl-size, 12px);
+  height: var(--tl-size, 12px);
   border-radius: 50%;
   display: block;
   background: #dcdcdc;
@@ -1675,8 +1675,8 @@ button.sw {
 .tl button svg {
   position: absolute;
   inset: 0;
-  width: 12px;
-  height: 12px;
+  width: var(--tl-size, 12px);
+  height: var(--tl-size, 12px);
   opacity: 0;
   transition: opacity 0.12s ease;
   color: rgba(0, 0, 0, 0.55);
@@ -2083,12 +2083,14 @@ button.sw {
 }
 /* Namespaced so they can never collide with content classes (`.sw` is a switch) */
 .rz {
+  --rz-corner: calc(13px + max(0px, var(--win-radius, 11px) - 11px) * 0.3);
   background: none !important;
 }
 /* Handles sit fully *inside* the frame: `.win` clips overflow, so anything
    hanging past the edge (and anything behind the corner radius) is dead to hit
    testing — which used to kill the outer 3px of every corner, exactly where you
-   aim. 12px corners stop short of the traffic lights at 13px. */
+   aim. 12px corners stop short of the traffic lights at 13px.
+   A larger corner radius cuts deeper into the corner, so the handle grows with it. */
 .rz-n {
   top: 0;
   left: 13px;
@@ -2120,29 +2122,29 @@ button.sw {
 .rz-nw {
   top: 0;
   left: 0;
-  width: 13px;
-  height: 13px;
+  width: var(--rz-corner);
+  height: var(--rz-corner);
   cursor: var(--cur-nwse);
 }
 .rz-ne {
   top: 0;
   right: 0;
-  width: 13px;
-  height: 13px;
+  width: var(--rz-corner);
+  height: var(--rz-corner);
   cursor: var(--cur-nesw);
 }
 .rz-sw {
   bottom: 0;
   left: 0;
-  width: 13px;
-  height: 13px;
+  width: var(--rz-corner);
+  height: var(--rz-corner);
   cursor: var(--cur-nesw);
 }
 .rz-se {
   bottom: 0;
   right: 0;
-  width: 13px;
-  height: 13px;
+  width: var(--rz-corner);
+  height: var(--rz-corner);
   cursor: var(--cur-nwse);
 }
 .win:is(.zoomed, .viewport-fullscreen) .rz {
@@ -3543,10 +3545,10 @@ button.sw {
   font-size: 10.5px;
   color: var(--txt-2);
 }
-.mini {
+.cal-mini {
   padding: 8px 12px;
 }
-.mini .mh {
+.cal-mini .mh {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3554,20 +3556,20 @@ button.sw {
   font-weight: 600;
   margin-bottom: 5px;
 }
-.mini .mg {
+.cal-mini .mg {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 1px;
   font-size: 9.5px;
   text-align: center;
 }
-.mini .mg span {
+.cal-mini .mg span {
   padding: 2.5px 0;
   color: var(--txt-2);
   font-weight: 600;
   font-size: 8.5px;
 }
-.mini .mg i {
+.cal-mini .mg i {
   padding: 2.5px 0;
   font-style: normal;
   border-radius: 50%;
@@ -3575,15 +3577,15 @@ button.sw {
   display: grid;
   place-items: center;
 }
-.mini .mg i.out {
+.cal-mini .mg i.out {
   color: var(--txt-3);
 }
-.mini .mg i.today {
+.cal-mini .mg i.today {
   background: var(--blue);
   color: #fff;
   font-weight: 700;
 }
-.mini .mg i:not(.out):hover {
+.cal-mini .mg i:not(.out):hover {
   background: var(--hover);
 }
 /* Day and week: an hour gutter plus one column per day, events pinned by start time. */
@@ -7528,7 +7530,7 @@ app-mail-compose input:focus-visible {
 }
 
 /* [impl:apps-b1] tabindex=-1 的键盘导航目标需要自己的焦点环（全局规则对 [tabindex='-1'] 是 outline:none） */
-.mini .mg i:focus-visible,
+.cal-mini .mg i:focus-visible,
 .cal-more:focus-visible,
 .cal-ev:focus-visible,
 .cal-time .ev:focus-visible,
@@ -7538,7 +7540,7 @@ app-mail-compose input:focus-visible {
 }
 
 /* [impl:apps-b1] 迷你月历里当前显示的日期（today 保持蓝底不变） */
-.mini .mg i.sel:not(.today) {
+.cal-mini .mg i.sel:not(.today) {
   box-shadow: inset 0 0 0 1.5px var(--blue);
 }
 
