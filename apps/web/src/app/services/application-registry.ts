@@ -12,7 +12,7 @@ export class ApplicationRegistry {
   private readonly state = signal(this.base);
   readonly apps = this.state.asReadonly();
   readonly launchOrder = computed(() => [
-    ...LAUNCH_ORDER,
+    ...LAUNCH_ORDER.filter(id => id in this.apps()),
     ...Object.values(this.apps())
       .filter(app => app.id.startsWith('catalog:'))
       .map(app => app.id)

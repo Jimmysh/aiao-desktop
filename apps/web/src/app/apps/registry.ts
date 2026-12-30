@@ -6,6 +6,7 @@ import {
   DesktopAppDefinition,
   DesktopAppManifest,
   DesktopAppRegistry,
+  PAUSED_APPS,
   assertManifests
 } from '../services/desktop-apps';
 import { DESKTOP_APP_MANIFESTS } from './app-manifests';
@@ -84,9 +85,11 @@ function bind(app: DesktopAppManifest): DesktopAppDefinition {
   };
 }
 
-/** 应用登记表（D-10）：顺序与清单一致。 */
+/** 应用登记表（D-10）：顺序与清单一致，不含暂停提供的应用。 */
 export const DESKTOP_APP_REGISTRY = Object.fromEntries(
-  Object.values(DESKTOP_APP_MANIFESTS).map(app => [app.id, bind(app)])
+  Object.values(DESKTOP_APP_MANIFESTS)
+    .filter(app => !PAUSED_APPS.includes(app.id))
+    .map(app => [app.id, bind(app)])
 ) as DesktopAppRegistry;
 
 /** 桌面页提供登记表时先校验清单，不合规直接报错。 */

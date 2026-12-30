@@ -14,11 +14,13 @@
 | `apps/gateway` | `aiao-desktop-gateway` | `scope:aiao-desktop` `type:app` `layer:server`           | Node 网关运行时、CLI、回环管理页与 Tauri 网关安装包                  |
 | `apps/tauri`   | `aiao-desktop-tauri`   | `scope:aiao-desktop` `type:app` `layer:ui`               | [Tauri 候选宿主与打包](apps/tauri/README.md)                         |
 
-`apps/gateway` 是 US-213 的 Node 网关。安装版 CLI 和[本机试用入口](apps/gateway/DEVELOPMENT.md#本机试用)共用 `src/core/`，后者直接从交互终端运行，不进安装包。仓库根 `package.json` 里固定版本的 `@anthropic-ai/claude-agent-sdk` 与 `ws` 只为网关而装；web、e2e 和浏览器构建不得导入网关模块或打入 SDK 可执行文件。
+`apps/gateway` 是远程文件夹、远程窗口和远程终端用的 Node 网关。安装版 CLI 和[本机试用入口](apps/gateway/DEVELOPMENT.md#本机试用)共用 `src/core/`，后者直接从交互终端运行，不进安装包。仓库根 `package.json` 里固定版本的 `@anthropic-ai/claude-agent-sdk` 与 `ws` 只为网关而装；web、e2e 和浏览器构建不得导入网关模块或打入 SDK 可执行文件。
 
 `apps/gateway/native` 是独立的 Tauri 网关 Mica，不是 `apps/tauri` 桌面宿主。通过独立 Node 进程复用 `src/core/`。Node 和 Claude Code 不打入 DMG，原生宿主优先复用兼容且签名可信的本机程序，缺失时按包内清单下载和校验。仅 `native-publish` 向 R2 上传校验过的网关安装包与摘要，web 提供下载链接，也可通过 `aiao-mica://configure` 提议公开的模型地址。地址需在 Mica 中确认，密钥不得进入桌面或链接。
 
-产品根 `gateway-test` 验证运行时，`gateway-browser-test` 跑 `scripts/gateway-browser/` 下的跨应用回归。管理页通过回环管理 API 配置本机服务。桌面继续通过独立的配对和会话协议连接网关。
+Claude 编码（cladue）和未提交变更回显按 [D-37](requirements/decisions.md#d-37远程文件夹与远程应用是核心功能) 暂停：默认构建不带入口，代码、测试和数据保留。桌面用 `coding` 构建配置恢复，Mica 用 `AIAO_CODING=1`，见[恢复 Claude 编码](apps/gateway/DEVELOPMENT.md#恢复-claude-编码)。新的界面和说明不要再提它；非提不可的地方用 `apps/web/src/app/features.ts` 或 `apps/gateway/src/features.mts` 的 `CODING` 判断。
+
+产品根 `gateway-test` 验证运行时，`gateway-browser-test` 在默认构建上跑 `scripts/gateway-browser/` 下的跨应用回归。编码的用例放在 `scripts/gateway-browser/coding/` 和 `overlay-host/coding/`，由 `gateway-coding-browser-test`、`gateway-coding-overlay-host-test` 在带编码的构建上跑，冒烟里的编码组由 `e2e-coding` 跑，都进 CI。管理页通过回环管理 API 配置本机服务。桌面继续通过独立的配对和会话协议连接网关。
 
 ## 依赖方向
 

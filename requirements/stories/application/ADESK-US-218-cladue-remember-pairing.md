@@ -13,7 +13,7 @@ capabilities: []
 
 # 用户故事：cladue 记住配对
 
-> 2026-12-30 注：本故事已交付。cladue 按 [D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能) 暂停，[ADESK-US-226](ADESK-US-226-park-claude-coding.md) 交付后入口隐藏，行为和数据不变。
+> 2026-12-30 注：本故事已交付。cladue 按 [D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能) 暂停，默认构建里没有入口（[ADESK-US-226](ADESK-US-226-park-claude-coding.md)），代码和数据不变。
 
 ## 作为/我想要/以便
 
@@ -73,7 +73,7 @@ capabilities: []
 
 ## 验收证据
 
-- `scripts/gateway-browser/coding-models.spec.mjs` 验证正式构建在退出或页面刷新后自动连接；覆盖直接填写端口、通过设置登记并配对回环网关和断开即忘记。切换已保存端口会重新读取模型目录。
+- `scripts/gateway-browser/coding/coding-models.spec.mjs` 验证正式构建在退出或页面刷新后自动连接；覆盖直接填写端口、通过设置登记并配对回环网关和断开即忘记。切换已保存端口会重新读取模型目录。
 - `cladue-pairing.spec.ts` 验证兼容旧版记录，区分本机端口和已登记的回环网关，撤销只影响该网关。
 
 ## 实现文件
@@ -83,7 +83,7 @@ capabilities: []
 - `apps/web/src/app/services/desktop-backup.ts`（快照摘除/写回；归档格式本身不变）
 - `apps/web/src/app/i18n/coding-catalog.ts` / `messages-zh.ts` / `messages-en.ts`
 - `apps/web/src/app/apps/settings/panes/remote-target-pane.ts`（设置内配对、断开）
-- `scripts/gateway-browser/coding-models.spec.mjs`（浏览器冒烟）
+- `scripts/gateway-browser/coding/coding-models.spec.mjs`（浏览器冒烟）
 
 ## References
 

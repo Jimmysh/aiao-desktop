@@ -62,9 +62,9 @@ async function sharedFolders(t) {
 
 /**
  * 正式桌面构建 + 回环网关；登记好一台电脑，停在 Finder 的「网络」。
- * 不给 `folders` 时用 {@link sharedFolders}；`terminal` 登记时另外授权远程终端；`pairingCode` 让网关像 Mica 一样用固定的配对码。`cut()` 之后桌面连不上这个网关，`mend()` 恢复。`gateway()` 另起一个，`addComputer()` 再登记一台。
+ * 不给 `folders` 时用 {@link sharedFolders}；`terminal` 登记时另外授权远程终端；`pairingCode` 让网关像 Mica 一样用固定的配对码。给了 `profile` 目录就用普通窗口（默认是隐私窗口，网页存的东西只在内存里）。`cut()` 之后桌面连不上这个网关，`mend()` 恢复。`gateway()` 另起一个，`addComputer()` 再登记一台。
  */
-export async function desktopFixture(t, { locale = 'en-US', folders, terminal = false, pairingCode } = {}) {
+export async function desktopFixture(t, { locale = 'en-US', folders, terminal = false, pairingCode, profile } = {}) {
   const words = WORDS[locale];
   const shared = folders ? { folders } : await sharedFolders(t);
   const desktop = await startDesktopServer();
@@ -77,13 +77,15 @@ export async function desktopFixture(t, { locale = 'en-US', folders, terminal = 
     return started;
   };
   const gateway = await startGateway({ folders: shared.folders, pairingCode });
-  const browser = await chromium.launch({ args: ['--disable-gpu'] });
-  t.after(() => browser.close());
-  const context = await browser.newContext({
-    locale,
-    serviceWorkers: 'block',
-    viewport: { width: 1320, height: 900 }
-  });
+  const launch = { args: ['--disable-gpu'] };
+  const options = { locale, serviceWorkers: 'block', viewport: { width: 1320, height: 900 } };
+  const browser = profile ? null : await chromium.launch(launch);
+  if (browser) t.after(() => browser.close());
+  const context =
+    browser ?
+      await browser.newContext(options)
+    : await chromium.launchPersistentContext(profile, { ...launch, ...options });
+  t.after(() => context.close());
   const errors = [];
   let reachable = true;
   const sockets = [];

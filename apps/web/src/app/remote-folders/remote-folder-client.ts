@@ -30,7 +30,7 @@ export const GIT_PROBLEMS = [
   'too_large'
 ] as const;
 
-/** 网关的原因码；`offline` 与 `cancelled` 是桌面自己补的。 */
+/** 网关的原因码；`offline`、`cancelled` 与 `storage`（这台设备的空间不够）是桌面自己补的。 */
 export type RemoteFolderProblem =
   | (typeof GIT_PROBLEMS)[number]
   | 'invalid'
@@ -48,6 +48,7 @@ export type RemoteFolderProblem =
   | 'full'
   | 'offline'
   | 'cancelled'
+  | 'storage'
   | 'unavailable';
 
 const REASONS: ReadonlySet<string> = new Set<RemoteFolderProblem>([
@@ -169,35 +170,32 @@ export class RemoteFolderClient {
     return readTree(await this.json('POST', 'tree', { body: { share, path, limit }, signal })) ?? this.broken();
   }
 
-  /** 内容留在 Blob 里，大文件由浏览器放到磁盘上，不占网页内存。`known` 仍是最新时返回 `null`。 */
-  async read(
+  /** `known` 仍是最新时返回 `null`。整个文件留在网页里，大文件用 {@link save}。 */
+  async read(share: string, path: string, options: ReadOptions = {}): Promise<RemoteContent | null> {
+    const opened = await this.open(share, path, options);
+    if (!opened) return null;
+    try {
+      return { data: await new Response(opened.body).blob(), version: opened.version };
+    } catch (error) {
+      throw new RemoteFolderError(cancelled(options.signal), { cause: error });
+    }
+  }
+
+  /** 边收边写进 `into`，网页里不留整个文件。失败或取消时 `into` 作废。 */
+  async save(
     share: string,
     path: string,
-    { signal, progress, known, limit = Infinity }: ReadOptions = {}
-  ): Promise<RemoteContent | null> {
-    const headers = known ? { 'If-None-Match': `"${known}"` } : undefined;
-    const response = await this.request('GET', 'content', { query: { share, path }, headers, signal });
-    if (response.status === 304) return null;
-    const size = Number(response.headers.get('content-length'));
-    if (size > limit) {
-      await response.body?.cancel();
-      throw new RemoteTooLargeError(size);
-    }
-    const version = /^"([\w-]{1,128})"$/u.exec(response.headers.get('etag') ?? '')?.[1] ?? this.broken();
-    let received = 0;
-    const counted = response.body?.pipeThrough(
-      new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
-        transform(chunk, controller) {
-          received += chunk.length;
-          progress?.(received);
-          controller.enqueue(chunk);
-        }
-      })
-    );
+    into: WritableStream<Uint8Array<ArrayBuffer>>,
+    options: TransferOptions = {}
+  ): Promise<void> {
     try {
-      return { data: await new Response(counted).blob(), version };
+      const opened = await this.open(share, path, options);
+      await opened?.body?.pipeTo(into, { signal: options.signal });
     } catch (error) {
-      throw new RemoteFolderError(cancelled(signal), { cause: error });
+      await into.abort(error).catch(() => undefined);
+      if (error instanceof RemoteFolderError) throw error;
+      const full = error instanceof DOMException && error.name === 'QuotaExceededError';
+      throw new RemoteFolderError(full ? 'storage' : cancelled(options.signal), { cause: error });
     }
   }
 
@@ -282,6 +280,29 @@ export class RemoteFolderClient {
   private entries(value: unknown): readonly RemoteEntry[] {
     if (!Array.isArray(value)) return this.broken();
     return value.map(item => readEntry(item) ?? this.broken());
+  }
+
+  private async open(share: string, path: string, { signal, progress, known, limit = Infinity }: ReadOptions) {
+    const headers = known ? { 'If-None-Match': `"${known}"` } : undefined;
+    const response = await this.request('GET', 'content', { query: { share, path }, headers, signal });
+    if (response.status === 304) return null;
+    const size = Number(response.headers.get('content-length'));
+    if (size > limit) {
+      await response.body?.cancel();
+      throw new RemoteTooLargeError(size);
+    }
+    const version = /^"([\w-]{1,128})"$/u.exec(response.headers.get('etag') ?? '')?.[1] ?? this.broken();
+    let received = 0;
+    const body = response.body?.pipeThrough(
+      new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+        transform(chunk, controller) {
+          received += chunk.length;
+          progress?.(received);
+          controller.enqueue(chunk);
+        }
+      })
+    );
+    return { body, version };
   }
 
   private broken(): never {

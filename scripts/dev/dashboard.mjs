@@ -211,7 +211,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     );
   });
   server.once('close', () => {
-    void starting?.then(() => gateway.close?.()).catch(() => console.error('cladue 网关关闭失败'));
+    void starting?.then(() => gateway.close?.()).catch(() => console.error('开发网关关闭失败'));
   });
   const stop = () => {
     server.closeAllConnections();

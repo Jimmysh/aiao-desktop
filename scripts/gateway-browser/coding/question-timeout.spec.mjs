@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { modelGateway, questionReply, textReply } from '../../apps/gateway/test/support/model-fixture.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { modelGateway, questionReply, textReply } from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 test('提问超时后关闭表单、向模型反馈原因，并允许取消仍在执行的回合', { timeout: 110_000 }, async t => {
   const desktop = await startDesktopServer();

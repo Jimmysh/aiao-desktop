@@ -1398,7 +1398,7 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'error.quickLook.pdfReadFailed': 'The PDF data could not be read.',
   'error.reminders.deleteFailed': 'Reminder was not deleted: {reason}',
   'error.reminders.updateFailed': 'Reminder was not updated: {reason}',
-  'error.remoteFolder.cancelled': 'Copying was cancelled.',
+  'error.remoteFolder.cancelled': 'The transfer was cancelled.',
   'error.remoteFolder.conflict':
     'This item has changed on the remote computer. Look at the new version, then try again.',
   'error.remoteFolder.exists': 'An item with this name already exists.',
@@ -1416,7 +1416,10 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'error.remoteFolder.permission': 'The remote computer doesn’t allow this. Check the file permissions there.',
   'error.remoteFolder.read_only': 'This folder is shared as read-only. You can allow changes on that computer.',
   'error.remoteFolder.special': 'This isn’t a regular file, so it can’t be opened.',
-  'error.remoteFolder.too_large': 'This file is too large to open here. Copy it to a local folder first.',
+  'error.remoteFolder.storage':
+    'This browser has no space left for the file. Free up space on this device and try again.',
+  'error.remoteFolder.too_large':
+    'This file is too large to open here. Copy it to a local folder first, or download it.',
   'error.remoteFolder.trash': 'Files on a remote computer can’t go to the Trash. Delete them instead.',
   'error.remoteFolder.unavailable': 'The remote computer couldn’t complete this. Try again.',
   'error.remoteFolder.unsent':

@@ -41,7 +41,7 @@ owner: jimmy
 
 暂停：
 
-- [ ] Mica 与桌面隐藏 Claude 编码的入口，代码和数据保留（[ADESK-US-226](../stories/application/ADESK-US-226-park-claude-coding.md)）。涉及 [ADESK-US-213](../stories/application/ADESK-US-213-remote-coding-client.md)、[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md)，以及已交付的 US-217、US-218。
+- [x] Mica 与桌面隐藏 Claude 编码的入口，代码和数据保留（[ADESK-US-226](../stories/application/ADESK-US-226-park-claude-coding.md)）。涉及 [ADESK-US-213](../stories/application/ADESK-US-213-remote-coding-client.md)、[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md)，以及已交付的 US-217、US-218。
 
 ## 故事
 

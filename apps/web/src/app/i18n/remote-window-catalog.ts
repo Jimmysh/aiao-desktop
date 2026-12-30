@@ -10,8 +10,8 @@ export const REMOTE_WINDOW_EN = {
   'apps.remoteWindow.apps.empty': 'No apps are shared yet. Add them in Mica → Remote Window on that Mac.',
   'apps.remoteWindow.reconnect': 'Reconnect',
   'apps.remoteWindow.addAccess':
-    'This target was added without Remote windows access, and access cannot be added later. Delete it in Settings → Network, then add it again with Remote windows selected. This ends its current connections, and you enter the pairing code once more. This desktop also forgets the target’s file transfer history, offline file list, and cladue checkouts and recent folders. Files on the Mac are not affected.',
-  'apps.remoteWindow.openSettings': 'Open Network Settings…',
+    'This target was added without Remote windows access. In Settings → Remote targets, choose “Add capabilities…” for this target and select Remote windows.',
+  'apps.remoteWindow.openSettings': 'Open Remote Targets Settings…',
   'apps.remoteWindow.status.shutdown':
     'Mica stopped its service on the target. This window reconnects when it starts again.',
   'apps.remoteWindow.status.unsupported':
@@ -90,8 +90,8 @@ export const REMOTE_WINDOW_ZH = {
   'apps.remoteWindow.apps.empty': '还没有开放应用。请到那台 Mac 的 Mica「远程窗口」里添加。',
   'apps.remoteWindow.reconnect': '重连',
   'apps.remoteWindow.addAccess':
-    '登记这个目标时没有勾选「远程窗口」，之后不能补加。请在「设置 → 网络」删除它，再重新添加并勾选「远程窗口」。这会断开它现有的连接，之后要再输一次配对码。这台桌面上为它保存的文件传输记录、离线文件列表，以及 cladue 的检出和最近文件夹也不再显示。那台 Mac 上的文件不受影响。',
-  'apps.remoteWindow.openSettings': '打开网络设置…',
+    '登记这个目标时没有勾选「远程窗口」。请到「设置 → 远程目标」，在这个目标上点「添加能力…」，勾选「远程窗口」。',
+  'apps.remoteWindow.openSettings': '打开远程目标设置…',
   'apps.remoteWindow.status.shutdown': '目标上的 Mica 已停止服务。重新启动后，这里会自动接上。',
   'apps.remoteWindow.status.unsupported':
     '这个目标不提供远程窗口。需要在那台 Mac 上运行带界面的 Mica，并且版本支持远程窗口；命令行网关没有这项功能。',

@@ -1,3 +1,6 @@
+/** 单个文件超过它就不留本地副本；断线时看不了，也不能离线保存。 */
+export const MAX_STORED_FILE = 32 * 1024 * 1024;
+
 /** 网关共享文件夹接口（v1）在桌面一侧的形状。说明见 `apps/gateway/SHARED-FOLDERS.md`。 */
 
 export type RemoteBlocked = 'locked' | 'outside' | 'missing' | 'special';

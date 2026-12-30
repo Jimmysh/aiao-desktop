@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { beginDelivery } from '../../apps/gateway/src/core/delivery-journal.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { beginDelivery } from '../../../apps/gateway/src/core/delivery-journal.mjs';
 import {
   modelGateway,
   questionReply,
   startReply,
   textReply,
   transcriptReply
-} from '../../apps/gateway/test/support/model-fixture.mjs';
+} from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 test('Claude Desktop DeepSeek 交互：会话右栏和原序对话在回放时保持一致', async t => {
   const desktop = await startDesktopServer();

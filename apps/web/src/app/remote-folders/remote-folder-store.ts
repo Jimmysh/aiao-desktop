@@ -23,7 +23,7 @@ import {
   type RemoteFolderAccess,
   type RemoteFolderProblem
 } from './remote-folder-client';
-import { readEntry, type RemoteBlocked, type RemoteEntry } from './remote-folder-protocol';
+import { MAX_STORED_FILE, readEntry, type RemoteBlocked, type RemoteEntry } from './remote-folder-protocol';
 
 /*
  * 远程文件夹的本地缓存（ADESK-US-223，设计稿第 5 节）。打开一个文件夹就是一次 QueryCache 查询：
@@ -158,8 +158,6 @@ export interface StoredContent {
 /** `find` 必须给上限；实际数量由网关决定，不在这里截断。 */
 const MAX_ENTRIES = Number.MAX_SAFE_INTEGER;
 const MiB = 1024 * 1024;
-/** 单个文件超过它就不留本地副本；断线时看不了，也不能离线保存。 */
-export const MAX_STORED_FILE = 32 * MiB;
 const MAX_STORED = 256 * MiB;
 
 /**
@@ -195,6 +193,13 @@ class RemoteFolderBodies {
     return id;
   }
 
+  async stage(): Promise<StagedFile | null> {
+    if (!this.directory) return null;
+    const id = crypto.randomUUID();
+    const handle = await this.directory.getFileHandle(id, { create: true });
+    return { into: await handle.createWritable(), file: () => handle.getFile(), remove: () => this.remove(id) };
+  }
+
   async remove(id: string): Promise<void> {
     await this.directory?.removeEntry(id).catch(() => undefined);
   }
@@ -204,6 +209,13 @@ class RemoteFolderBodies {
     if (!this.directory) return;
     for await (const id of this.directory.keys()) if (!known.has(id)) await this.remove(id);
   }
+}
+
+/** 收到一半的下载。没有登记进缓存，忘了删也会在下次打开时清掉。 */
+export interface StagedFile {
+  readonly into: WritableStream<Uint8Array<ArrayBuffer>>;
+  file(): Promise<Blob>;
+  remove(): Promise<void>;
 }
 
 export interface RemoteFolderStoreOptions extends RemoteFolderAccess {
@@ -223,6 +235,8 @@ export interface RemoteFolderStore {
   /** 留一份内容，返回它的标识；`cached` 的总量有上限，满了先清最久没用的。存不下时返回 `null`。 */
   keep(content: Omit<StoredContent, 'id'>): Promise<string | null>;
   forget(share: string, path: string): Promise<void>;
+  /** 给浏览器下载用的临时文件；浏览器没有文件存储时返回 `null`。 */
+  stage(): Promise<StagedFile | null>;
   /** 清掉一个共享的全部缓存，包括还没传出去的内容；不给共享时全部清掉。 */
   clear(share?: string): Promise<void>;
   /** 还没传到远程的内容。 */
@@ -378,6 +392,7 @@ export async function openRemoteFolderStore({
       return body;
     },
     forget: (share, path) => forget(contentWhere(share, path)),
+    stage: () => bodies.stage(),
     async clear(share) {
       await forget(share === undefined ? ALL : shareWhere(share));
       await local.transaction(async executor => {

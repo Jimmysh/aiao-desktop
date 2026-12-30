@@ -4,11 +4,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { expect } from 'playwright/test';
-import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
-import { modelFixture, textReply, toolReply } from '../../../apps/gateway/test/support/model-fixture.mjs';
-import { githubUpstream } from '../github-upstream.mjs';
-import { pairedOverlay } from '../paired-overlay.mjs';
-import { localVscodeRoute, VSCODE } from './workbench-artifact.mjs';
+import { createHelpers } from '../../../../apps/e2e/src/harness/helpers.mjs';
+import { modelFixture, textReply, toolReply } from '../../../../apps/gateway/test/support/model-fixture.mjs';
+import { githubUpstream } from '../../github-upstream.mjs';
+import { pairedOverlay } from '../../paired-overlay.mjs';
+import { localVscodeRoute, VSCODE } from '../workbench-artifact.mjs';
 
 /* 缺 aiao-vscode 产物时在载入用例文件时就报错（AIAO_VSCODE_DIST）。 */
 const serveLocalVscode = localVscodeRoute();

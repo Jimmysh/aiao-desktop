@@ -40,6 +40,15 @@ describe('统一应用登记表', () => {
     expect(registry.launchOrder()).not.toContain('catalog:editor');
   });
 
+  it('登记表里没有的应用不出现在启动台和聚焦搜索', () => {
+    const base = testApps();
+    expect(base).not.toHaveProperty('coding');
+    configureServices([ApplicationRegistry, { provide: DESKTOP_APPS, useValue: base }]);
+    const order = TestBed.inject(ApplicationRegistry).launchOrder();
+    expect(order).not.toContain('coding');
+    expect(order).toContain('notes');
+  });
+
   it('名称或包标识冲突不取代预装应用，也不发布半张登记表', () => {
     const base = testApps();
     configureServices([ApplicationRegistry, { provide: DESKTOP_APPS, useValue: base }]);

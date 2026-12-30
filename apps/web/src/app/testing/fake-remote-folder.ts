@@ -13,7 +13,12 @@ import {
   type RemoteFolderProblem
 } from '../remote-folders/remote-folder-client';
 import type { RemoteBlocked, RemoteEntry, RemoteShare } from '../remote-folders/remote-folder-protocol';
-import type { RemoteFolderStore, RemoteFolderView, StoredContent } from '../remote-folders/remote-folder-store';
+import type {
+  RemoteFolderStore,
+  RemoteFolderView,
+  StagedFile,
+  StoredContent
+} from '../remote-folders/remote-folder-store';
 import { RemoteVolumes } from '../remote-folders/remote-volumes';
 import { GatewayConnections, type GatewayFrame, type GatewayLoss } from '../services/gateway-connections';
 import { GatewayPairings } from '../services/gateway-pairings';
@@ -52,6 +57,9 @@ export class FakeRemote {
   private serial = 0;
   readonly items = new Map<string, Item>();
   readonly contents = new Map<string, StoredContent>();
+  /** 还留着的下载临时文件。 */
+  readonly staged = new Set<string>();
+  storage = true;
   readonly targets = signal<readonly RemoteTarget[]>([REMOTE_TARGET]);
   /** 登记的内容坏了，读不出来。 */
   readonly unreadable = signal(false);
@@ -128,9 +136,23 @@ export class FakeRemote {
       content: async (_share, path) => this.contents.get(path) ?? null,
       keep: vi.fn(keep),
       forget: async (_share, path) => void this.contents.delete(path),
+      stage: async () => this.stage(),
       clear: async () => this.contents.clear(),
       unsent: async () => [...this.contents.values()].filter(({ state }) => state !== 'cached'),
       close: async () => this.closed(databaseName)
+    };
+  }
+
+  /** 没有文件存储的浏览器（隐私窗口）里是 `null`。 */
+  private stage(): StagedFile | null {
+    if (!this.storage) return null;
+    const id = `staged-${++this.serial}`;
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    this.staged.add(id);
+    return {
+      into: new WritableStream({ write: chunk => void chunks.push(chunk) }),
+      file: async () => new Blob(chunks),
+      remove: async () => void this.staged.delete(id)
     };
   }
 
@@ -241,6 +263,10 @@ export class FakeRemote {
         if (size > limit) throw new RemoteTooLargeError(size);
         progress?.(size);
         return { data: new Blob([this.text(path)!]), version };
+      },
+      save: async (_share, path, into, { progress, signal } = {}) => {
+        await new Blob([this.text(path)!]).stream().pipeTo(into, { signal });
+        progress?.(this.entry(path).size);
       },
       write: async (_share, path, data, version, { progress, signal } = {}) => {
         if (signal?.aborted) this.fail('cancelled');

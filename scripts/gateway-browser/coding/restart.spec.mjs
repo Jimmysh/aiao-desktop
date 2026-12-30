@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { forkGateway } from '../../apps/gateway/test/support/fork-gateway.mjs';
-import { modelFixture, textReply, toolReply } from '../../apps/gateway/test/support/model-fixture.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { forkGateway } from '../../../apps/gateway/test/support/fork-gateway.mjs';
+import { modelFixture, textReply, toolReply } from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 test('桌面重新配对后区分主动取消、模型拒绝与网关意外退出', async t => {
   const desktop = await startDesktopServer();

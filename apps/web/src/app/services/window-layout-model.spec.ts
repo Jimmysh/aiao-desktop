@@ -277,6 +277,15 @@ describe('读取与修复保存的布局', () => {
     expect(result.unreadable).toBe(false);
   });
 
+  it('暂停提供的应用不恢复，也不当成出错来提示（ADESK-US-226）', () => {
+    const layout = stored(record(), record({ appId: 'coding', name: 'cladue' }));
+    expect(parseLayout(layout, DESKTOP_APP_MANIFESTS)).toEqual({
+      windows: [record()],
+      skipped: [],
+      unreadable: false
+    });
+  });
+
   it('没有名字的下线应用用 appId 代替；系统入口（Launchpad）不是窗口，同样当作不可恢复', () => {
     const noName = { appId: 'ghost', box: BOX, minimized: false, zoomed: false, options: {} };
     const result = parseLayout(

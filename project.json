@@ -54,11 +54,14 @@
       "dependsOn": [
         {
           "projects": ["aiao-desktop-web"],
-          "target": "build"
+          "target": "build-coding"
         }
       ],
       "options": {
         "cwd": ".",
+        "env": {
+          "AIAO_DESKTOP_DIST": "dist/apps/web-coding/browser"
+        },
         "command": "node scripts/gateway-browser/lan-latency.mjs"
       }
     },
@@ -68,11 +71,14 @@
       "dependsOn": [
         {
           "projects": ["aiao-desktop-web"],
-          "target": "build"
+          "target": "build-coding"
         }
       ],
       "options": {
         "cwd": ".",
+        "env": {
+          "AIAO_DESKTOP_DIST": "dist/apps/web-coding/browser"
+        },
         "command": "node scripts/gateway-browser/overlay-host/lan-echo.mjs"
       }
     },
@@ -101,7 +107,12 @@
     "gateway-folders-browser-test": {
       "executor": "nx:run-commands",
       "cache": false,
-      "dependsOn": [{ "projects": ["aiao-desktop-web"], "target": "build" }],
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build"
+        }
+      ],
       "options": {
         "cwd": ".",
         "command": "node --test --test-concurrency=1 scripts/gateway-browser/remote-folders.spec.mjs scripts/gateway-browser/remote-git.spec.mjs"
@@ -225,6 +236,10 @@
         },
         {
           "projects": ["aiao-desktop-e2e"],
+          "target": "e2e-coding"
+        },
+        {
+          "projects": ["aiao-desktop-e2e"],
           "target": "e2e-fixtures"
         },
         {
@@ -240,8 +255,10 @@
           "target": "browser-test"
         },
         "gateway-browser-test",
+        "gateway-coding-browser-test",
         "gateway-overlay-recovery-test",
-        "gateway-overlay-host-test"
+        "gateway-overlay-host-test",
+        "gateway-coding-overlay-host-test"
       ]
     },
     "dev-ports": {
@@ -363,11 +380,14 @@
       "dependsOn": [
         {
           "projects": ["aiao-desktop-web"],
-          "target": "build"
+          "target": "build-coding"
         }
       ],
       "options": {
         "cwd": ".",
+        "env": {
+          "AIAO_DESKTOP_DIST": "dist/apps/web-coding/browser"
+        },
         "command": "node --test --test-concurrency=1 scripts/gateway-browser/overlay-*.check.mjs"
       }
     },
@@ -391,12 +411,15 @@
       "dependsOn": [
         {
           "projects": ["aiao-desktop-web"],
-          "target": "build"
+          "target": "build-coding"
         }
       ],
       "options": {
         "cwd": ".",
-        "command": "node --test scripts/gateway-browser/projects.spec.mjs"
+        "env": {
+          "AIAO_DESKTOP_DIST": "dist/apps/web-coding/browser"
+        },
+        "command": "node --test scripts/gateway-browser/coding/projects.spec.mjs"
       }
     },
     "gateway-restart-browser-test": {
@@ -405,12 +428,15 @@
       "dependsOn": [
         {
           "projects": ["aiao-desktop-web"],
-          "target": "build"
+          "target": "build-coding"
         }
       ],
       "options": {
         "cwd": ".",
-        "command": "node --test scripts/gateway-browser/restart.spec.mjs"
+        "env": {
+          "AIAO_DESKTOP_DIST": "dist/apps/web-coding/browser"
+        },
+        "command": "node --test scripts/gateway-browser/coding/restart.spec.mjs"
       }
     },
     "gateway-overlay-host-test": {
@@ -432,6 +458,40 @@
       "options": {
         "cwd": ".",
         "command": "eslint . --max-warnings=0 --ignore-pattern \"apps/**\" --ignore-pattern \".nx/**\" --ignore-pattern \".angular/**\""
+      }
+    },
+    "gateway-coding-browser-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build-coding"
+        }
+      ],
+      "options": {
+        "cwd": ".",
+        "env": {
+          "AIAO_DESKTOP_DIST": "dist/apps/web-coding/browser"
+        },
+        "command": "node --test --test-concurrency=1 scripts/gateway-browser/coding/*.spec.mjs"
+      }
+    },
+    "gateway-coding-overlay-host-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["aiao-desktop-web"],
+          "target": "build-coding"
+        }
+      ],
+      "options": {
+        "cwd": ".",
+        "env": {
+          "AIAO_DESKTOP_DIST": "dist/apps/web-coding/browser"
+        },
+        "command": "node --test --test-concurrency=1 scripts/gateway-browser/overlay-host/coding/*.spec.mjs"
       }
     }
   }

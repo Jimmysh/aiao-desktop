@@ -3,9 +3,9 @@ import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { modelGateway, startReply, thinkingSummary } from '../../apps/gateway/test/support/model-fixture.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { modelGateway, startReply, thinkingSummary } from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 const alphabet = 'abcdefghijklmnopqrstuvwxyz0123';
 async function stream(body, response) {

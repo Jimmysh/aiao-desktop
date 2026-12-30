@@ -1,6 +1,7 @@
 import type { DesktopCapability } from '@aiao/orbit/desktop';
 import { InjectionToken, type Provider, Type } from '@angular/core';
 import type { DiskPath } from '../disk/disk-path';
+import { CODING } from '../features';
 
 import type { FsNode } from './file-system';
 
@@ -259,6 +260,9 @@ export interface RestoreOptions {
 
 /** 应用登记表由桌面页提供，避免服务与应用组件之间的循环引用。 */
 export const DESKTOP_APPS = new InjectionToken<DesktopAppRegistry>('DESKTOP_APPS');
+
+/** 暂停提供的应用：不进登记表，所以没有任何入口；以前打开着的窗口不恢复，也不提示。 */
+export const PAUSED_APPS: readonly DesktopAppId[] = CODING ? [] : ['coding'];
 
 /** 启动台与聚焦搜索的应用顺序。 */
 export const LAUNCH_ORDER: readonly DesktopAppId[] = [

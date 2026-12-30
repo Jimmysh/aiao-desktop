@@ -7,13 +7,15 @@ import { validateName, type RenameConflictMode, type TreeItem } from '../disk/fi
 import type { AppContextFiles, FileCreated, FileReplaced, FileSnapshot, FileStamp } from '../services/app-files';
 import { Toast } from '../services/toast';
 import { RemoteFolderError, RemoteTooLargeError, type RemoteSummary } from './remote-folder-client';
-import type { RemoteEntry } from './remote-folder-protocol';
+import { MAX_STORED_FILE, type RemoteEntry } from './remote-folder-protocol';
 import type { RemoteFolderStore, StoredContent } from './remote-folder-store';
 import { folderNodes, localIdOf, localVersion } from './remote-nodes';
 import { RemoteDiskError, RemoteVolumes, type RemoteLocation } from './remote-volumes';
 
 /** 编辑和预览要把整个文件读进网页，超过就不读；复制大文件不受它限制。 */
 const MAX_OPENED = 64 * 1024 * 1024;
+/** 交给浏览器以后，临时文件留多久：浏览器可能要先问存到哪里。 */
+const STAGED_FOR_MS = 10 * 60_000;
 /** 很快做完的传输不显示进度，免得一闪而过。 */
 const SHOW_AFTER_MS = 500;
 const REPORT_EVERY_MS = 100;
@@ -255,6 +257,29 @@ export class RemoteFiles implements AppContextFiles {
       });
       return found!.data;
     });
+  }
+
+  /** 取一个文件交给浏览器下载。大文件边收边写进文件存储，不占网页内存；显示进度，可以取消和重试。 */
+  async export(path: DiskPath, deliver: (data: Blob) => void): Promise<void> {
+    const size = this.volumes.nodeAt(path)?.bytes ?? 0;
+    /* 更大的文件本来就不留本地副本，所以没有等着上传的内容。 */
+    if (size <= MAX_STORED_FILE) return deliver(new Blob([(await this.read(path)) as Uint8Array<ArrayBuffer>]));
+    await this.transfer(path.at(-1)!, progress =>
+      this.act(path, async ({ machine, share, path: file }) => {
+        progress.expect(size);
+        const options = { signal: progress.signal, progress: progress.file() };
+        const staged = await (await machine.store()).stage();
+        if (!staged) return deliver((await machine.client.read(share, file, options))!.data);
+        try {
+          await machine.client.save(share, file, staged.into, options);
+          deliver(await staged.file());
+          setTimeout(() => void staged.remove(), STAGED_FOR_MS);
+        } catch (error) {
+          await staged.remove();
+          throw error;
+        }
+      })
+    );
   }
 
   /** 把一棵树传进远程文件夹；重名时加序号。中途失败时删掉已经传过去的部分。 */

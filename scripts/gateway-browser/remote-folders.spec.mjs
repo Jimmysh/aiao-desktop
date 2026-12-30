@@ -352,6 +352,21 @@ test('大文件显示进度并能取消；远程没有响应时本地操作照�
   await expect(item('part.bin')).toBeVisible();
   assert.ok((await readFile(part)).equals(await readFile(join(site, 'part.bin'))));
 
+  /* 下载大文件：断线时说明原因，恢复后重试，存下来的内容完整。 */
+  const downloadPart = async () => {
+    await item('part.bin').click({ button: 'right' });
+    await menu('Download File').click();
+  };
+  await page.route(`${gateway.url}/files/v1/content?**`, route => route.abort(), { times: 1 });
+  await downloadPart();
+  await expect(transfer.getByRole('alert')).toHaveText('Not connected to the remote computer.');
+  const downloaded = page.waitForEvent('download');
+  await transfer.getByRole('button', { name: 'Try Again' }).click();
+  const saved = await downloaded;
+  assert.equal(saved.suggestedFilename(), 'part.bin');
+  assert.ok((await readFile(part)).equals(await readFile(await saved.path())));
+  await expect(transfer).toHaveCount(0);
+
   const waiting = [];
   await page.route(`${gateway.url}/files/v1/**`, route => void waiting.push(route));
   await item('src').dblclick();

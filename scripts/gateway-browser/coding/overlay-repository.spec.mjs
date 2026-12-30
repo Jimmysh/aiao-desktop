@@ -3,8 +3,8 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { expect } from 'playwright/test';
-import { clockOffsetBounds, conservativeLatency } from './clock-calibration.mjs';
-import { pairedOverlay } from './paired-overlay.mjs';
+import { clockOffsetBounds, conservativeLatency } from '../clock-calibration.mjs';
+import { pairedOverlay } from '../paired-overlay.mjs';
 
 test('已授权目标按实际 GitHub origin 和检出分支匹配本地工作树', async t => {
   const {

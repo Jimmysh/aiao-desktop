@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { loopbackCertificate } from '../../apps/gateway/test/support/loopback-certificate.mjs';
-import { modelGateway, textReply } from '../../apps/gateway/test/support/model-fixture.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { loopbackCertificate } from '../../../apps/gateway/test/support/loopback-certificate.mjs';
+import { modelGateway, textReply } from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 test('设置中登记的授权目标刷新后保持原身份，登记时显示未连接', async t => {
   const certificate = await loopbackCertificate(t);

@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { operatorGateway } from '../../apps/gateway/src/core/operator.mjs';
-import { modelFixture, textReply, toolReply } from '../../apps/gateway/test/support/model-fixture.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { operatorGateway } from '../../../apps/gateway/src/core/operator.mjs';
+import { modelFixture, textReply, toolReply } from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 async function project(root, name) {
   const path = join(root, name);

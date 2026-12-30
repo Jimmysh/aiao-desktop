@@ -34,12 +34,22 @@ export interface ExternalContentEntry {
 
 export const LOOPBACK_GATEWAY_HOST = '127.0.0.1';
 
-export const EXTERNAL_CONTENT_NOTICE: readonly LocalizedText[] = [
+/** 只在提供 Claude 编码时才成立的说明；暂停期间页面不显示（ADESK-US-226）。 */
+interface CodingOnly {
+  readonly coding?: boolean;
+}
+
+export const EXTERNAL_CONTENT_NOTICE: readonly (LocalizedText & CodingOnly)[] = [
   {
     en: 'When the desktop contacts a service below, that service sees your IP address and standard request headers. Each entry describes the additional data it receives.',
     zh: '桌面连接下列服务时，对方可看到你的 IP 地址和常规请求头。各条目列出额外发送的数据。'
   },
   {
+    en: `Remote folders, remote windows and remote terminals connect to the computers you registered, such as Mica on this computer (${LOOPBACK_GATEWAY_HOST}). Files, screen images and your input go directly between this desktop and that computer.`,
+    zh: `远程文件夹、远程窗口和远程终端连接到你登记的电脑，例如这台电脑上的 Mica（${LOOPBACK_GATEWAY_HOST}）。文件、画面和你的操作直接在桌面与那台电脑之间传送。`
+  },
+  {
+    coding: true,
     en: `cladue connects to your local gateway (${LOOPBACK_GATEWAY_HOST}). When you submit a request, the gateway sends your prompt, answers and any task files the model reads to the configured model using the operator’s account. Usage may incur charges.`,
     zh: `cladue 连接到本机网关（${LOOPBACK_GATEWAY_HOST}）。提交请求时，网关通过操作者的账户向已配置的模型发送提示词、回答以及任务中读取的文件内容，使用时可能产生费用。`
   },
@@ -368,7 +378,7 @@ export const SAFARI_ENTERED_SITES: LocalizedText = {
   zh: 'Safari 在内嵌窗口中直接加载普通网站，并在支持的浏览器中使用临时会话。网站会收到页面地址，包括路径和查询参数，也可以加载自己的资源。如需使用已有登录状态，或网站限制内嵌，可在浏览器中打开该地址。'
 };
 
-export interface LinkOnlyHost {
+export interface LinkOnlyHost extends CodingOnly {
   readonly host: string;
   readonly reason: LocalizedText;
 }
@@ -378,12 +388,13 @@ export const LINK_ONLY_HOSTS: readonly LinkOnlyHost[] = [
   {
     host: 'pub-f153483b54324e1690d86beab82831e2.r2.dev',
     reason: {
-      en: 'cladue links to Mica installers on Cloudflare R2. The download starts only when you open a link.',
-      zh: 'cladue 提供 Cloudflare R2 上的 Mica 安装包链接，只有打开链接才会下载。'
+      en: 'The Gateway menu links to Mica installers on Cloudflare R2. The download starts only when you open a link.',
+      zh: '顶栏的「网关」提供 Cloudflare R2 上的 Mica 安装包链接，只有打开链接才会下载。'
     }
   },
   {
     host: 'api.anthropic.com',
+    coding: true,
     reason: {
       en: 'The default Base URL shown in cladue. Only Mica contacts the model service, not the desktop.',
       zh: 'cladue 显示的默认 Base URL。由 Mica 连接模型服务，桌面不直接请求此地址。'

@@ -1111,13 +1111,20 @@ test('点没有运行的应用就请那边打开；只看时说明不能打开�
   assert.deepEqual(fixture.errors, []);
 });
 
-test('登记时没有勾选远程窗口的目标，连上后说明要删掉重新登记', async t => {
+test('登记时没有勾选远程窗口的目标，连上后指引去设置补加，加好就能用', async t => {
   const fixture = await desktopFixture(t, { capability: 'terminal' });
   const { page, launcher, helpers } = fixture;
   await fixture.connect();
-  await expect(launcher.locator('[data-remote-window-add-access]')).toContainText('access cannot be added later');
+  const missing = launcher.locator('[data-remote-window-add-access]');
+  await expect(missing).toContainText('Add capabilities…');
   assert.deepEqual(await violations(page), []);
   await launcher.locator('[data-remote-window-settings]').click();
-  await expect(helpers.win('settings').getByRole('region', { name: 'Remote targets' })).toBeVisible();
+  const targets = helpers.win('settings').getByRole('listitem').filter({ hasText: 'Studio Mac' });
+  await targets.getByRole('button', { name: /^Add capabilities for Studio Mac / }).click();
+  await targets.getByRole('checkbox', { name: 'Remote windows', exact: true }).check();
+  await targets.getByRole('checkbox', { name: /^I authorize/ }).check();
+  await targets.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(targets.locator('.capability')).toHaveText(['Terminal', 'Remote windows']);
+  await expect(missing).toHaveCount(0);
   assert.deepEqual(fixture.errors, []);
 });

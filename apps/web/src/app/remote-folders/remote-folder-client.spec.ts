@@ -104,6 +104,29 @@ describe('远程文件夹接口', () => {
     expect(error).toMatchObject({ size: 5 });
   });
 
+  it('大文件边收边写，断线、取消和空间不够各有原因', async () => {
+    const chunks: string[] = [];
+    const into = (write: (chunk: Uint8Array) => unknown = chunk => chunks.push(new TextDecoder().decode(chunk))) =>
+      new WritableStream<Uint8Array<ArrayBuffer>>({ write: async chunk => void (await write(chunk)) });
+    const reply = (body: BodyInit) => new Response(body, { headers: { ETag: '"v1"' } });
+    const progress = vi.fn();
+    answer.mockResolvedValueOnce(reply('hello'));
+    await client.save('s', 'a.bin', into(), { progress });
+    expect(chunks).toEqual(['hello']);
+    expect(progress).toHaveBeenLastCalledWith(5);
+
+    const broken = () => reply(new ReadableStream({ pull: stream => stream.error(new TypeError('network')) }));
+    answer.mockResolvedValueOnce(broken());
+    expect(await problem(client.save('s', 'a.bin', into()))).toBe('offline');
+    answer.mockResolvedValueOnce(reply('hello'));
+    expect(await problem(client.save('s', 'a.bin', into(), { signal: AbortSignal.abort() }))).toBe('cancelled');
+    const full = into(() => Promise.reject(new DOMException('full', 'QuotaExceededError')));
+    answer.mockResolvedValueOnce(reply('hello'));
+    expect(await problem(client.save('s', 'a.bin', full))).toBe('storage');
+    answer.mockResolvedValueOnce(Response.json({ error: 'locked' }, { status: 403 }));
+    expect(await problem(client.save('s', 'a.bin', into()))).toBe('locked');
+  });
+
   it('条目多时分几次取完', async () => {
     answer.mockResolvedValueOnce(Response.json({ entries: [ENTRY], next: 'a.txt' }));
     answer.mockResolvedValueOnce(Response.json({ entries: [{ ...ENTRY, id: 'id-2', name: 'b.txt', path: 'b.txt' }] }));

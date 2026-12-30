@@ -25,7 +25,6 @@ export const OPENED_APPS = [
   'weather',
   'clock',
   'terminal',
-  'coding',
   'local-chat',
   'remote-window',
   'remote-wechat',

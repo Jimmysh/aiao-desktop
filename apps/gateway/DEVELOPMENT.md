@@ -1,15 +1,44 @@
-# 编码网关本机开发（US-213）
+# 网关开发说明
+
+独立安装、无终端运行和网页桌面里的用法见 [Gateway 安装包](README.md)。网关给桌面提供四项能力：[共享文件夹](#共享文件夹)、[远程窗口](#远程窗口)、[远程终端](#远程终端)和暂停中的 Claude 编码。
+
+## 恢复 Claude 编码
+
+[D-37](../../requirements/decisions.md#d-37远程文件夹与远程应用是核心功能) 暂停了编码（cladue）和未提交变更回显，代码、测试和已有数据都保留（[ADESK-US-226](../../requirements/stories/application/ADESK-US-226-park-claude-coding.md)）。默认构建里没有入口。桌面和 Mica 各有一个构建开关，互不影响，要一起用就都打开：
+
+| 部分             | 开关            | 做法                                                                                               |
+| ---------------- | --------------- | -------------------------------------------------------------------------------------------------- |
+| 桌面，开发服务器 | `coding` 配置   | `pnpm nx run aiao-desktop-web:serve:coding`，打开 `http://localhost:4410`                          |
+| 桌面，正式构建   | `coding` 配置   | `pnpm nx run aiao-desktop-web:build-coding`，产物在 `dist/apps/web-coding/browser`，不影响默认产物 |
+| Mica             | `AIAO_CODING=1` | `AIAO_CODING=1 pnpm nx run aiao-desktop-gateway:native-pack`，`native-smoke` 也要带上它            |
+
+命令行版和 `operator-cli.mjs` 不受开关影响：操作者配置了模型凭据就提供编码能力，默认构建的桌面不使用它。
+
+要正式恢复，把 [features.ts](../web/src/app/features.ts) 和 [features.mts](src/features.mts) 的默认值改成打开，再按故事里的清单改回说明。
+
+编码的回归一直在带编码的构建上跑，CI 也跑，免得代码在暂停期间坏掉：
+
+```bash
+pnpm nx run aiao-desktop-e2e:e2e-coding                    # 冒烟里的编码组，含「暂停再恢复」
+pnpm nx run aiao-desktop:gateway-coding-browser-test       # scripts/gateway-browser/coding/
+pnpm nx run aiao-desktop:gateway-coding-overlay-host-test  # 回显进 Aiao Code，要 AIAO_VSCODE_DIST
+pnpm nx run aiao-desktop:gateway-overlay-recovery-test     # 回显的断点与恢复
+```
+
+`aiao-desktop-gateway:browser-test` 每次都另外构建一份带编码的 Mica 界面，跑它的编码用例。
+
+## Claude 编码
+
+这一节只在按[上面的办法](#恢复-claude-编码)打开开关后有用。
 
 从桌面「cladue」窗口连接本机网关。浏览器只接触配对码和限时会话凭据，不接触模型 API key。发送消息或回答后，网关会向已配置的模型发出请求，可能产生费用。连接任务工作树后，后续消息会继续当前会话。取消或失败后，已保存的会话可继续对话。只有回放记录的会话可查看消息，从「新建」开始另一段对话。本机临时模式可通过「继续这段对话」显式续聊。当前网关支持本机文本、提问和经确认的新建文件和 JavaScript 语法检查。标题栏的「对话视图」可切换普通、思考和详细模式，也可按 `Ctrl+O` 循环切换。普通模式折叠活动细节，思考模式展开模型提供的公开思考摘要，详细模式再展开工具输入和结果。会话历史支持相同的切换。
 
 对照 Claude Desktop 的 **Code** 界面，右侧「会话详情」可分别展开 **Environment** 和 **Context**。Environment 区分所选项目与 Agent 的实际工作目录，不会把隔离目录当作另一份项目。Context 展示该回合完成时的 SDK 估算快照，包括用量、上限和分类，不是底部累计输入／输出 token。请求进行中等待明细，旧网关没有快照时不补造数字。工具集合、系统提示以及 SDK 给出的上限可能与原生 Desktop 不同；这不改变原有的网关授权范围。[本机 DeepSeek 对照](../../requirements/plans/ADESK-US-213-evidence.md#claude-desktop-code-交互对照)
 
-独立安装、无终端运行和 Web 配置见 [Gateway 安装包](README.md)。
-
 ### 本机试用
 
-1. 在仓库根运行 `pnpm nx run aiao-desktop-web:serve-static`，浏览器打开 `http://127.0.0.1:4411`。`localhost` 和 `127.0.0.1` 是不同来源。
-2. 在另一个交互终端中配置模型凭据与[固定配对码](#使用固定配对码)，运行 `node apps/gateway/operator-cli.mjs`。直接启动操作者进程，不通过任务运行器或日志重定向。默认仅允许上述桌面来源；如用开发服务器，需要在启动网关前把 `AIAO_DESKTOP_ORIGIN` 设置为该桌面的精确 Origin。
+1. 在仓库根运行 `pnpm nx run aiao-desktop-web:serve:coding`，浏览器打开 `http://localhost:4410`。`localhost` 和 `127.0.0.1` 是不同来源。
+2. 在另一个交互终端中配置模型凭据与[固定配对码](#使用固定配对码)，运行 `node apps/gateway/operator-cli.mjs`。直接启动操作者进程，不通过任务运行器或日志重定向。启动网关前把 `AIAO_DESKTOP_ORIGIN` 设为 `http://localhost:4410`；不设时只允许 `http://127.0.0.1:4411`。
 3. 在启动台打开「cladue」，输入终端显示的回环端口和配置中的固定配对码。连接后发送消息，按提示作答或拒绝，可取消正在执行的请求。提问等待 60 秒后会自动拒绝。工具卡显示原问题和交给模型的结果摘要。
 4. 在操作者终端输入 `revoke` 断开已有会话并停用配对。按回车重新启用同一个码。输入 `quit` 停止网关。关闭窗口不会中断当前任务，重开可返回对话、待处理授权和输入草稿。刷新页面会清空内存中的界面状态，cladue 用已记住的本机配对码自动获取新会话凭据，之后可从网关历史打开旧对话。点击「断开连接」会忘记该本机目标的配对码。仅临时模式的目录和历史随网关正常退出清理。
 
@@ -83,11 +112,59 @@ node apps/gateway/operator-cli.mjs
 
 ### 用线上桌面连接本机
 
-如果浏览器也运行在网关所在的机器上，可以直接打开 `https://desktop.aiao.io/`，无需启动本地静态页面。在启动网关前设置 `AIAO_DESKTOP_ORIGIN=https://desktop.aiao.io`，其余按本机试用步骤操作。在「cladue」填写终端显示的端口与配置中的固定配对码；保持默认回环监听，不设置 `AIAO_GATEWAY_BIND`，不做端口转发。
+线上桌面是默认构建，没有编码，这里只能连文件夹和终端。如果浏览器也运行在网关所在的机器上，可以直接打开 `https://desktop.aiao.io/`，无需启动本地页面。在启动网关前设置 `AIAO_DESKTOP_ORIGIN=https://desktop.aiao.io`，其余按本机试用步骤操作。在「cladue」填写终端显示的端口与配置中的固定配对码；保持默认回环监听，不设置 `AIAO_GATEWAY_BIND`，不做端口转发。
 
 [本机 Chrome 实测](../../requirements/evidence/2026-12-05/production-web-loopback.json)在默认权限下完成配对、收发和撤销，无需手动授权。这不代表其他浏览器或局域网目标不需要浏览器授权。
 
 在 cladue 的「工作区」可选择已登记的网页 Git 目录或切换到另一个已登记的真机项目。两向交接以相同 GitHub 仓库和分支为准。网页项目在 GitHub Desktop 提交并推送后，点「同步网页项目已推送的提交到真机」。真机通过 HTTPS 读取已配置的 GitHub 远端，工作树干净且可快进时更新。真机提交推送后，点「把真机提交拉取到此网页项目」。尚无网页副本时从该面板打开克隆窗口。
+
+### 命令行版的模型与 Git 项目
+
+在服务环境配置 `ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN`，可选 `ANTHROPIC_BASE_URL`。也可通过 `AIAO_CODING_MODEL_ENV` 使用已有的私有模型凭据文件。`aiao-gateway doctor` 会检查模型凭据是否已提供。登记目标时勾选编码。
+
+本机 cladue 需要自动恢复连接时，可在服务环境或私有模型凭据文件配置 `AIAO_GATEWAY_PAIRING_CODE`。保持同一个回环地址，用固定配对码成功连接一次即可；直接填写本机端口和从「远程目标」登记的回环网关都支持。一次性配对码和异机网关仍需手动配对。
+
+在管理页的「Git 项目根目录」填入绝对路径，例如 `/srv/projects`，清空「单个 Git 工作树」，保存并重启。也可以在首次启动时设置 `AIAO_CODING_PROJECTS_ROOT`。更新到支持项目选择的桌面版本后，在 cladue 配对并从窗口顶部选择项目。新增克隆后点「刷新 Git 项目」。
+
+网关递归扫描目录，跳过符号链接和 `node_modules`。普通克隆、本地仓库与 Git worktree 都可使用，仓库需要至少一个提交。每个项目都有独立的会话历史，默认保存到服务账户的 `~/.claude/projects/aiao-coding-<标识>/` 并在重启后保留。管理页可指定独立的历史目录；仅临时运行可设置 `AIAO_CODING_TEMPORARY_HISTORY=1`。切换项目时带回该项目在当前桌面连接中的草稿。GitHub 回显和同步需要符合条件的 GitHub 来源。
+
+### Mica 里的编码
+
+以下用于 0.4.2，以及打开开关后打的包。
+
+#### 怎样启用 Claude 编码？
+
+在 Mica 的「Claude 编码」页点「开始设置」。不用编码时不必打开这一页。
+
+1. 选择认证方式：「本机 Console」使用这台 Mac 上的 Claude Console 开发者登录；「API Key」要确认 Base URL 并填写密钥。按需选择允许访问的 Git 项目目录。
+2. 点「启用 Claude 编码」。服务会重启，桌面自动重新连接，正在开启的远程窗口会关闭。模型请求可能产生费用。
+3. 历史默认保留，与 CLI 共用，不能同时占用同一工作区。
+
+#### 如何在 Mica 里检查模型？
+
+在「Claude 编码」页的「模型检查」。0.4.0 不含此功能，请先更新到 0.4.2。
+
+1. 选择本机 Console，或填写可信的 Base URL 和 API Key。无需启动服务、配对桌面或选择项目。服务运行时也可以检查，此时使用已启动的配置。
+2. 点「读取模型列表」查看模型 ID、数量和耗时。此操作不发送推理消息。API Key 模式读取 `GET /v1/models`，最多显示 100 个模型；Console 模式显示 SDK 的目录。读取成功并不代表账户有权调用所有模型。
+3. 选中一个模型，点「测试模型」并核对名称。点「确认发送」才会发出简短的测试消息，**可能产生 API 费用**。Esc 或「取消」不发送。测试不发送项目和历史对话，不会更改桌面当前选择的模型。
+
+检查失败时，先看卡片上的说明。目录返回 HTTP 401 或 403 时核对凭据和权限；404 时检查 Base URL 是否多写了 `/v1`，以及服务是否提供模型目录；429 时检查限流和额度。更换凭据或地址后需重新读取。
+
+#### 已配对，在哪里看模型？
+
+在 cladue 消息框右下角或「设置 → 模型」查看。使用旧版 **0.4.0** 且在 Mica 指定了 Git 项目目录时，先在消息框下方选择工作文件夹，网关才会读取模型。若显示「无法读取模型列表」，请检查 Mica 的登录状态或 API Key 和 Base URL，再点「刷新模型列表」。Base URL 不需要附加 `/v1/models`。
+
+#### 已登录 Claude，为什么还要密钥？
+
+- 本机模式使用通过校验的 Claude Code 的 `auth status --json` 检测默认位置 `~/.config/anthropic` 的 Console 档案。已安装 Claude Code 的用户可运行 `claude auth login --console`；已安装 Anthropic CLI 也可用 `ant auth login` 创建开发者档案。完成后在「Claude 编码」页点「重新检测」。检测只表明本机有登录记录，不验证网络、额度或模型权限。Console 按 API 用量计费。[官方认证说明](https://code.claude.com/docs/en/authentication)
+- Claude.ai 订阅与 Console 开发者登录不同。只检测到普通 Claude Code 登录时，网关会提示切换，不会提取订阅凭据。官方 CLI 与 SDK 负责认证，网关只接收状态、保留隔离工作区，模型列表由 SDK 提供；本机模式不允许自定义模型地址。[Claude Code 凭据使用限制](https://code.claude.com/docs/en/legal-and-compliance)
+- API Key 模式在密钥上方预填官方 Base URL `https://api.anthropic.com`，无需加 `/v1`。只填写可信的 HTTPS 地址或本机 HTTP 地址，不得包含账号、密码、查询参数或片段。点「恢复官方地址」即可还原。**密钥会发给该地址**，改地址会清空密钥。密钥仅在 Mica 内输入，不写入网关配置。运行中登录失效不会自动换用其他凭据。
+
+#### 在桌面配置 Base URL
+
+安装 Mica 后，在本机配对页或「设置 → 工作区」展开「配置 API 地址」，只填公开地址，再点「在 Mica 中确认」。浏览器询问时允许打开 Mica。如果浏览器未打开应用，可在 Mica「Claude 编码」页的「API Key」里手动填写。
+
+`aiao-mica://configure` 链接只传递 `base`，不传密钥或配对信息。任何来源都可能打开此类链接，请在 Mica 核对完整地址再点「使用此地址」或「忽略」。服务运行时需先停止；确认后仍需重新输入密钥再启用。
 
 ### 已授权局域网目标
 
@@ -102,13 +179,13 @@ node apps/gateway/operator-cli.mjs
 | `AIAO_GATEWAY_CERT`         | PEM 证书链文件路径。叶证书的 IP SAN 包含所选地址，桌面浏览器信任签发机构 |
 | `AIAO_GATEWAY_KEY`          | 对应的 PEM 私钥文件路径                                                  |
 
-启动后，在 cladue 点「管理远程目标」，进入「设置 → 网络」，登记终端显示的 HTTPS 地址并授权编码能力。回到 cladue 选择目标并输入配对码。已连接时，可从输入区下方的环境名称打开「切换运行环境」。所选网关认证并报告就绪后，cladue 才切换并开始新任务。配对被拒或取消时，可回到原会话继续编辑草稿。切换成功时，原编码连接的回显票据和宿主页连接会终止。输入 `revoke` 可撤销当前连接。需要恢复历史时，按上节配置目标机器的历史目录。
+启动后，在 cladue 点「管理远程目标」，进入「设置 → 远程目标」，登记终端显示的 HTTPS 地址并授权编码能力。回到 cladue 选择目标并输入配对码。已连接时，可从输入区下方的环境名称打开「切换运行环境」。所选网关认证并报告就绪后，cladue 才切换并开始新任务。配对被拒或取消时，可回到原会话继续编辑草稿。切换成功时，原编码连接的回显票据和宿主页连接会终止。输入 `revoke` 可撤销当前连接。需要恢复历史时，按上节配置目标机器的历史目录。
 
 ### 远程终端
 
 在目标机器设置 `AIAO_SHELL_DOCKER_SOCKET` 为本机 Docker Unix 套接字的绝对路径，并将 `AIAO_SHELL_IMAGE_ID` 设为已安装的 Linux 镜像完整 `sha256:` ID。镜像需要提供 `/bin/sh`，且不能声明数据卷。只使用远程终端时可以省略模型凭据。需要编码与终端共用网关时，同时配置模型凭据和固定配对码。
 
-在「设置 → 网络」登记网关来源并授权终端能力。本机回环来源为 `http://127.0.0.1:<终端显示的网关端口>`，局域网使用目标机器显示的 HTTPS 地址。打开桌面 Terminal 的「远程 Shell…」，选择目标并输入配对码。仅启用终端且未配置固定码时，使用网关显示的一次性配对码。同一桌面已配对到该网关时，可直接开启相应通道。
+在「设置 → 远程目标」登记网关来源并授权终端能力。本机回环来源为 `http://127.0.0.1:<终端显示的网关端口>`，局域网使用目标机器显示的 HTTPS 地址。打开桌面 Terminal 的「远程 Shell…」，选择目标并输入配对码。仅启用终端且未配置固定码时，使用网关显示的一次性配对码。同一桌面已配对到该网关时，可直接开启相应通道。
 
 终端运行在隔离 Linux 容器的临时 `/work` 中。Docker 禁止外网、宿主挂载和根卷写入，并限制内存和进程数量。显式关闭、撤销或网关进程退出时，独立进程回收本次创建的容器。同一次配对意外断线后，可在 30 秒内用「重连」补收最多 64 KiB、128 帧的输出。网关重启后重新配对即可开启会话。
 
@@ -149,10 +226,20 @@ pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器
 
 [ADESK-US-223](../../requirements/stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md) 的网关侧（[D-37](../../requirements/decisions.md#d-37远程文件夹与远程应用是核心功能)）。启动方式、接口和错误见[接口说明](SHARED-FOLDERS.md)。桌面一侧在 Finder「网络」里（[ADESK-US-219](../../requirements/stories/application/ADESK-US-219-remote-files.md)），浏览器用例用 `pnpm nx run aiao-desktop:gateway-folders-browser-test` 单独跑。
 
+- Mica 的共享页由 `src/folders.mts` 管：每次启动、窗口回到前面和有问题时重新核对每个文件夹，能用的才交给网关。清单存在 `mica.json`，只有本机界面能改。macOS 询问授权没有时限，所以核对最多等 5 秒，先显示「正在检查」，有结果再更新。
 - `shared-folders.mjs` 管共享清单，`shared-files.mjs` 核对范围、权限和版本并读写磁盘，`shared-http.mjs` 只管请求格式，`shared-watch.mjs` 发变化通知。以后加别的入口（如 WebDAV）时复用前两个，不另写一套核对。
 - 原来的「远程文件」协议（`files_` 开头的帧和 `AIAO_FILES_ROOTS`）已移除。
 - 共享清单只能由本机的人改，网络侧没有对应的接口。移除或改成只读时，`set()` 会让正在进行的读写立刻中止。
 - 网关被强行结束时可能留下 `.aiao-part-` 开头的临时文件。接口里看不到它们，之后列出同一个文件夹时，超过 2 分钟没动过的会被清掉。
+
+```bash
+pnpm nx run aiao-desktop:gateway-folders-browser-test       # 正式桌面构建 + 真实网关，gateway-browser-test 已包含
+node scripts/gateway-browser/shared-folders.verify.mjs          # 接口：1 GiB 传输、100,000 个文件的目录，不进 CI
+node scripts/gateway-browser/shared-folders.verify.mjs finder   # Finder 里打开同一棵目录树，不进 CI
+node scripts/gateway-browser/shared-folders.verify.mjs browser  # 浏览器上传、下载 1 GiB 并量内存，约需 5 GB 磁盘，不进 CI
+```
+
+后两项先构建 web。
 
 ### 局域网延迟测量
 
@@ -162,7 +249,7 @@ pnpm nx run aiao-desktop:gateway-window-faults-verify # 真机验收：编码器
 
 ### 离线回归
 
-`pnpm nx run aiao-desktop:gateway-browser-test` 对正式桌面构建运行 Chromium 回归，涵盖启动、配对失败后重试、流式问答、用量、取消和撤销。只使用回环模型夹具，不能替代真实模型与异机验收。
+`pnpm nx run aiao-desktop:gateway-browser-test` 对默认的正式桌面构建运行 Chromium 回归，涵盖远程文件夹、Git、远程窗口和远程终端。编码的用例在 `gateway-coding-browser-test` 里，跑[带编码的构建](#恢复-claude-编码)，只使用回环模型夹具，不能替代真实模型与异机验收。
 
 在仓库根运行 `pnpm nx run aiao-desktop:gateway-test`。该目标通过固定版本的 SDK 启动其自带的 Claude Code 子进程，不需要安装全局 `claude`。测试使用临时工作目录、独立配置、合成凭据和仅监听回环地址的模型夹具。它检查 SDK 发给模型的请求内容，而不只是对事件映射函数喂假数据。
 

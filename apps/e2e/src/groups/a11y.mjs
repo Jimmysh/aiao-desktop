@@ -2,7 +2,6 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect } from 'playwright/test';
 
 import { checkClockAccessibility } from './clock-alarms.mjs';
-import { checkCodingModelsAccessibility } from './coding-environment.mjs';
 import { checkLocalChatAccessibility } from './local-chat.mjs';
 import { openFailedNativeEntry } from './native-startup-recovery.mjs';
 import { checkResourceAccessibility } from './offline-resources.mjs';
@@ -146,10 +145,7 @@ const KEYS = [
   'a11y.activity.noViolations',
   'a11y.localChat.keyboardControls',
   'a11y.localChat.noViolations',
-  'a11y.codingModels.gatewayBaseUrl',
-  'a11y.codingModels.gatewayDownload',
-  'a11y.codingModels.keyboardControls',
-  'a11y.codingModels.noViolations',
+  'a11y.remoteTargets.addByKeyboard',
   'a11y.remoteTargets.deleteByKeyboard',
   'a11y.remoteWindow.keyboardControls',
   'a11y.remoteWechat.keyboardControls',
@@ -2051,11 +2047,6 @@ export const a11y = {
       Object.assign(localChat, await checkLocalChatAccessibility(session))
     );
 
-    const codingModels = {};
-    await guarded('codingModels', codingModels, async () =>
-      Object.assign(codingModels, await checkCodingModelsAccessibility(session))
-    );
-
     const remoteGateway = {};
     await guarded('remoteGateway', remoteGateway, async () => {
       await session.helpers.closeAll();
@@ -2144,7 +2135,25 @@ export const a11y = {
       await pane.getByRole('checkbox', { name: /I authorize/ }).press('Space');
       await pane.getByRole('button', { name: 'Register target' }).press('Enter');
       await expect(add).toBeFocused();
+      const grant = pane.getByRole('button', { name: 'Add capabilities for Files only (https://files.example)' });
+      const terminal = pane.getByRole('checkbox', { name: 'Terminal' });
+      await press('Tab');
+      await expect(grant).toBeFocused();
+      await press('Space');
+      await expect(terminal).toBeFocused();
+      await press('Space');
+      await press('Tab');
+      await press('Tab');
+      await expect(pane.getByRole('checkbox', { name: /I authorize/ })).toBeFocused();
+      await press('Space');
+      await press('Enter');
+      await expect(terminal).toHaveCount(0);
+      await expect(pane.locator('.capability')).toHaveText(['Terminal', 'Files']);
+      await expect(add).toBeFocused();
+      remoteTargets.addByKeyboard = [];
       const remove = pane.getByRole('button', { name: 'Delete Files only (https://files.example)' });
+      await press('Tab');
+      await expect(grant).toBeFocused();
       await press('Tab');
       await expect(remove).toBeFocused();
       await press('Space');
@@ -2528,7 +2537,6 @@ export const a11y = {
         messages,
         activity,
         localChat,
-        codingModels,
         remoteTargets,
         remoteGateway,
         remoteWindow,

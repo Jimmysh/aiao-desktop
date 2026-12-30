@@ -4,7 +4,9 @@
 
 ## 1. 共享文件夹
 
-在存放文件的那台电脑上，从仓库根启动网关：
+在 Mac 上装了 Mica 时，在它的「远程文件夹」页添加，见[如何共享文件夹](README.md#如何共享文件夹)。第 2 节里的端口、配对码和来源改用 Mica「配对」页上的：端口默认 4414，配对码长期有效，来源默认 `https://desktop.aiao.io`。
+
+没有 Mica 时，在存放文件的那台电脑上，从仓库根启动网关：
 
 ```zsh
 AIAO_DESKTOP_ORIGIN=http://127.0.0.1:4411 \
@@ -30,7 +32,7 @@ TOKEN="$(curl -fsS -X POST -H "@$HEADERS" "$GATEWAY/pair" | sed 's/.*"token":"\(
 printf 'Origin: %s\nAuthorization: Bearer %s\n' "$ORIGIN" "$TOKEN" > "$HEADERS"
 ```
 
-- `Origin` 必须与启动时的 `AIAO_DESKTOP_ORIGIN` 完全一致，否则返回 403。
+- `Origin` 必须与启动时的 `AIAO_DESKTOP_ORIGIN`，或 Mica 里「允许配对的桌面」完全一致，否则返回 403。
 - 凭据一小时后过期。放在请求头文件里，不要写进网址，也不要写在命令行参数里。
 - 一个网关同一时间只接受一个配对：脚本配对后，正在使用的桌面会断开，反过来也一样。
 

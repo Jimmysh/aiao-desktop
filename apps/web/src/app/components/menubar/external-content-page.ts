@@ -1,4 +1,5 @@
 import { Component } from '@angular/core';
+import { CODING } from '../../features';
 import { externalSourceKey, useExternalContentI18n } from '../../i18n/external-content-catalog';
 
 import {
@@ -7,6 +8,8 @@ import {
   EXTERNAL_TRIGGERS,
   LINK_ONLY_HOSTS
 } from '../../shared/external-content';
+
+const offered = (item: { readonly coding?: boolean }): boolean => CODING || !item.coding;
 
 /**
  * 「桌面帮助 ▸ 外部内容」：外网内容的说明页（ADESK-US-007）。
@@ -78,9 +81,11 @@ export class ExternalContentPage {
   protected readonly i18n = useExternalContentI18n();
   protected readonly entries = EXTERNAL_CONTENT;
   protected readonly sourceKey = externalSourceKey;
-  protected readonly noticeKeys = EXTERNAL_CONTENT_NOTICE.map((_, index) => externalSourceKey('notice', index));
+  protected readonly noticeKeys = EXTERNAL_CONTENT_NOTICE.flatMap((note, index) =>
+    offered(note) ? [externalSourceKey('notice', index)] : []
+  );
   protected readonly triggers = Object.keys(EXTERNAL_TRIGGERS);
-  protected readonly linkOnly = LINK_ONLY_HOSTS;
+  protected readonly linkOnly = LINK_ONLY_HOSTS.filter(offered);
 
   protected appsLabel(keys: readonly string[]): string {
     return keys.map(key => this.i18n.t(key)).join(this.i18n.t('shell.help.externalContent.appSeparator'));

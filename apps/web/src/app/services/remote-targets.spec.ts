@@ -7,7 +7,7 @@ import { SystemPreference } from '../data/system-preference.entity';
 import { configureServices } from '../testing/angular';
 import { stubLocks } from '../testing/browser';
 import { FakeDesktopData } from '../testing/fake-desktop-data';
-import { registerTarget, RemoteTargets } from './remote-targets';
+import { OFFERED_CAPABILITIES, registerTarget, RemoteTargets } from './remote-targets';
 
 const submission = {
   name: 'Build Mac',
@@ -92,6 +92,29 @@ describe('远程目标登记', () => {
     await registry.remove(second.id);
     expect(registry.entries().map(target => target.address)).toEqual([submission.address, 'https://third.lan']);
     expect(table.rows[0]).toMatchObject({ value: [newer, { address: 'https://third.lan' }] });
+  });
+  it('登记以后可以补加能力：要重新授权，已有的授权和不认识的能力都留着', async () => {
+    stubLocks();
+    const data = new FakeDesktopData();
+    configureServices([RemoteTargets, Preferences, { provide: DesktopData, useValue: data }]);
+    const registry = TestBed.inject(RemoteTargets);
+    await registry.register(submission);
+    const table = data.table(SystemPreference);
+    const [target] = registry.entries();
+    await table.update(table.rows[0], { value: [{ ...target, capabilities: ['coding', 'future'] }] });
+    for (const [added, authorized] of [
+      [['files'], false],
+      [[], true],
+      [['unknown'], true]
+    ] as const)
+      await expect(registry.grant(target.id, added, authorized)).rejects.toThrow('invalid');
+    await expect(registry.grant('missing', ['files'], true)).rejects.toThrow('invalid');
+    await registry.grant(target.id, ['files', 'screen', 'files'], true);
+    expect(registry.entries()).toEqual([{ ...target, capabilities: ['coding', 'files', 'screen'] }]);
+    expect(table.rows[0]).toMatchObject({ value: [{ capabilities: ['coding', 'future', 'files', 'screen'] }] });
+  });
+  it('暂停编码时只列出远程文件、终端和窗口', () => {
+    expect(OFFERED_CAPABILITIES).toEqual(['terminal', 'files', 'screen']);
   });
   it('改动其他偏好时，登记列表和其中的目标都不换新', async () => {
     stubLocks();

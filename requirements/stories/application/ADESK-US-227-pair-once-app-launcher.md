@@ -37,7 +37,7 @@ capabilities: []
 
 - 局域网里另一台 Mac 的配对码记忆：目标在局域网时每次仍要输码，由 [ADESK-US-221](ADESK-US-221-gateway-pairing-code.md) 和 [ADESK-US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 阶段 B 承接。
 - 远程窗口的自动开启。每次仍由被控端本人限时开启（[D-36](../../decisions.md#d-36远程窗口的范围与授权边界)）。
-- 不用登记就能连接本机的 Mica。第一次仍要到「设置 → 网络」登记目标并勾选「远程窗口」。
+- 不用登记就能连接本机的 Mica。第一次仍要到「设置 → 远程目标」登记目标并勾选「远程窗口」。
 - cladue 自己的配对记忆（[ADESK-US-218](ADESK-US-218-cladue-remember-pairing.md)），行为不变。
 - 隐藏「Claude 编码」入口，由 [ADESK-US-226](ADESK-US-226-park-claude-coding.md) 承接。
 

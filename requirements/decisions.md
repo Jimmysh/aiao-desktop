@@ -352,7 +352,7 @@ Aiao Desktop 的首个原生安装版使用 Tauri 2 作为桌面宿主，首版�
 
 ## D-32：cladue 设置弹窗与退出
 
-2026-12-30 注：cladue 按 [D-37](#d-37远程文件夹与远程应用是核心功能) 暂停，[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md) 交付前行为不变。
+2026-12-30 注：cladue 按 [D-37](#d-37远程文件夹与远程应用是核心功能) 暂停，默认构建里没有入口（[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md)）。以下是带编码的构建里的行为。
 
 状态：已接受，已随 [ADESK-US-217](stories/application/ADESK-US-217-cladue-settings-and-quit.md) 交付并验收（2026-12-09，AC 全部关闭）。2026-12-08 用户拍板（三项全部采用推荐项，后改为弹出框并追加纯白背景）：
 
@@ -364,7 +364,7 @@ Aiao Desktop 的首个原生安装版使用 Tauri 2 作为桌面宿主，首版�
 
 ## D-33：cladue 记住本机配对码
 
-2026-12-30 注：cladue 按 [D-37](#d-37远程文件夹与远程应用是核心功能) 暂停，[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md) 交付前行为不变。
+2026-12-30 注：cladue 按 [D-37](#d-37远程文件夹与远程应用是核心功能) 暂停，默认构建里没有入口（[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md)）。以下是带编码的构建里的行为。
 
 2026-12-30 注：远程窗口和顶栏「网关」的配对记忆另按 [D-38](#d-38mica-的配对码长期有效桌面记住本机配对)，存在单独的键里。区别是断开不等于忘记：远程窗口断开后仍记着配对码，要另外点「忘记配对码」。
 
@@ -436,7 +436,7 @@ Aiao Desktop 的首个原生安装版使用 Tauri 2 作为桌面宿主，首版�
 
 ## D-37：远程文件夹与远程应用是核心功能
 
-状态：方向已接受（2026-12-29 负责人要求），远程文件夹的浏览、同步、Git 和用 Aiao Code 打开已在本机实现，其余见各故事（[ADESK-US-219](stories/application/ADESK-US-219-remote-files.md)、[ADESK-US-223](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)～[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md)）。「设计选择」中有三项负责人已在 2026-12-30 确认，其余见表后说明。
+状态：方向已接受（2026-12-29 负责人要求），远程文件夹的共享、浏览、同步、Git 和用 Aiao Code 打开已在本机实现，Claude 编码的入口已隐藏，其余见各故事（[ADESK-US-219](stories/application/ADESK-US-219-remote-files.md)、[ADESK-US-223](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)～[ADESK-US-226](stories/application/ADESK-US-226-park-claude-coding.md)）。「设计选择」中有三项负责人已在 2026-12-30 确认，其余见表后说明。
 
 负责人的要求：
 

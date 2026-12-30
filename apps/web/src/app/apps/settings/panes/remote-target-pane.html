@@ -83,7 +83,7 @@
     <ul class="target-list" role="list">
       @for (target of registry.entries(); track target.id) {
         @let current = target.id === chat.targetId();
-        @let connected = current && chat.ready();
+        @let connected = this.connected(target);
         @let rowAction = action()?.id === target.id ? action()?.kind : null;
         @let expanded = !connected && rowAction === 'pair';
         @let confirming = rowAction === 'delete';
@@ -92,7 +92,6 @@
           saving() ||
           chat.environmentSwitch() === 'connecting' ||
           (current && (!chat.canSwitchSession() || chat.status() === 'connecting'));
-        @let status = current ? chat.status() : 'disconnected';
         <li class="target-card" [attr.data-target-id]="target.id">
           <div class="target-row">
             <span class="device-icon"><svg appIcon="g-desktop" aria-hidden="true"></svg></span>
@@ -105,7 +104,7 @@
               </div>
             </div>
             <div class="form-actions row-actions">
-              @if (target.capabilities.includes('coding')) {
+              @if (pairable(target)) {
                 <button
                   class="control"
                   #pairButton
@@ -117,6 +116,21 @@
                   uiButton
                 >
                   {{ connected ? coding.t('apps.coding.disconnect') : i18n.t('targets.pair') }}
+                </button>
+              }
+              @if (missing(target).length) {
+                <button
+                  class="control"
+                  #grantButton
+                  [attr.aria-expanded]="rowAction === 'grant'"
+                  [attr.aria-label]="i18n.t('targets.grantLabel', { name: target.name, address: target.address })"
+                  [disabled]="removing() || saving()"
+                  (click)="toggleAction(target.id, 'grant', grantButton)"
+                  tabindex="0"
+                  type="button"
+                  uiButton
+                >
+                  {{ i18n.t('targets.grant') }}
                 </button>
               }
               <button
@@ -135,13 +149,21 @@
             </div>
             <div class="target-meta">
               <span class="status" [class.online]="connected" role="status">
-                {{ connected ? coding.t('apps.coding.connected') : statusText(status) }}
+                {{ statusText(target) }}
               </span>
-              @for (cap of target.capabilities; track cap) {
+              @for (cap of offered(target); track cap) {
                 <span class="capability">{{ i18n.t(capKeys[cap]) }}</span>
               }
             </div>
           </div>
+          @if (paused(target)) {
+            <p class="paused" data-target-paused>
+              {{ i18n.t('targets.paused') }}
+              @if (!offered(target).length) {
+                {{ i18n.t('targets.pausedOnly') }}
+              }
+            </p>
+          }
           @if (connected && chat.connectionId()) {
             <span class="connection-id" [title]="i18n.t('targets.connectionId')" data-connection-id>
               {{ chat.connectionId() }}
@@ -186,6 +208,49 @@
                 </button>
               </div>
             </div>
+          } @else if (rowAction === 'grant') {
+            @let label = i18n.t('targets.grantLabel', { name: target.name, address: target.address });
+            <form
+              class="row-panel grant"
+              #grantForm
+              [attr.aria-label]="label"
+              (keydown.escape)="$event.stopPropagation(); cancelGrant()"
+              (submit)="$event.preventDefault(); grant(target, grantForm)"
+            >
+              <fieldset>
+                <legend>{{ i18n.t('targets.capabilities') }}</legend>
+                <div class="cap-options">
+                  @for (cap of missing(target); track cap) {
+                    <label>
+                      <input [value]="cap" name="cap" type="checkbox" />
+                      {{ i18n.t(capKeys[cap]) }}
+                    </label>
+                  }
+                </div>
+              </fieldset>
+              <label class="consent">
+                <input name="authorized" required type="checkbox" />
+                {{ i18n.t('targets.consent') }}
+              </label>
+              @if (grantError(); as key) {
+                <p class="error" role="alert">{{ i18n.t(key) }}</p>
+              }
+              <div class="form-actions">
+                <button
+                  class="control"
+                  [disabled]="saving()"
+                  (click)="cancelGrant()"
+                  tabindex="0"
+                  type="button"
+                  uiButton
+                >
+                  {{ i18n.t('targets.cancel') }}
+                </button>
+                <button class="control primary" [disabled]="saving()" tabindex="0" type="submit" uiButton>
+                  {{ i18n.t('targets.grantNow') }}
+                </button>
+              </div>
+            </form>
           } @else if (expanded) {
             <form class="pair-form row-panel" (submit)="$event.preventDefault(); connect(target.id, pairCode)">
               <p>{{ i18n.t('targets.codeHint') }}</p>

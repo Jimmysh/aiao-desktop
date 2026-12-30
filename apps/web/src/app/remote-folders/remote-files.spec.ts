@@ -328,6 +328,35 @@ describe('跨磁盘复制', () => {
     expect(remote.items.has('docs')).toBe(false);
   });
 
+  it('交给浏览器下载：小文件直接给，大文件先写进临时文件，过一会儿删掉', async () => {
+    const { remote, files, volumes } = await setup();
+    const delivered: string[] = [];
+    const deliver = vi.fn((data: Blob) => void data.text().then(text => delivered.push(text)));
+    await files.export(NOTES, deliver);
+    expect(remote.staged.size).toBe(0);
+
+    const sized = volumes.nodeAt(NOTES)!;
+    vi.spyOn(volumes, 'nodeAt').mockReturnValue({ ...sized, bytes: 1024 ** 3 });
+    await files.export(NOTES, deliver);
+    expect(remote.staged.size).toBe(1);
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    expect(remote.staged.size).toBe(0);
+    remote.storage = false;
+    await files.export(NOTES, deliver);
+    expect(delivered).toEqual(['hello', 'hello', 'hello']);
+
+    remote.storage = true;
+    remote.cut();
+    expect(await problem(files.export(NOTES, deliver))).toBe('offline');
+    expect(remote.staged.size).toBe(0);
+    expect(files.transfers()).toMatchObject([{ name: 'notes.txt', total: 1024 ** 3, shown: true }]);
+    remote.mend();
+    files.retry(files.transfers()[0].id);
+    await settle();
+    expect(deliver).toHaveBeenCalledTimes(4);
+    expect(files.transfers()).toEqual([]);
+  });
+
   it('慢的才显示进度；做完就去掉', async () => {
     const { files } = await setup();
     const done = Promise.withResolvers<string>();

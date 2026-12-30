@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { startGateway } from '../../apps/gateway/src/core/loopback.mjs';
-import { modelFixture, modelGateway, textReply } from '../../apps/gateway/test/support/model-fixture.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { startGateway } from '../../../apps/gateway/src/core/loopback.mjs';
+import { modelFixture, modelGateway, textReply } from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 async function reopenCladue(page, app, { restored, launch }) {
   await app.getByRole('button', { name: 'Quit app' }).click();

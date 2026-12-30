@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, fork } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { on, once } from 'node:events';
+import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { cpus, release, tmpdir, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
@@ -16,9 +17,10 @@ import { desktopFixture } from './remote-folders-support.mjs';
 
 /**
  * 共享文件夹的实测（ADESK-US-223）：1 GiB 传输与内存、强行结束网关、十万文件的目录树、变化通知的延迟。
- * 网关在单独的进程里跑，内存和处理器时间只算它自己的。`finder` 在正式构建的 Finder 里看同一棵目录树，要先构建 web。
- * 要约 3 GB 空闲磁盘，不进 CI：
- *   node scripts/gateway-browser/shared-folders.verify.mjs [transfer|browse|finder]   不写就都跑，约 1 分半
+ * 网关在单独的进程里跑，内存和处理器时间只算它自己的。`finder` 在正式构建的 Finder 里看同一棵目录树，
+ * `browser` 在 Finder 里传 1 GiB 并看浏览器各进程的内存，这两项要先构建 web。
+ * 要约 5 GB 空闲磁盘，不进 CI：
+ *   node scripts/gateway-browser/shared-folders.verify.mjs [transfer|browse|finder|browser]   不写就都跑，约 2 分钟
  */
 const origin = 'http://127.0.0.1:4411';
 const MiB = 1024 * 1024;
@@ -310,12 +312,86 @@ async function finder(root) {
   }
 }
 
+const sha256 = async file => {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+};
+
+/** 一个进程和它的全部子进程的常驻内存之和（MiB）。 */
+function memoryOf(marker) {
+  const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,rss=,command='], { encoding: 'utf8', maxBuffer: 64 * MiB })
+    .trim()
+    .split('\n')
+    .map(line => /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
+    .filter(Boolean)
+    .map(([, pid, parent, rss, command]) => ({ pid, parent, rss: Number(rss) / 1024, command }));
+  const found = new Set(rows.filter(({ command }) => command.includes(marker)).map(({ pid }) => pid));
+  for (let size = -1; size !== found.size;) {
+    size = found.size;
+    for (const { pid, parent } of rows) if (found.has(parent)) found.add(pid);
+  }
+  return Math.round(rows.reduce((sum, { pid, rss }) => sum + (found.has(pid) ? rss : 0), 0));
+}
+
+/** 在 Finder 里把 1 GiB 传进共享，再用「下载文件」取回来（AC#9）。 */
+async function browser(root) {
+  const cleanup = [];
+  try {
+    const shared = join(root, 'Shared');
+    const profile = join(root, 'profile');
+    await mkdir(shared);
+    const source = join(root, 'big.bin');
+    const sent = createHash('sha256');
+    await writeFile(source, bytes(GiB, sent));
+    const folders = createShared();
+    folders.set([{ ...(await inspectFolder(shared)), writable: true }]);
+    const { page, finder, item, menu, openShare, errors } = await desktopFixture(
+      { after: task => cleanup.unshift(task) },
+      { folders, profile }
+    );
+    await openShare('Shared');
+    const measured = async work => {
+      const before = memoryOf(profile);
+      let peak = before;
+      const timer = setInterval(() => (peak = Math.max(peak, memoryOf(profile))), 200);
+      const started = performance.now();
+      await work();
+      const seconds = +((performance.now() - started) / 1000).toFixed(1);
+      clearInterval(timer);
+      return { seconds, memoryMiB: { before, peak } };
+    };
+    const transfer = finder.locator('[data-remote-transfer]');
+    const upload = await measured(async () => {
+      await finder.locator('input[type="file"]').setInputFiles(source);
+      await expect(item('big.bin')).toBeVisible({ timeout: 60_000 });
+      await expect(transfer).toHaveCount(0, { timeout: 60_000 });
+    });
+    const expected = sent.digest('hex');
+    assert.equal(await sha256(join(shared, 'big.bin')), expected);
+    let saved;
+    const download = await measured(async () => {
+      await item('big.bin').click({ button: 'right' });
+      const finished = page.waitForEvent('download', { timeout: 60_000 });
+      await menu('Download File').click();
+      await expect(transfer.getByRole('progressbar')).toHaveJSProperty('max', GiB);
+      saved = await (await finished).path();
+    });
+    await expect(transfer).toHaveCount(0);
+    assert.equal(await sha256(saved), expected);
+    assert.deepEqual(errors, []);
+    return { size: '1 GiB', upload, download };
+  } finally {
+    for (const task of cleanup) await task();
+  }
+}
+
 async function main(only) {
   const temporary = await realpath(await mkdtemp(join(tmpdir(), 'aiao-shared-verify-')));
   try {
     const machine = `${cpus()[0].model}，${Math.round(totalmem() / GiB)} GB，${process.platform} ${release()}`;
     const result = { date: new Date().toISOString(), machine, node: process.version };
-    for (const [name, run] of Object.entries({ transfer, browse, finder })) {
+    for (const [name, run] of Object.entries({ transfer, browse, finder, browser })) {
       if (only && only !== name) continue;
       const root = join(temporary, name);
       await mkdir(root);

@@ -85,7 +85,8 @@
         ],
         "tsConfig": "apps/web/tsconfig.app.json",
         "define": {
-          "import.meta.env.DEV": "false"
+          "import.meta.env.DEV": "false",
+          "import.meta.env.CODING": "false"
         }
       },
       "configurations": {
@@ -118,9 +119,55 @@
           "extractLicenses": false,
           "sourceMap": true,
           "define": {
-            "import.meta.env.DEV": "true"
+            "import.meta.env.DEV": "true",
+            "import.meta.env.CODING": "false"
+          }
+        },
+        "coding": {
+          "outputPath": "dist/apps/web-coding",
+          "budgets": [
+            {
+              "maximumWarning": "1.3mb",
+              "maximumError": "1.5mb",
+              "type": "initial"
+            },
+            {
+              "type": "anyComponentStyle",
+              "maximumWarning": "4kb",
+              "maximumError": "8kb"
+            }
+          ],
+          "outputHashing": "all",
+          "serviceWorker": "apps/web/ngsw-config.json",
+          "optimization": {
+            "fonts": {
+              "inline": false
+            },
+            "styles": {
+              "inlineCritical": false
+            }
+          },
+          "define": {
+            "import.meta.env.DEV": "false",
+            "import.meta.env.CODING": "true"
+          }
+        },
+        "coding-development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true,
+          "define": {
+            "import.meta.env.DEV": "true",
+            "import.meta.env.CODING": "true"
           }
         }
+      }
+    },
+    "build-coding": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "pnpm nx run aiao-desktop-web:build:coding"
       }
     },
     "lint": {
@@ -143,6 +190,13 @@
         },
         "development": {
           "buildTarget": "aiao-desktop-web:build:development",
+          "headers": {
+            "Cross-Origin-Opener-Policy": "same-origin",
+            "Cross-Origin-Embedder-Policy": "require-corp"
+          }
+        },
+        "coding": {
+          "buildTarget": "aiao-desktop-web:build:coding-development",
           "headers": {
             "Cross-Origin-Opener-Policy": "same-origin",
             "Cross-Origin-Embedder-Policy": "require-corp"

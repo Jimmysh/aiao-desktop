@@ -108,7 +108,7 @@ export const codingEnvironment = {
   }
 };
 
-export async function checkCodingModelsAccessibility({ page, helpers, origin }) {
+async function checkCodingModels({ page, helpers, origin }) {
   const pair = 'http://127.0.0.1:45137/pair';
   const websocket = 'ws://127.0.0.1:45137/chat';
   const choices = { models: ['fixture-model'], efforts: ['high'], model: null, effort: null };
@@ -400,3 +400,18 @@ export async function checkCodingModelsAccessibility({ page, helpers, origin }) 
     await page.unroute(pair);
   }
 }
+
+export const codingModels = {
+  name: 'coding-models',
+  description: 'cladue 的配对、模型选择、上下文与会话搜索：键盘路径与 Axe',
+  keys: [
+    'codingModels.gatewayBaseUrl',
+    'codingModels.gatewayDownload',
+    'codingModels.keyboardControls',
+    'codingModels.noViolations'
+  ],
+  async run(session) {
+    await session.openDesktop();
+    return { codingModels: await checkCodingModels(session) };
+  }
+};

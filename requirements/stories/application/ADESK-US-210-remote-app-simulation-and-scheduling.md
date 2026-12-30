@@ -23,6 +23,7 @@ capabilities: []
 
 - **远程目标登记**：登记用户明确授权的远程机器，保存名称、系统环境、网关地址与用户确认的能力声明。
 - **删除登记**：「已保存的目标」中每个目标都能删除。确认前显示名称和地址；确认后断开该登记的连接，清除对应的本机配对记录，不删除远程文件，也不影响其他登记。
+- **补加能力**：登记后可以用「添加能力…」补上没勾选的能力，同样要确认授权；已有的连接和配对不变。
 - **连接会话底座**：连接、断开、重连和结束会话；清楚显示目标身份、能力、连接状态与失败原因，为远程文件夹、远程窗口、远程终端和已暂停的 Claude 编码提供共同的目标标识与连接入口。
 - **异机连接**（阶段 B）：图形版 Mica 能在本人选定的局域网地址上提供 HTTPS 服务，另一台电脑的桌面可以连接、断线重连。
 - **键盘、读屏与双语**：远程目标管理界面提供键盘等效操作与读屏可达，文案随 [ADESK-US-132](../desktop/ADESK-US-132-desktop-i18n.md) 与 D-29 中英双语。
@@ -63,9 +64,9 @@ capabilities: []
 
 状态符号：⬜ 未开始 / ⚠️ 进行中或有保留 / ✅ 通过
 
-运行 `pnpm nx run aiao-desktop:gateway-browser-test` 复验登记、关联、配对和撤销。授权的跨机目标需要单独验收连接、断开与重连。 [验收记录与原始结果](../../plans/ADESK-US-210-evidence.md)。
+运行 `pnpm nx run aiao-desktop:gateway-browser-test` 和 `gateway-coding-browser-test` 复验登记、关联、配对和撤销。授权的跨机目标需要单独验收连接、断开与重连。 [验收记录与原始结果](../../plans/ADESK-US-210-evidence.md)。
 
-AC#5：[codingEnvironment.deleteRemote](../../../apps/e2e/src/groups/coding-environment.mjs) 验证配对与删除互斥、取消、确认、环境列表和刷新；[a11y.remoteTargets.deleteByKeyboard](../../../apps/e2e/src/groups/a11y.mjs) 验证仅授文件管理的目标、按钮名称、键盘操作与焦点返回。[网关浏览器回归](../../../scripts/gateway-browser/remote-targets.spec.mjs) 验证同名目标和已连接目标的删除。
+AC#5：[codingEnvironment.deleteRemote](../../../apps/e2e/src/groups/coding-environment.mjs) 验证配对与删除互斥、取消、确认、环境列表和刷新；[a11y.remoteTargets.deleteByKeyboard](../../../apps/e2e/src/groups/a11y.mjs) 验证仅授文件管理的目标、按钮名称、键盘操作与焦点返回。补加能力由 [a11y.remoteTargets.addByKeyboard](../../../apps/e2e/src/groups/a11y.mjs) 和[远程窗口用例](../../../scripts/gateway-browser/remote-window.spec.mjs)验证：加好「远程窗口」后不用重新配对就能打开。[网关浏览器回归](../../../scripts/gateway-browser/coding/remote-targets.spec.mjs) 验证同名目标和已连接目标的删除。
 
 ## 技术笔记
 
@@ -73,7 +74,7 @@ AC#5：[codingEnvironment.deleteRemote](../../../apps/e2e/src/groups/coding-envi
 
 ## 实现文件
 
-「设置 → 远程目标」承载目标登记，cladue 的环境选择和输入区菜单可直接进入该页。登记数据通过桌面偏好写锁保存（[remote-targets.ts](../../../apps/web/src/app/services/remote-targets.ts)）；配对、连接、断开、重连与会话身份由 [gateway-connections.ts](../../../apps/web/src/app/services/gateway-connections.ts) 承担，同机回环已验收，跨机待实测。
+「设置 → 远程目标」承载目标登记，顶栏「网关」、Finder「网络」和「远程窗口」可直接进入该页。登记数据通过桌面偏好写锁保存（[remote-targets.ts](../../../apps/web/src/app/services/remote-targets.ts)）；配对、连接、断开、重连与会话身份由 [gateway-connections.ts](../../../apps/web/src/app/services/gateway-connections.ts) 承担，同机回环已验收，跨机待实测。
 
 ## References
 

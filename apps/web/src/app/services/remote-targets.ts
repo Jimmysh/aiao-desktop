@@ -1,8 +1,12 @@
 import { computed, effect, inject, Injectable, untracked } from '@angular/core';
 import { Preferences } from '../data/preferences';
+import { CODING } from '../features';
 
 export const TARGET_CAPABILITIES = ['coding', 'terminal', 'overlay', 'files', 'screen'] as const;
 export type TargetCapability = (typeof TARGET_CAPABILITIES)[number];
+/** Claude 编码暂停时用不上的能力（ADESK-US-226）：以前授权过的留着，不再列出。 */
+const CODING_CAPABILITIES: readonly TargetCapability[] = ['coding', 'overlay'];
+export const OFFERED_CAPABILITIES = TARGET_CAPABILITIES.filter(item => CODING || !CODING_CAPABILITIES.includes(item));
 export interface RemoteTarget {
   readonly id: string;
   readonly name: string;
@@ -91,6 +95,21 @@ export function registerTarget(existing: unknown, submission: Registration): rea
   ];
 }
 
+/** 给登记过的目标补选能力；已有的授权（包括这里不认识的）原样留着。 */
+export function grantCapabilities(
+  existing: unknown,
+  id: string,
+  added: readonly string[],
+  authorized: boolean
+): readonly StoredTarget[] {
+  const rows = storedTargets(existing);
+  if (!authorized || !added.length || !added.every(capability) || !rows.some(target => target.id === id))
+    throw new Error('invalid');
+  return rows.map(target =>
+    target.id === id ? { ...target, capabilities: [...new Set([...target.capabilities, ...added])] } : target
+  );
+}
+
 const key = 'remote.targets.v1';
 const present = (value: unknown): value is unknown => value !== undefined;
 
@@ -103,6 +122,10 @@ export class RemoteTargets {
 
   register(submission: Registration): Promise<void> {
     return this.preferences.update(key, present, previous => registerTarget(previous, submission));
+  }
+
+  grant(id: string, added: readonly string[], authorized: boolean): Promise<void> {
+    return this.preferences.update(key, present, previous => grantCapabilities(previous, id, added, authorized));
   }
 
   /** 只删除确认时的登记，保留其他标签页后来登记的同名或同地址目标。 */

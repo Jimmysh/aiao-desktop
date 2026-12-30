@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import { test } from 'node:test';
 import { chromium, expect } from 'playwright/test';
-import { startDesktopServer } from '../../apps/e2e/src/desktop-server.mjs';
-import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
-import { fileTool } from '../../apps/gateway/src/core/workspace-file.mjs';
-import { modelGateway, textReply, toolReply } from '../../apps/gateway/test/support/model-fixture.mjs';
+import { startDesktopServer } from '../../../apps/e2e/src/desktop-server.mjs';
+import { createHelpers } from '../../../apps/e2e/src/harness/helpers.mjs';
+import { fileTool } from '../../../apps/gateway/src/core/workspace-file.mjs';
+import { modelGateway, textReply, toolReply } from '../../../apps/gateway/test/support/model-fixture.mjs';
 
 test('30 次文件权限回调到用户可见确认卡的本机 P95 在 200ms 内', async t => {
   const desktop = await startDesktopServer();
