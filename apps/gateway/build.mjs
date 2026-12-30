@@ -14,6 +14,8 @@ await rm(out, { recursive: true, force: true });
 execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', join(dirname, 'tsconfig.json')], {
   stdio: 'inherit'
 });
+/* Claude 编码默认不提供（ADESK-US-226）；`AIAO_CODING=1` 时恢复。 */
+if (process.env.AIAO_CODING === '1') await writeFile(join(out, 'features.mjs'), 'export const CODING = true;\n');
 const core = join(dirname, 'src/core');
 const coreOut = join(out, 'core');
 await mkdir(coreOut);

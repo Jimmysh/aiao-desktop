@@ -29,17 +29,22 @@ export function forbiddenFolder(path, home = homedir()) {
 /** 标识只由位置决定，重启后不变，桌面的缓存才接得上；网络上只出现摘要，不出现路径。 */
 const idOf = path => createHash('sha256').update(`aiao-shared-folder\0${path}`).digest('hex').slice(0, 16);
 
-/** 检查一个文件夹能不能共享；能读到内容才算数，macOS 没给隐私授权时在这里就说清楚。 */
-export async function inspectFolder(path, home) {
+/**
+ * 检查一个文件夹能不能共享；能读到内容才算数。读不到时分清两种：
+ * `privacy` 是 macOS 没给隐私授权，要去系统设置里允许；`permission` 是这个账户本来就没有权限。
+ */
+export async function inspectFolder(path, home = homedir()) {
   if (typeof path !== 'string' || !isAbsolute(path)) throw failure('invalid');
   const real = await realpath(path).catch(() => {
     throw failure('missing');
   });
   if (!(await lstat(real)).isDirectory()) throw failure('not_directory');
-  const reason = forbiddenFolder(real, home && (await realpath(home)));
+  /* 主目录自己也可能是链接，要和真实路径比。 */
+  const reason = forbiddenFolder(real, await realpath(home).catch(() => home));
   if (reason) throw Object.assign(failure('forbidden'), { reason });
-  await readdir(real).catch(() => {
-    throw failure('permission');
+  await readdir(real).catch(error => {
+    const code = error.code === 'EPERM' && process.platform === 'darwin' ? 'privacy' : 'permission';
+    throw Object.assign(failure(code), { path: real });
   });
   return { id: idOf(real), path: real, name: basename(real) };
 }

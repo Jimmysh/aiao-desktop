@@ -171,12 +171,17 @@ async fn dispatch(
         return response.unwrap_or(Err(LOST));
     }
     let mut slot = service.lock().await;
-    // 看设置、换配对码、管理应用名单都不需要先启动服务：没有启动时同样临时起一个进程。
+    // 看设置、换配对码、管理共享的文件夹和应用都不需要先启动服务：没有启动时同样临时起一个进程。
     let temporary = slot.is_none()
         && matches!(
             action,
             "settings"
                 | "replace_code"
+                | "folder_add"
+                | "folder_change"
+                | "folder_remove"
+                | "folder_check"
+                | "folder_permission"
                 | "app_add"
                 | "app_remove"
                 | "app_choices"
@@ -195,8 +200,9 @@ async fn dispatch(
         "status" if slot.is_none() => return Ok(json!({})),
         _ if temporary || action == "start" => *slot = Some(Server::launch(runtime, tools)?),
         "status" | "settings" | "models" | "test_model" | "model_result" | "replace_code"
-        | "app_add" | "app_remove" | "app_choices" | "app_icons" | "screen_check"
-        | "screen_permission" | "screen_on" | "screen_off" => (),
+        | "folder_add" | "folder_change" | "folder_remove" | "folder_check"
+        | "folder_permission" | "app_add" | "app_remove" | "app_choices" | "app_icons"
+        | "screen_check" | "screen_permission" | "screen_on" | "screen_off" => (),
         _ => return Err("无效操作。"),
     }
     let server = slot.as_mut().ok_or("请先启动服务。")?;
@@ -334,11 +340,25 @@ async fn choose_apps() -> Vec<String> {
         .set_directory("/Applications")
         .add_filter("应用", &["app"])
         .pick_files()
-        .await
-        .unwrap_or_default();
-    files
+        .await;
+    paths(files)
+}
+
+/// 选要共享的文件夹；是不是能共享的位置由服务判断。
+#[tauri::command]
+async fn choose_folders() -> Vec<String> {
+    let folders = rfd::AsyncFileDialog::new()
+        .set_title("选择要共享的文件夹")
+        .pick_folders()
+        .await;
+    paths(folders)
+}
+
+fn paths(picked: Option<Vec<rfd::FileHandle>>) -> Vec<String> {
+    picked
+        .unwrap_or_default()
         .iter()
-        .filter_map(|file| file.path().to_str().map(str::to_owned))
+        .filter_map(|item| item.path().to_str().map(str::to_owned))
         .collect()
 }
 
@@ -350,7 +370,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             gateway,
             choose_projects,
-            choose_apps
+            choose_apps,
+            choose_folders
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -481,6 +502,11 @@ mod tests {
         for action in [
             "settings",
             "replace_code",
+            "folder_add",
+            "folder_change",
+            "folder_remove",
+            "folder_check",
+            "folder_permission",
             "app_add",
             "app_choices",
             "screen_check",

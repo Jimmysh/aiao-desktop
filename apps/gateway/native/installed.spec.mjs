@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { on, once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { sidecar } from '../test/sidecar.mjs';
 import { consoleFixture } from '../test/support/console-profile.mjs';
@@ -15,7 +16,7 @@ import { installer, output } from './release.mjs';
 const origin = 'https://desktop.aiao.io';
 
 test(
-  '只读挂载轻量 DMG，校验外部运行环境、本机复用、缓存和真实 SDK 替身对话',
+  '只读挂载轻量 DMG，校验外部运行环境、本机复用和缓存，共享一个文件夹；带编码的包再跑真实 SDK 替身对话',
   { timeout: process.env.MICA_CHECK_DOWNLOADS === '1' ? 3800000 : 120000 },
   async t => {
     const { cwd, env, authHeaders } = await modelFixture(t, textReply);
@@ -70,6 +71,10 @@ test(
         node: join(cache, manifest.node.executable, 'node'),
         claude: join(cache, manifest.claude.executable, 'claude')
       };
+      await share(t, runtime, tools, cwd);
+      /* 默认的包不带 Claude 编码（ADESK-US-226）；`AIAO_CODING=1` 打的包才有下面这些。 */
+      const { CODING } = await import(pathToFileURL(join(runtime, 'features.mjs')).href);
+      if (!CODING) return;
       await consoleFixture(cwd);
       await run(t, runtime, tools, cwd, { auth: 'local', apiKey: '', baseUrl: '' });
       assert.equal(authHeaders.length, 0);
@@ -85,6 +90,31 @@ test(
     }
   }
 );
+
+/** 用包内的程序共享一个文件夹，凭配对码读到里面的文件。 */
+async function share(t, runtime, tools, home) {
+  const folder = join(await realpath(home), 'Shared');
+  await mkdir(folder);
+  await writeFile(join(folder, 'notes.txt'), 'shared');
+  const env = { HOME: home, PATH: '/usr/bin:/bin' };
+  const service = await sidecar(t, join(runtime, 'native.mjs'), env, tools.node);
+  try {
+    assert.deepEqual((await service.send({ action: 'folder_add', paths: [folder] })).added, ['Shared']);
+    const { endpoint, code } = await service.send({ action: 'start', origin, port: 0, coding: false });
+    const authorized = token => ({ headers: { origin, Authorization: `Bearer ${token}` } });
+    const { token } = await (await fetch(`${endpoint}/pair`, { method: 'POST', ...authorized(code) })).json();
+    const { shares } = await (await fetch(`${endpoint}/files/v1/shares`, authorized(token))).json();
+    assert.deepEqual(
+      shares.map(({ name, writable }) => [name, writable]),
+      [['Shared', false]]
+    );
+    const query = new URLSearchParams({ share: shares[0].id, path: 'notes.txt' });
+    const content = await fetch(`${endpoint}/files/v1/content?${query}`, authorized(token));
+    assert.equal(await content.text(), 'shared');
+  } finally {
+    await service.close();
+  }
+}
 
 async function run(t, runtime, tools, home, credentials) {
   const service = await sidecar(

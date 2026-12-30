@@ -500,7 +500,8 @@ ui-collapsible-panel p {
 #apps.empty {
   grid-template-columns: 1fr;
 }
-#apps-hint {
+#apps-hint,
+#folders-hint {
   margin: 10px 0 18px;
 }
 #drop {
@@ -515,6 +516,30 @@ ui-collapsible-panel p {
   background: color-mix(in srgb, var(--page) 88%, transparent);
   font-size: 18px;
   pointer-events: none;
+}
+
+/* 远程文件夹 */
+#folders {
+  list-style: none;
+}
+#folders li .line > div:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+#folders strong,
+#folders small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#folders small {
+  color: var(--muted);
+  font-size: 12px;
+}
+#folders ui-segmented-control {
+  flex: 0 0 auto;
+}
+#folders .problem {
+  color: var(--bad);
 }
 
 /* 弹窗 */
@@ -551,7 +576,7 @@ ui-dialog-description {
   color: var(--muted);
   font-size: 13px;
 }
-#replace-form {
+.fields {
   display: grid;
   gap: 8px;
 }

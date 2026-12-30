@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path';
 import { randomFixedCode, strongFixedCode } from './core/pairing.mjs';
 import { SCREEN_HOURS, type ScreenApp } from './core/screen-share.mjs';
+import { folderName, MAX_FOLDERS, type SharedFolder } from './folders.mjs';
 
 /** Mica 记住的设置（ADESK-US-227）。模型 API Key 不在其中，它只在内存里。 */
 export interface Settings {
@@ -15,6 +16,8 @@ export interface Settings {
   /** 上次选的 Claude 编码认证方式；`off` 是没有启用编码。 */
   auth: 'off' | 'api' | 'local';
   baseUrl: string;
+  /** 共享的文件夹（ADESK-US-223）。 */
+  folders: SharedFolder[];
   /** 远程窗口的应用名单、时长和能不能操作。只是记住选择，开启仍要本人点。 */
   apps: ScreenApp[];
   hours: number;
@@ -35,9 +38,19 @@ function readApps(value: unknown): ScreenApp[] {
   return [...apps.values()].slice(0, MAX_APPS);
 }
 
+function readFolders(value: unknown): SharedFolder[] {
+  if (!Array.isArray(value)) return [];
+  const folders = new Map<string, SharedFolder>();
+  for (const row of value) {
+    if (text(row?.path, 4096) && isAbsolute(row.path) && folderName(row.name))
+      folders.set(row.path, { path: row.path, name: row.name, writable: row.writable === true });
+  }
+  return [...folders.values()].slice(0, MAX_FOLDERS);
+}
+
 /** 逐项校验：一项坏了只有那一项回到默认，不连累其余的。 */
 export function parseSettings(value: unknown): Settings {
-  const { code, origin, port, projectsRoot, auth, baseUrl, apps, hours, control } = (value ?? {}) as Partial<
+  const { code, origin, port, projectsRoot, auth, baseUrl, folders, apps, hours, control } = (value ?? {}) as Partial<
     Record<keyof Settings, unknown>
   >;
   return {
@@ -47,6 +60,7 @@ export function parseSettings(value: unknown): Settings {
     projectsRoot: text(projectsRoot, 4096) && isAbsolute(projectsRoot) ? projectsRoot : '',
     auth: auth === 'api' || auth === 'local' ? auth : 'off',
     baseUrl: text(baseUrl, 2048) ? baseUrl : '',
+    folders: readFolders(folders),
     apps: readApps(apps),
     hours: SCREEN_HOURS.find(allowed => allowed === hours) ?? 4,
     control: control === true

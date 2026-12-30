@@ -9,16 +9,19 @@
     <script defer src="app.js"></script>
   </head>
   <body>
-    <ui-tabs id="pages" default-value="windows" orientation="vertical">
+    <ui-tabs id="pages" default-value="folders" orientation="vertical">
       <header>
         <h1>
           <img alt="" height="34" src="mark.svg" width="34" />
           Mica
         </h1>
         <ui-tabs-list aria-label="Mica 的页面">
-          <ui-tabs-tab value="windows"><button tabindex="0" type="button">远程窗口</button></ui-tabs-tab>
+          <ui-tabs-tab value="folders"><button tabindex="0" type="button">远程文件夹</button></ui-tabs-tab>
+          <ui-tabs-tab value="windows"><button type="button">远程窗口</button></ui-tabs-tab>
           <ui-tabs-tab value="pairing"><button type="button">配对</button></ui-tabs-tab>
+          <!-- coding -->
           <ui-tabs-tab value="coding"><button type="button">Claude 编码</button></ui-tabs-tab>
+          <!-- /coding -->
           <ui-tabs-tab value="settings"><button type="button">设置</button></ui-tabs-tab>
           <ui-tabs-tab value="help"><button type="button">帮助</button></ui-tabs-tab>
         </ui-tabs-list>
@@ -46,6 +49,39 @@
           </div>
           <p>只下载缺少的组件，校验通过后保存在这台 Mac 上。准备期间请保持 Mica 打开。</p>
         </section>
+
+        <ui-tabs-panel value="folders">
+          <div class="title">
+            <div>
+              <h2>远程文件夹</h2>
+              <p>在网页桌面的「网络」里使用这台 Mac 上的文件夹。</p>
+            </div>
+            <ui-button id="folder-add" disabled>
+              <button class="primary" tabindex="0" type="button">添加文件夹…</button>
+            </ui-button>
+          </div>
+          <div class="card" id="folders-empty" hidden>
+            <strong>还没有共享文件夹</strong>
+            <p>配对过的桌面只看得到你添加在这里的文件夹。新添加的都是只读，需要时再改。</p>
+          </div>
+          <ul id="folders" aria-label="共享的文件夹"></ul>
+          <p id="folders-hint">把文件夹从「访达」拖进这个窗口，也能添加。</p>
+          <ui-collapsible>
+            <ui-collapsible-trigger>
+              <button aria-expanded="false" tabindex="0" type="button">对方能做什么？</button>
+            </ui-collapsible-trigger>
+            <ui-collapsible-panel hidden keep-mounted>
+              <p>
+                只读时能浏览、搜索和下载。可读写时还能保存、上传、改名、移动和删除，也能初始化
+                Git、提交、推送和拉取，不会每次都来问你。
+              </p>
+              <p>
+                密钥文件只显示名字，不能打开；指向文件夹外面的链接打不开。改权限和移除当场生效。移除只是不再共享，不会删除这台
+                Mac 上的文件。
+              </p>
+            </ui-collapsible-panel>
+          </ui-collapsible>
+        </ui-tabs-panel>
 
         <ui-tabs-panel value="windows">
           <div class="title">
@@ -165,13 +201,14 @@
           <ol>
             <li>
               在这台 Mac 的浏览器里打开网页桌面。第一次用时，先到「设置 →
-              网络」添加目标：填上面的连接地址，勾选「远程窗口」。
+              网络」添加目标：填上面的连接地址，勾选「文件管理」和「远程窗口」。
             </li>
-            <li>打开「远程窗口」，点右上角的「网关」；从顶栏的「网关」进入也可以。</li>
+            <li>从顶栏的「网关」进入配对。在「访达」的「网络」或「远程窗口」里也可以。</li>
             <li>选刚添加的目标，填入配对码，点「连接」。以后打开桌面就会自动连上。</li>
           </ol>
         </ui-tabs-panel>
 
+        <!-- coding -->
         <ui-tabs-panel value="coding">
           <div class="title">
             <div>
@@ -296,6 +333,7 @@
             </div>
           </section>
         </ui-tabs-panel>
+        <!-- /coding -->
 
         <ui-tabs-panel value="settings">
           <div class="title">
@@ -354,10 +392,10 @@
                 <button aria-expanded="false" tabindex="0" type="button">首次启动需要下载什么？</button>
               </ui-collapsible-trigger>
               <ui-collapsible-panel hidden keep-mounted>
-                <p>
-                  优先使用签名、版本和架构匹配的本机 Node.js。没有兼容版本时才下载。启用 Claude 编码时，Claude Code
-                  也是这样。两者合计最多约 185 MiB。
-                </p>
+                <p>只需要 Node.js。优先使用签名、版本和架构匹配的本机 Node.js，没有兼容版本时才下载。</p>
+                <!-- coding -->
+                <p>启用 Claude 编码时，Claude Code 也是这样。两者合计最多约 185 MiB。</p>
+                <!-- /coding -->
                 <p>
                   系统时区在中国大陆时先用国内镜像（npmmirror、华为云），其他地区先用 nodejs.org 和 npm
                   官方仓库。太慢或中断会自动换源，接着已下载的部分继续。无论从哪里下载，内容都要与安装包内的校验值一致。
@@ -365,6 +403,7 @@
                 <p>不会覆盖已有安装。下载失败时，请检查网络和可用磁盘空间，再点「重试」。</p>
               </ui-collapsible-panel>
             </ui-collapsible>
+            <!-- coding -->
             <ui-collapsible>
               <ui-collapsible-trigger>
                 <button aria-expanded="false" tabindex="0" type="button">如何设置 Base URL？</button>
@@ -393,16 +432,19 @@
                 <p>仅检测当前用户默认位置的 Console 档案。网关不读取登录令牌，也不会把个人设置或登录信息交给桌面。</p>
               </ui-collapsible-panel>
             </ui-collapsible>
+            <!-- /coding -->
             <ui-collapsible>
               <ui-collapsible-trigger>
-                <button aria-expanded="false" tabindex="0" type="button">设置、项目和历史保存在哪里？</button>
+                <button aria-expanded="false" tabindex="0" type="button">设置保存在哪里？</button>
               </ui-collapsible-trigger>
               <ui-collapsible-panel hidden keep-mounted>
-                <p>配对码、应用名单和其他设置在 ~/.aiao-gateway/mica.json，只有你能读。模型 API Key 不保存。</p>
+                <p>配对码、共享的文件夹、应用名单和其他设置在 ~/.aiao-gateway/mica.json，只有你能读。</p>
+                <!-- coding -->
                 <p>
-                  使用 Git 项目需要本机安装 Git，仓库至少有一次提交。会话保存在 ~/.aiao-gateway/history 和
-                  ~/.claude/projects 下。停止服务不会删除历史。
+                  模型 API Key 不保存。使用 Git 项目需要本机安装 Git，仓库至少有一次提交。会话保存在
+                  ~/.aiao-gateway/history 和 ~/.claude/projects 下。停止服务不会删除历史。
                 </p>
+                <!-- /coding -->
               </ui-collapsible-panel>
             </ui-collapsible>
           </div>
@@ -410,7 +452,7 @@
       </main>
     </ui-tabs>
 
-    <div id="drop" aria-hidden="true" hidden><strong>松开即可添加应用</strong></div>
+    <div id="drop" aria-hidden="true" hidden><strong id="drop-text"></strong></div>
 
     <ui-dialog id="picker">
       <ui-dialog-backdrop hidden></ui-dialog-backdrop>
@@ -434,6 +476,37 @@
       </ui-dialog-content>
     </ui-dialog>
 
+    <ui-dialog id="renaming">
+      <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="dialog" hidden>
+        <ui-dialog-title>改名</ui-dialog-title>
+        <ui-dialog-description>只改桌面看到的名称，这台 Mac 上的文件夹不变。</ui-dialog-description>
+        <form class="fields" id="rename-form" autocomplete="off" novalidate>
+          <label for="folder-name">桌面上的名称</label>
+          <input id="folder-name" maxlength="100" spellcheck="false" tabindex="0" />
+          <p class="bad" id="folder-name-error" role="alert"></p>
+          <div class="row end">
+            <ui-dialog-close><button tabindex="0" type="button">取消</button></ui-dialog-close>
+            <ui-button id="rename-now"><button class="primary" tabindex="0" type="submit">改名</button></ui-button>
+          </div>
+        </form>
+      </ui-dialog-content>
+    </ui-dialog>
+
+    <ui-dialog id="allowing">
+      <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="dialog" hidden>
+        <ui-dialog-title id="allow-title"></ui-dialog-title>
+        <ui-dialog-description>
+          对方能修改和删除里面的文件，包括这个文件夹里将来会运行的代码和脚本，不会每次都来问你。只在你信任已配对的桌面时允许。
+        </ui-dialog-description>
+        <div class="row end">
+          <ui-dialog-close><button tabindex="0" type="button">保持只读</button></ui-dialog-close>
+          <ui-button id="allow-now"><button class="danger" tabindex="0" type="button">允许修改</button></ui-button>
+        </div>
+      </ui-dialog-content>
+    </ui-dialog>
+
     <ui-dialog id="replacing">
       <ui-dialog-backdrop hidden></ui-dialog-backdrop>
       <ui-dialog-content class="dialog" hidden>
@@ -441,7 +514,7 @@
         <ui-dialog-description>
           旧码立即失效，现在连接的桌面会断开，要用新码重新配对一次。正在开启的远程窗口也会关闭。
         </ui-dialog-description>
-        <form id="replace-form" autocomplete="off" novalidate>
+        <form class="fields" id="replace-form" autocomplete="off" novalidate>
           <label for="custom">新的配对码</label>
           <input
             id="custom"

@@ -49,7 +49,7 @@ async function component(arch, url, file, member, version, checksum, ...integrit
 
 async function stageRuntime(runtime, arch) {
   await mkdir(runtime, { recursive: true });
-  for (const name of ['native.mjs', 'config.mjs', 'settings.mjs', 'core', 'LICENSE']) {
+  for (const name of ['native.mjs', 'config.mjs', 'settings.mjs', 'folders.mjs', 'features.mjs', 'core', 'LICENSE']) {
     await cp(join(gateway, name), join(runtime, name), { recursive: true });
   }
   for (const [name, version] of Object.entries(dependencies)) {

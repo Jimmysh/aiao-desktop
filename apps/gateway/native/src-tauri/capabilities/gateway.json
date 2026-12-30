@@ -1,7 +1,13 @@
 {
-  "description": "仅包内主窗口可以管理本机网关、选择 Git 项目目录和要共享的应用。",
+  "description": "仅包内主窗口可以管理本机网关、选择 Git 项目目录、要共享的应用和文件夹。",
   "identifier": "gateway",
   "local": true,
-  "permissions": ["allow-gateway", "allow-choose-projects", "allow-choose-apps", "core:event:allow-listen"],
+  "permissions": [
+    "allow-gateway",
+    "allow-choose-projects",
+    "allow-choose-apps",
+    "allow-choose-folders",
+    "core:event:allow-listen"
+  ],
   "windows": ["main"]
 }

@@ -6,6 +6,8 @@ const logins = {
   unsupported: '已检测到 Claude Code 登录，但不是网关可用的 Console 档案。',
   unknown: '无法检测本机登录。'
 };
+/** 这一份界面带着 Claude 编码；默认构建换成 `coding-off.js`。 */
+export const available = true;
 let login;
 let editing = false;
 /** 由入口给出：准备 Claude Code，以及带着新设置重启服务。 */

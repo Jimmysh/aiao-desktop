@@ -10,6 +10,8 @@ import { modelBase, operatorGateway, type Gateway } from './core/operator.mjs';
 import { randomFixedCode, strongFixedCode } from './core/pairing.mjs';
 import { screenHost } from './core/screen-host.mjs';
 import { createScreenShare, type ScreenShare } from './core/screen-share.mjs';
+import { CODING } from './features.mjs';
+import { folderDesk } from './folders.mjs';
 import { loadSettings, MAX_APPS, parseSettings, saveSettings, type Settings } from './settings.mjs';
 
 type Request = Record<string, unknown>;
@@ -30,6 +32,12 @@ try {
   settings = parseSettings({});
   unsaved = true;
 }
+
+/** 共享清单也不随网关创建：没有启动服务时一样能看、能改。 */
+const folders = folderDesk(
+  () => settings.folders,
+  next => remember({ folders: next })
+);
 
 /** 只采信宿主校验过的 CLI 的状态分类，不将账号信息、输出或错误写入 IPC。 */
 function loginStatus(cwd: string, isolated: boolean): Promise<'none' | 'console' | 'unsupported' | 'unknown'> {
@@ -102,8 +110,7 @@ async function start(request: Request) {
   const auth = request.auth ?? settings.auth;
   const { apiKey = '', baseUrl = auth === 'api' ? settings.baseUrl : '' } = request;
   if (typeof origin !== 'string') return { error: '请检查桌面来源。' };
-  const coding = request.coding !== false && auth !== 'off';
-  if (!coding && !screen) return { error: '此安装包缺少远程窗口采集组件，请启用 Claude 编码。' };
+  const coding = CODING && request.coding !== false && auth !== 'off';
   const provider = coding ? await credentials({ auth, apiKey, baseUrl }) : undefined;
   if (provider && 'error' in provider) return provider;
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 0 || port > 65535) return { error: '端口无效。' };
@@ -128,14 +135,16 @@ async function start(request: Request) {
       loopbackPort: port,
       projectsRoot: config.projectsRoot,
       screen,
-      ...codingHistoryOptions({})
+      folders: folders.shared,
+      ...(CODING && codingHistoryOptions({}))
     });
     service.issue();
+    await folders.check();
     await remember({
       origin,
       /* 0 是让系统挑端口，只有测试这么用。 */
       ...(port && { port }),
-      ...(request.auth !== undefined && { auth: coding ? (auth as 'api' | 'local') : 'off' }),
+      ...(CODING && request.auth !== undefined && { auth: coding ? (auth as 'api' | 'local') : 'off' }),
       ...(coding && { baseUrl: provider?.baseUrl ?? '', projectsRoot: config.projectsRoot ?? '' })
     }).catch(() => {
       unsaved = true;
@@ -284,6 +293,34 @@ const screenActions: Record<string, (share: ScreenShare, request: Request) => Pr
     )
 };
 
+const PRIVACY = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders';
+
+/** 文件夹只在这里共享和取消：网络侧没有对应的接口。返回空表示照常回服务状态。 */
+const folderActions: Record<string, (request: Request) => Promise<object | undefined>> = {
+  async folder_add({ paths }) {
+    const result = await folders.add(ids(paths));
+    return { ...status(), ...result };
+  },
+  async folder_change({ path, name, writable }) {
+    const error = await folders.change(path, { name, writable });
+    return error ? { error } : undefined;
+  },
+  async folder_remove({ path }) {
+    await folders.remove(path);
+    return undefined;
+  },
+  async folder_check() {
+    await folders.check();
+    return undefined;
+  },
+  folder_permission: () =>
+    new Promise(resolve => {
+      execFile('/usr/bin/open', [PRIVACY], error =>
+        resolve(error ? { error: '无法打开系统设置，请手动前往「隐私与安全性 → 文件与文件夹」。' } : undefined)
+      );
+    })
+};
+
 async function replaceCode({ code = randomFixedCode() }: Request): Promise<Failure | undefined> {
   if (!strongFixedCode(code))
     return { error: '配对码要有 16 到 64 位，只用字母、数字、下划线和连字符，并且至少有 8 个不同的字符。' };
@@ -296,7 +333,8 @@ function status() {
   const { code, ...saved } = settings;
   return {
     code,
-    settings: saved,
+    settings: { ...saved, folders: folders.view() },
+    coding: CODING,
     ...(unsaved && { unsaved }),
     ...(gateway && {
       endpoint: gateway.url,
@@ -315,10 +353,12 @@ function status() {
 async function handle(request: Request): Promise<object> {
   const action = String(request.action);
   if (action === 'status' || action === 'settings') return status();
-  if (action === 'models' || action === 'test_model') return diagnostic(request);
-  if (action === 'model_result' && gateway)
-    return checking ? { pending: true } : (lastCheck ?? { error: '请先检查模型。' });
-  if (action === 'auth') return { login: await detect() };
+  if (CODING) {
+    if (action === 'models' || action === 'test_model') return diagnostic(request);
+    if (action === 'model_result' && gateway)
+      return checking ? { pending: true } : (lastCheck ?? { error: '请先检查模型。' });
+    if (action === 'auth') return { login: await detect() };
+  }
   if (action === 'start' && !gateway) {
     const result = await start(request);
     if ('error' in result) return result;
@@ -326,6 +366,7 @@ async function handle(request: Request): Promise<object> {
     return status();
   }
   if (action === 'replace_code') return (await replaceCode(request)) ?? status();
+  if (Object.hasOwn(folderActions, action)) return (await folderActions[action](request)) ?? status();
   if (!screen || !Object.hasOwn(screenActions, action)) return { error: '当前状态不支持此操作。' };
   return (await screenActions[action](screen, request)) ?? status();
 }

@@ -2,10 +2,10 @@ import {
   ask,
   change,
   current,
+  element,
   field,
   focusButton,
   invoke,
-  listen,
   onAction,
   setText,
   showNotice,
@@ -26,12 +26,6 @@ let chosen = false;
 
 const mode = () => field('screen-mode').value === 'control';
 const shared = () => current().settings?.apps ?? [];
-
-function element(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
 
 /** 装饰用的图标：名称就在旁边，读屏不念图。 */
 function picture(id, large) {
@@ -129,7 +123,8 @@ watch(({ endpoint, screen, settings }) => {
   showMissing();
 });
 
-async function check() {
+/** 查一次两项系统授权。 */
+export async function check() {
   const result = await ask('screen_check');
   if (result.error) return;
   granted = result;
@@ -169,15 +164,15 @@ for (const id of ['screen-mode', 'screen-hours'])
 onAction('screen-permission', () => change('screen_permission'));
 onAction('control-permission', () => change('screen_permission', { input: true }));
 
-/** 拖进来、从访达选、从列表点，最后都走这里。 */
-async function addApps(request) {
+/** 拖进来、从访达选、从列表点，最后都走这里；返回要告诉本人的话。 */
+export async function addApps(request) {
   const { error, added, ignored } = await change('app_add', request);
-  if (error) return;
+  if (error) return '';
   const parts = [
     added.length && `已添加 ${added.join('、')}。`,
     ignored && `${ignored} 项不能添加：只支持应用，终端、密码管理软件和系统设置除外。`
   ];
-  showNotice(parts.filter(Boolean).join('') || '已经在名单里了。');
+  return parts.filter(Boolean).join('') || '已经在名单里了。';
 }
 
 let choices = [];
@@ -215,7 +210,7 @@ function row(app) {
   };
   button.addEventListener('click', async () => {
     if (button.getAttribute('aria-pressed') === 'true') await change('app_remove', { id: app.id });
-    else await addApps({ ids: [app.id] });
+    else showNotice(await addApps({ ids: [app.id] }));
     show();
   });
   show();
@@ -257,18 +252,5 @@ onAction('browse', async () => {
   const paths = await invoke('choose_apps');
   if (!paths.length) return;
   field('picker').open = false;
-  await addApps({ paths });
+  showNotice(await addApps({ paths }));
 });
-
-const drop = field('drop');
-void listen('tauri://drag-enter', ({ payload }) => (drop.hidden = !payload.paths?.length));
-void listen('tauri://drag-leave', () => (drop.hidden = true));
-void listen('tauri://drag-drop', ({ payload }) => {
-  drop.hidden = true;
-  if (!payload.paths?.length || !current().settings) return;
-  field('picker').open = false;
-  field('pages').value = 'windows';
-  void addApps({ paths: payload.paths });
-});
-
-export { check };

@@ -21,7 +21,8 @@ import {
   value,
   watch
 } from './bridge.js';
-import { connect, readOffer } from './coding.js';
+import { available, connect, readOffer } from './coding.js';
+import './drop.js';
 import './pairing.js';
 import { check } from './windows.js';
 
@@ -139,7 +140,8 @@ async function prepare(coding) {
 
 /** 打开 Mica 就启动服务，配对过的桌面随即能连上。远程窗口不会自己开启。 */
 async function resume() {
-  if (current().settings.auth !== 'local' || !(await prepare(true))) return showError(await start({ coding: false }));
+  if (!available || current().settings.auth !== 'local' || !(await prepare(true)))
+    return showError(await start({ coding: false }));
   const reason = await start({});
   if (!reason) return;
   const other = await start({ coding: false });
@@ -161,6 +163,7 @@ connect({ prepare, restart });
 onAction('retry', boot);
 void listen('runtime-progress', showProgress).then(boot, boot);
 /* 还没准备好时先不取，宿主会留着，准备好之后再读。 */
-void listen('provider-offer', () => current().settings && readOffer()).catch(() =>
-  showError('无法接收外部地址，请在「Claude 编码」里手动填写 Base URL。')
-);
+if (available)
+  void listen('provider-offer', () => current().settings && readOffer()).catch(() =>
+    showError('无法接收外部地址，请在「Claude 编码」里手动填写 Base URL。')
+  );

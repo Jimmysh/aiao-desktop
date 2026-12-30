@@ -5,6 +5,11 @@ export const listen = (name, run) => event.listen(name, run, { target: 'main' })
 export const field = id => document.getElementById(id);
 export const value = id => field(id).value.trim();
 export const focusButton = id => field(id).querySelector('button').focus();
+export function element(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
 /** 点按钮；返回的任务完成前，按钮保持忙碌。 */
 export const onAction = (id, run) =>
   field(id).addEventListener('action', action => {
@@ -59,6 +64,13 @@ export async function refresh() {
   if (status.error) showError(status.error);
   const next = status.settings ? status : await ask('settings');
   if (asked === changes && next.settings) update(next);
+}
+
+/** 只是重新核对，不是本人的操作：不收起正在显示的结果，也不盖掉期间发生的改变。 */
+export async function recheck(action) {
+  const asked = changes;
+  const result = await ask(action);
+  if (asked === changes && result.settings) update(result);
 }
 
 /** 改变状态的操作：成功后立即刷新界面，失败时说明原因；`quiet` 时原因留给调用方说。 */

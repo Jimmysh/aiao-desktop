@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, realpath, rename, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -26,14 +26,15 @@ const [TextEdit, WeChat] = [
 ];
 const FIXED = /^(?:[2-9A-HJKMNP-Z]{4}-){3}[2-9A-HJKMNP-Z]{4}$/u;
 
+/** 恢复了 Claude 编码的构建。 */
 async function setup(t) {
-  const { env, cli } = await fixture(t);
+  const { env, cli } = await fixture(t, { coding: true });
   return sidecar(t, join(cli, '../native.mjs'), env);
 }
 
 /** 带替身采集程序的 Mica 服务；`launch` 再调用一次就是退出后重新打开。 */
-async function mica(t) {
-  const { env, cli, state } = await fixture(t);
+async function mica(t, options) {
+  const { env, cli, state } = await fixture(t, options);
   const launch = async mode => {
     const { path } = await screenHelper(t, mode);
     return sidecar(t, join(cli, '../native.mjs'), { ...env, MICA_SCREEN_PATH: path });
@@ -43,7 +44,7 @@ async function mica(t) {
       method: path === '/pair' ? 'POST' : 'GET',
       headers: { origin, Authorization: `Bearer ${token}` }
     });
-  return { launch, request, file: join(state, 'mica.json') };
+  return { launch, request, state, file: join(state, 'mica.json') };
 }
 
 test('启动前只读模型目录；确认后仅测试目录中的模型，不回传回复或供应商错误正文', { timeout: 20000 }, async t => {
@@ -115,6 +116,7 @@ test('配对码长期有效：可以反复配对，重新打开也不变；本�
     projectsRoot: '',
     auth: 'off',
     baseUrl: '',
+    folders: [],
     apps: [],
     hours: 4,
     control: false
@@ -158,7 +160,7 @@ test('配对码长期有效：可以反复配对，重新打开也不变；本�
 });
 
 test('设置坏了一项只影响那一项；API Key 不落盘；写不下来时说明', { timeout: 15000 }, async t => {
-  const { launch, file } = await mica(t);
+  const { launch, file } = await mica(t, { coding: true });
   const code = 'fixture-stored-code';
   await writeFile(
     file,
@@ -168,6 +170,7 @@ test('设置坏了一项只影响那一项；API Key 不落盘；写不下来时
       port: 80,
       projectsRoot: 'relative',
       auth: 'other',
+      folders: [{ path: 'relative', name: 'a' }, { path: '/nonexistent', name: 'a/b' }, null],
       apps: [TextEdit, { id: 1 }, null, TextEdit],
       hours: 3,
       control: true
@@ -182,6 +185,7 @@ test('设置坏了一项只影响那一项；API Key 不落盘；写不下来时
     projectsRoot: '',
     auth: 'off',
     baseUrl: '',
+    folders: [],
     apps: [TextEdit],
     hours: 4,
     control: true
@@ -259,6 +263,171 @@ test(
   }
 );
 
+/** 用配对码换一个凭据，之后直接请求共享文件夹的接口。 */
+async function client(request, service) {
+  const { token } = await (await request(service, '/pair', service.code)).json();
+  const headers = { origin: settings.origin, Authorization: `Bearer ${token}` };
+  const call = (operation, query = {}, init = {}) =>
+    fetch(`${service.endpoint}/files/v1/${operation}?${new URLSearchParams(query)}`, {
+      ...init,
+      headers: { ...headers, ...init.headers }
+    });
+  return { call, shares: async () => (await (await call('shares')).json()).shares };
+}
+
+test('共享文件夹：默认只读，能改名和改权限，当场生效；重新打开还在；凭配对码才能访问', { timeout: 20000 }, async t => {
+  const { launch, request, state, file } = await mica(t);
+  const site = join(await realpath(state), 'Site');
+  await mkdir(site);
+  await writeFile(join(site, 'notes.txt'), 'first');
+  const first = await launch();
+  const added = await first.send({ action: 'folder_add', paths: [site] });
+  assert.deepEqual([added.added, added.refused], [['Site'], []]);
+  assert.deepEqual(added.settings.folders, [{ path: site, name: 'Site', writable: false, state: 'ready' }]);
+  assert.match((await first.send({ action: 'folder_add', paths: [site] })).refused[0], /已经共享/u);
+  for (const name of ['', ' a', 'a/b', 7, 'x'.repeat(101)])
+    assert.match((await first.send({ action: 'folder_change', path: site, name })).error, /名称/u);
+  assert.ok((await first.send({ action: 'folder_change', path: site, writable: 'yes' })).error);
+  assert.ok((await first.send({ action: 'folder_change', path: '/elsewhere', name: 'a' })).error);
+  await first.send({ action: 'folder_change', path: site, name: '网站' });
+  await first.close();
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).folders, [{ path: site, name: '网站', writable: false }]);
+
+  const { send, close } = await launch();
+  const service = await send({ action: 'start', port: 0 });
+  assert.equal(service.settings.folders[0].state, 'ready');
+  assert.equal(
+    (await fetch(`${service.endpoint}/files/v1/shares`, { headers: { origin: settings.origin } })).status,
+    401
+  );
+  const { call, shares } = await client(request, service);
+  const [{ id, ...share }] = await shares();
+  assert.deepEqual(share, { name: '网站', writable: false });
+  const put = body =>
+    call('content', { share: id, path: 'new.txt' }, { method: 'PUT', body, headers: { 'If-None-Match': '*' } });
+  assert.equal((await put('no')).status, 403);
+  await send({ action: 'folder_change', path: site, writable: true });
+  assert.equal((await put('yes')).status, 201);
+  assert.equal(await readFile(join(site, 'new.txt'), 'utf8'), 'yes');
+
+  /* 正在上传时停止服务：不留半个文件。 */
+  let uploading = true;
+  async function* endless() {
+    while (uploading) {
+      yield new Uint8Array(65536);
+      await delay(2);
+    }
+  }
+  const upload = call(
+    'content',
+    { share: id, path: 'big.bin' },
+    { method: 'PUT', body: endless(), duplex: 'half', headers: { 'If-None-Match': '*' } }
+  ).then(
+    response => response.status,
+    () => 'broken'
+  );
+  for (let left = 400; (await readdir(site)).length < 3; left--) {
+    assert.ok(left, '上传没有开始');
+    await delay(5);
+  }
+  await close();
+  assert.notEqual(await upload, 201);
+  /* 请求断了，数据源不会自己停；不停它，测试进程退不出。 */
+  uploading = false;
+  assert.deepEqual((await readdir(site)).sort(), ['new.txt', 'notes.txt']);
+
+  const third = await launch();
+  const again = await client(request, await third.send({ action: 'start', port: 0 }));
+  assert.deepEqual(await again.shares(), [{ id, name: '网站', writable: true }]);
+  assert.deepEqual((await third.send({ action: 'folder_remove', path: site })).settings.folders, []);
+  assert.deepEqual(await again.shares(), []);
+  await third.close();
+});
+
+test(
+  '不能共享的位置说明原因；读不到的不给桌面，恢复后自己可用；换成别处的链接不跟过去',
+  { timeout: 20000 },
+  async t => {
+    const { launch, request, state } = await mica(t);
+    const root = await realpath(state);
+    const [closed, moved, app] = ['closed', 'moved', 'Tool.app'].map(name => join(root, name));
+    const mail = join(root, 'home/Library/Mail');
+    await Promise.all([closed, moved, app, mail].map(path => mkdir(path, { recursive: true })));
+    await writeFile(join(root, 'file'), '');
+    await chmod(closed, 0);
+    t.after(() => chmod(closed, 0o700).catch(() => undefined));
+    const { send, close } = await launch();
+    const { refused, added } = await send({
+      action: 'folder_add',
+      paths: ['/', root, '/Library', mail, join(root, 'file'), join(root, 'gone'), app]
+    });
+    assert.deepEqual(added, []);
+    for (const [index, reason] of [
+      /整个磁盘/u,
+      /个人文件夹/u,
+      /系统文件夹/u,
+      /资源库/u,
+      /不是文件夹/u,
+      /找不到/u,
+      /远程窗口/u
+    ].entries())
+      assert.match(refused[index], reason);
+    const both = await send({ action: 'folder_add', paths: [closed, moved] });
+    assert.deepEqual(both.added, ['closed', 'moved']);
+    const states = ({ settings: { folders } }) => folders.map(folder => folder.state);
+    assert.deepEqual(states(both), ['permission', 'ready']);
+    const service = await send({ action: 'start', port: 0 });
+    const { shares } = await client(request, service);
+    assert.deepEqual(
+      (await shares()).map(({ name }) => name),
+      ['moved']
+    );
+    await chmod(closed, 0o700);
+    assert.deepEqual(states(await send({ action: 'folder_check' })), ['ready', 'ready']);
+    assert.deepEqual(
+      (await shares()).map(({ name }) => name),
+      ['closed', 'moved']
+    );
+    assert.match((await send({ action: 'folder_change', path: moved, name: 'CLOSED' })).error, /同名/u);
+    await rename(moved, join(root, 'elsewhere'));
+    await symlink(join(root, 'elsewhere'), moved);
+    assert.deepEqual(states(await send({ action: 'folder_check' })), ['ready', 'missing']);
+    assert.deepEqual(
+      (await shares()).map(({ name }) => name),
+      ['closed']
+    );
+    await close();
+  }
+);
+
+test('Claude 编码暂停：绕过界面也用不了；旧的编码配置原样留着', { timeout: 15000 }, async t => {
+  const { launch, request, file } = await mica(t);
+  const old = { code: 'fixture-stored-code', auth: 'api', baseUrl: 'https://models.example', projectsRoot: '/tmp' };
+  await writeFile(file, JSON.stringify(old));
+  const { send, close } = await launch();
+  for (const action of ['auth', 'models', 'test_model', 'model_result'])
+    assert.ok((await send({ ...settings, action, model: 'a' })).error, action);
+  const service = await send({ ...settings, projectsRoot: '/tmp' });
+  assert.deepEqual([service.coding, service.auth], [false, 'off']);
+  const { token } = await (await request(service, '/pair', service.code)).json();
+  const socket = new WebSocket(`${service.endpoint.replace(/^http/u, 'ws')}/chat`, { origin: settings.origin });
+  t.after(() => socket.terminate());
+  await once(socket, 'open');
+  socket.send(JSON.stringify({ kind: 'auth', token }));
+  const next = async () => JSON.parse((await once(socket, 'message'))[0]);
+  const ready = await next();
+  assert.equal(ready.folders, true);
+  assert.ok(!ready.models && !ready.projects && !ready.overlay, JSON.stringify(ready));
+  socket.send(JSON.stringify({ kind: 'chat', requestId: 'a', text: 'hello' }));
+  const answer = once(socket, 'message').then(([data]) => JSON.parse(data).kind);
+  const closed = once(socket, 'close').then(() => 'closed');
+  assert.match(await Promise.race([answer, closed]), /error|closed/u);
+  await send({ action: 'replace_code' });
+  const kept = JSON.parse(await readFile(file, 'utf8'));
+  assert.deepEqual([kept.auth, kept.baseUrl, kept.projectsRoot], [old.auth, old.baseUrl, old.projectsRoot]);
+  await close();
+});
+
 test('本机启动拒绝不安全的来源、模型地址、空凭据、非法端口和目录，不回显输入', { timeout: 15000 }, async t => {
   const { send, close } = await setup(t);
   for (const change of [
@@ -280,7 +449,7 @@ test('本机启动拒绝不安全的来源、模型地址、空凭据、非法�
 });
 
 test('认证探测只返回分类；本机模式启动前复查 Console，不接受自定义地址或订阅登录', { timeout: 15000 }, async t => {
-  const { env, cli } = await fixture(t);
+  const { env, cli } = await fixture(t, { coding: true });
   const bin = join(env.HOME, 'runtime');
   await mkdir(bin, { recursive: true });
   const probe = (profile, regular = profile) =>

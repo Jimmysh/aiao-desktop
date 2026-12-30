@@ -7,20 +7,22 @@ import { fixture } from '../artifact.mjs';
 import { sidecar } from '../sidecar.mjs';
 import { screenHelper } from './screen-helper.mjs';
 
-const ui = new URL('../../../../dist/apps/gateway-ui/', import.meta.url);
+const dist = new URL('../../../../dist/apps/', import.meta.url);
 const conf = new URL('../../native/src-tauri/tauri.conf.json', import.meta.url);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
 /**
  * 在 Chromium 里打开 Mica 的界面，服务是真的 `native.mjs`，采集程序是替身。这里顶替 Rust 宿主：
  * 没启动时临时起一个进程办完就结束，启动后一直用同一个（见 `src-tauri/src/main.rs` 的 `dispatch`）。
+ * `coding` 为真时界面和服务都带着 Claude 编码（ADESK-US-226 的恢复开关）。
  * `answer` 先看一眼请求，返回非空就用它作答；`requests` 是收到过的动作。
  */
 export async function micaPage(
   t,
-  { answer = () => undefined, viewport = { width: 900, height: 680 }, colorScheme } = {}
+  { answer = () => undefined, coding = false, viewport = { width: 900, height: 680 }, colorScheme } = {}
 ) {
-  const { env, cli } = await fixture(t);
+  const ui = new URL(coding ? 'gateway-ui-coding/' : 'gateway-ui/', dist);
+  const { env, cli, state } = await fixture(t, { coding });
   const { path } = await screenHelper(t);
   const launch = () => sidecar(t, join(cli, '../native.mjs'), { ...env, MICA_SCREEN_PATH: path });
   let service;
@@ -93,6 +95,7 @@ export async function micaPage(
     button,
     errors,
     requests,
+    state,
     /** 直接问正在运行的服务，不经界面。 */
     ask: request => (queue = queue.then(() => dispatch(request))),
     actions: () => requests.map(request => request.action),
