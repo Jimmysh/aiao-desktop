@@ -20,7 +20,8 @@ export async function sidecar(t, script, env, executable = process.execPath) {
     },
     async close() {
       child.stdin.end();
-      assert.deepEqual(await exit, [0, null]);
+      const [code, signal] = await exit;
+      assert.ok(code === 0, `Sidecar exited with ${code ?? signal}: ${errors}`);
       assert.ok(!errors.includes('fixture-secret'));
     }
   };

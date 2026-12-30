@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync } from 'node:fs';
-import { cp, glob, mkdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { cp, glob, mkdir, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { digest, installer, output, root, targets } from './release.mjs';
 
@@ -49,7 +49,11 @@ async function component(arch, url, file, member, version, checksum, ...integrit
 
 async function stageRuntime(runtime, arch) {
   await mkdir(runtime, { recursive: true });
-  for (const name of ['native.mjs', 'config.mjs', 'settings.mjs', 'folders.mjs', 'features.mjs', 'core', 'LICENSE']) {
+  /* 除了命令行版的入口和管理页都带上：漏掉一个，安装后服务就起不来。 */
+  const modules = (await readdir(gateway)).filter(
+    name => name.endsWith('.mjs') && !['cli.mjs', 'admin.mjs'].includes(name)
+  );
+  for (const name of [...modules, 'core', 'LICENSE']) {
     await cp(join(gateway, name), join(runtime, name), { recursive: true });
   }
   for (const [name, version] of Object.entries(dependencies)) {
