@@ -38,7 +38,7 @@ capabilities: [rx:US-212, rx:US-023]
 - Finder 界面，由 [ADESK-US-219](ADESK-US-219-remote-files.md) 承接；Git 接口，由 [ADESK-US-225](ADESK-US-225-remote-folder-git.md) 承接。
 - 多人同时编辑、自动合并、多用户权限。
 - 在网关里运行 RxDB，或把整个文件夹复制到本地。
-- 跨公网访问，WebDAV 和 SMB。
+- 跨公网访问和 SMB。WebDAV 由 [ADESK-US-228](ADESK-US-228-webdav-mount.md) 承接。
 
 ## 交付阶段
 

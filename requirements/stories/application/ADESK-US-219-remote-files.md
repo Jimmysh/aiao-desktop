@@ -37,7 +37,7 @@ capabilities: [rx:US-212]
 ### Out of Scope
 
 - 共享设置、接口与同步规则，由 [ADESK-US-223](ADESK-US-223-remote-folder-sharing-and-sync.md) 承接；用 Aiao Code 打开由 [ADESK-US-224](ADESK-US-224-remote-folder-in-aiao-code.md) 承接；Git 由 [ADESK-US-225](ADESK-US-225-remote-folder-git.md) 承接。
-- 让 macOS 自带的 Finder 挂载这个共享（WebDAV、SMB）：WebDAV 是否另立故事待负责人决定，见 [D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能)。
+- 让 macOS 自带的 Finder 挂载这个共享（WebDAV、SMB）：WebDAV 由 [ADESK-US-228](ADESK-US-228-webdav-mount.md) 承接，SMB 不做。
 - 删除后移到远程电脑的废纸篓、把整个文件夹留在本地离线使用、两台远程电脑之间直接传文件：列为候选。
 - 在桌面终端里直接访问 `/Volumes`。桌面终端在浏览器里运行，远程命令用[远程终端](ADESK-US-215-remote-terminal.md)。
 

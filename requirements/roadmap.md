@@ -33,7 +33,7 @@
 
 | 顺序 | 工作                                                                                                                                             | 依赖                                         |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| 0    | ✅ 负责人已确认 D-37 的三项设计选择（2026-12-30）；WebDAV 是否立项待定，不影响下面各项                                                           | 无                                           |
+| 0    | ✅ 负责人已确认 D-37 的三项设计选择（2026-12-30）；WebDAV 随后立项，见第 9 项                                                                    | 无                                           |
 | 1    | [原型](plans/2026-12-30-remote-folder-design.md#10-实施顺序)：增量同步、大目录的变化通知、Aiao Code 经现有协议打开远程仓库。不成立就先改设计     | 第 0 项                                      |
 | 2    | ✅ [ADESK-US-226 暂停 Claude 编码](stories/application/ADESK-US-226-park-claude-coding.md)                                                       | 第 0 项；与其他各项互不影响                  |
 | 3    | ✅ [ADESK-US-223 共享、接口与增量同步](stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)阶段 A、B：代码已完成，收尾项见故事    | 第 1 项                                      |
@@ -42,6 +42,7 @@
 | 6    | [ADESK-US-224 用 Aiao Code 开发](stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)阶段 A：已实现，还差更多文本类型，要改 Aiao Code | 第 5 项                                      |
 | 7    | 以上四个故事的局域网档                                                                                                                           | 两台电脑；US-210 阶段 B；US-221              |
 | 8    | US-224 阶段 B：大项目按需载入、远程改动自动出现、能编辑更多类型的文件                                                                            | 第 6 项；Orbit 与 Aiao Code 各自的故事先发布 |
+| 9    | [ADESK-US-228 用 WebDAV 挂载](stories/application/ADESK-US-228-webdav-mount.md)：先做原型和本机档，局域网档才真正有用                            | 第 3 项；局域网档要 US-210 阶段 B            |
 
 ## 远程窗口与网关（2026-12-28）
 

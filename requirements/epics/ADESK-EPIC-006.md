@@ -26,6 +26,7 @@ owner: jimmy
 - [ ] 在 Finder「网络」里像用本地磁盘一样使用远程文件夹（[ADESK-US-219](../stories/application/ADESK-US-219-remote-files.md)）。
 - [ ] 为远程文件夹初始化 Git，查看改动、提交、推送和拉取（[ADESK-US-225](../stories/application/ADESK-US-225-remote-folder-git.md)）。
 - [ ] 用 Aiao Code 打开远程文件夹开发（[ADESK-US-224](../stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)）。
+- [ ] 不开网页桌面，也能在另一台电脑的访达里挂载共享文件夹（[ADESK-US-228](../stories/application/ADESK-US-228-webdav-mount.md)）。
 
 远程应用：
 
@@ -62,6 +63,7 @@ owner: jimmy
 - [ADESK-US-225 远程文件夹的 Git：初始化、提交、推送与拉取](../stories/application/ADESK-US-225-remote-folder-git.md) (High)
 - [ADESK-US-226 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主](../stories/application/ADESK-US-226-park-claude-coding.md) (High)
 - [ADESK-US-227 一次配对、远程应用列表与 Mica 新界面](../stories/application/ADESK-US-227-pair-once-app-launcher.md) (High)
+- [ADESK-US-228 用 WebDAV 挂载共享文件夹](../stories/application/ADESK-US-228-webdav-mount.md) (Medium)
 - [ADESK-US-014 Mica 安装包的正式签名与发布检查](../stories/platform/ADESK-US-014-mica-signed-release.md) (Low)
 
 ## 非目标
@@ -71,5 +73,5 @@ owner: jimmy
 - 复制整台远程操作系统桌面，以及音频、摄像头、USB 和操作系统级设备转发。单个应用窗口的画面与操作由 [ADESK-US-220](../stories/application/ADESK-US-220-remote-window.md) 承接，边界见 [D-36](../decisions.md#d-36远程窗口的范围与授权边界)。
 - 长期无人值守的远程控制，以及经公网中继的远程窗口。
 - 把远程文件夹整个复制到本地磁盘，或收进桌面备份。远程文件夹在 Finder 里以 `/Volumes` 下的磁盘出现，本地只有可清除的缓存和待上传的内容；只有用户拖到本地的才是普通本地文件。
-- 首版不让 macOS 自带的 Finder 挂载远程文件夹；WebDAV 入口是否立项待定（[D-37](../decisions.md#d-37远程文件夹与远程应用是核心功能)）。
+- 用 WebDAV 代替网页里的「网络」。它只是同一份共享的另一个入口，没有增量同步、离线保存和 Git（[D-39](../decisions.md#d-39webdav-入口的范围与授权边界)）。
 - 为远程机器提供 root、管理员或超出应用授权范围的隐式权限。

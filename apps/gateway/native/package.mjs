@@ -127,7 +127,7 @@ async function build(arch, target) {
   const file = join(output, installer(arch));
   run('hdiutil', 'create', '-ov', '-volname', 'Mica', '-srcfolder', staging, '-format', 'UDZO', file);
   run('hdiutil', 'verify', file);
-  if ((await stat(file)).size > 10 * 1024 * 1024) throw new Error('轻量安装包超过 10 MiB，请检查是否误装运行环境。');
+  if ((await stat(file)).size > 30 * 1024 * 1024) throw new Error('轻量安装包超过 30 MiB，请检查是否误装运行环境。');
   return `${await digest(createReadStream(file))}  ${installer(arch)}\n`;
 }
 

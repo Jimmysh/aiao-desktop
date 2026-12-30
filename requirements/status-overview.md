@@ -1,6 +1,6 @@
 # Aiao Desktop 状态总览
 
-2026-12-30 更新。当前 58 条 Done、12 条 In Progress、0 条 In Review、3 条 Backlog、2 条 Blocked。故事 YAML 记录状态，验收台账记录验证结果。浏览器范围沿用桌面 Chrome，安装版按对应平台故事验收。[浏览器范围](decisions.md#d-19只验收桌面-chrome) · [验收台账](verification-report.md)
+2026-12-30 更新。当前 58 条 Done、12 条 In Progress、0 条 In Review、4 条 Backlog、2 条 Blocked。故事 YAML 记录状态，验收台账记录验证结果。浏览器范围沿用桌面 Chrome，安装版按对应平台故事验收。[浏览器范围](decisions.md#d-19只验收桌面-chrome) · [验收台账](verification-report.md)
 
 2026-11-16 新增 PWA 安装、离线桌面与版本更新的本地正式构建验收已完成（US-009），[证据](evidence/2026-11-16/pwa.md)与既有线上发布分开记录；当时没有生产发布，2026-12-06 已在两个生产域名上[复验断网重载](evidence/2026-12-06/web-production-75112ae0-readback.json)。
 
@@ -11,9 +11,9 @@
 | ✅ Done        | 58   |
 | 🚧 In Progress | 12   |
 | 👀 In Review   | 0    |
-| 📝 Backlog     | 3    |
+| 📝 Backlog     | 4    |
 | 🚫 Blocked     | 2    |
-| **合计**       | 75   |
+| **合计**       | 76   |
 
 ## 自动完成计划
 
@@ -53,8 +53,9 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 
 当前没有待评审的故事。
 
-## 待开发（3 条）
+## 待开发（4 条）
 
+- [ADESK-US-228 用 WebDAV 挂载共享文件夹](stories/application/ADESK-US-228-webdav-mount.md)：2026-12-30 立项。不开网页桌面，也能在另一台电脑的访达里打开 Mica 共享的文件夹。
 - [ADESK-US-221 跨机配对：可手抄的配对码与桌面来源限制](stories/application/ADESK-US-221-gateway-pairing-code.md)：现在的一次性配对码有 43 个字符，两台电脑之间来不及手抄。
 - [ADESK-US-222 远程窗口的画面信息与诊断复制](stories/application/ADESK-US-222-remote-window-diagnostics.md)：排在远程窗口可操作之后。
 - [ADESK-US-014 Mica 安装包的正式签名与发布检查](stories/platform/ADESK-US-014-mica-signed-release.md)：优先级低，排在最后。完成之前，带远程窗口的 Mica 只供自己试用。
@@ -172,4 +173,5 @@ A07 已完成三框架、消费者回归与堆测量。首次工作区通过跨�
 - 🚧 [ADESK-US-225 远程文件夹的 Git：初始化、提交、推送与拉取](stories/application/ADESK-US-225-remote-folder-git.md)
 - 🚧 [ADESK-US-226 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主](stories/application/ADESK-US-226-park-claude-coding.md)
 - 🚧 [ADESK-US-227 一次配对、远程应用列表与 Mica 新界面](stories/application/ADESK-US-227-pair-once-app-launcher.md)
+- ⬜ [ADESK-US-228 用 WebDAV 挂载共享文件夹](stories/application/ADESK-US-228-webdav-mount.md)
 - ⬜ [ADESK-US-014 Mica 安装包的正式签名与发布检查](stories/platform/ADESK-US-014-mica-signed-release.md)

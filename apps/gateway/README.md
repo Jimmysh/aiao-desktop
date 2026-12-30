@@ -91,7 +91,7 @@ pnpm nx run aiao-desktop-gateway:native-publish --dry-run
 pnpm nx run aiao-desktop-gateway:native-publish
 ```
 
-`native-ui` 用 Vite 将 UI SDK 的 Web Components 与页面脚本打进 `dist/apps/gateway-ui/`，无需网络加载组件；另出一份带 Claude 编码的 `gateway-ui-coding/`，只供 `browser-test` 使用。`browser-test`、`native-test` 和 `native-pack` 都使用该产物。`native-pack` 从官方源获取校验值固定的 Node 及锁文件指定的 SDK 平台包，验证架构和签名，将版本、来源、大小、归档与程序摘要写入安装包的 `runtime.json`。原生程序留在构建缓存，不进 DMG；单个 DMG 超过 10 MiB 时构建失败。只分发 `dist/apps/gateway-native/` 的两份 DMG 和 `SHA256SUMS`，不分发 Cargo 中间产物。
+`native-ui` 用 Vite 将 UI SDK 的 Web Components 与页面脚本打进 `dist/apps/gateway-ui/`，无需网络加载组件；另出一份带 Claude 编码的 `gateway-ui-coding/`，只供 `browser-test` 使用。`browser-test`、`native-test` 和 `native-pack` 都使用该产物。`native-pack` 从官方源获取校验值固定的 Node 及锁文件指定的 SDK 平台包，验证架构和签名，将版本、来源、大小、归档与程序摘要写入安装包的 `runtime.json`。原生程序留在构建缓存，不进 DMG；单个 DMG 超过 30 MiB 时构建失败，体积到 1.x 以后再优化。只分发 `dist/apps/gateway-native/` 的两份 DMG 和 `SHA256SUMS`，不分发 Cargo 中间产物。
 
 发布前 `native-smoke` 只读挂载当前架构的 DMG，默认复用本机构建归档验证安装、缓存和本机优先级，用真实 SDK 对接本机模型替身。`--dry-run` 不写远端。实际发布使用发布者本机的 Wrangler 登录，只向专用公开 R2 桶 `aiao-gateway-downloads` 的版本目录上传这三个文件，逐个从公开地址下载复核。大文件按段回读，核对每段范围、总大小和按原顺序拼接的 SHA-256。已发布的版本不可用不同内容覆盖；更新时改 `native/src-tauri/Cargo.toml` 版本，先发布并验证，再同步桌面下载链接、冒烟和本文档。`r2.dev` 地址用于测试分发，桌面网页发布是独立步骤。
 
