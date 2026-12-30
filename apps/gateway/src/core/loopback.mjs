@@ -59,16 +59,16 @@ export async function startGateway(origin, config, tls) {
       return respond(res, 204);
     }
     if (req.method !== method) return respond(res, 405);
-    const length = req.url === '/pair' && config?.pairingCode ? /^Bearer ([\w-]{8,64})$/u : /^Bearer ([\w-]{43})$/u;
+    const length = req.url === '/pair' && pairing.reusable() ? /^Bearer ([\w-]{8,64})$/u : /^Bearer ([\w-]{43})$/u;
     const bearer = length.exec(req.headers.authorization ?? '')?.[1];
     if (req.url === '/session') {
-      if (!pairing.accepts(source, bearer)) return respond(res, 401);
+      if (!pairing.renew(source, bearer)) return respond(res, 401);
       res.setHeader('Aiao-Gateway-Time', Date.now());
       res.setHeader('Access-Control-Expose-Headers', 'Aiao-Gateway-Time');
       return respond(res, 200);
     }
     const token = pairing.exchange(source, bearer);
-    return token ? respond(res, 200, { token }) : respond(res, 401);
+    return token ? respond(res, 200, { token, ...(pairing.reusable() && { reusable: true }) }) : respond(res, 401);
   };
   const options = { maxHeaderSize: 4096, requestTimeout: 5000 };
   const server = tls ? await tlsServer(origin, tls, options, handler) : createServer(options, handler);
@@ -87,6 +87,12 @@ export async function startGateway(origin, config, tls) {
     pairedOrigin: pairing.pairedOrigin,
     pairingStatus: pairing.status,
     issue: pairing.issue,
+    /** 换固定配对码：旧码配对的桌面立即断开，远程窗口也关闭，要用新码重新配对。 */
+    replaceCode(code) {
+      const next = pairing.replace(code);
+      config?.screen?.disable();
+      return next;
+    },
     /** 撤销配对也关闭远程窗口（D-36）：之后配对的桌面不能沿用本人给上一台的授权。 */
     revoke() {
       pairing.revoke();

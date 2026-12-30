@@ -5,9 +5,9 @@ status: In Progress
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-01
-updated: 2026-12-03
+updated: 2026-12-30
 tags: [application, remote, terminal, gateway, shell]
-dependsOn: [ADESK-US-213]
+dependsOn: [ADESK-US-210]
 capabilities: []
 ---
 
@@ -25,7 +25,7 @@ capabilities: []
 
 ### In Scope
 
-- **远程目标连接**：Terminal 应用里选择已登记的远程目标，打开远程 shell；连接经 [ADESK-US-213](ADESK-US-213-remote-coding-client.md) 交付的 agent 网关（shell 通道），不新开独立连接通道。
+- **远程目标连接**：Terminal 应用里选择已登记的远程目标，打开远程 shell；连接用现有网关的 shell 通道，不新开独立连接。
 - **命令执行与输出**：命令在远程主机执行，输出按序流式回传显示；标准错误与标准输出按现有终端样式呈现。
 - **交互**：键盘输入、TTY 尺寸变化（窗口缩放）与中断（Ctrl+C）作用于远程命令；粘贴行为与本地终端一致。
 - **标识与区分**：远程 shell 明确标出远程目标身份，与本地终端在视觉上可区分；连接失败显示原因与重试入口。
@@ -38,15 +38,17 @@ capabilities: []
 
 - 终端标签页的远程会话布局恢复与多标签并行远程会话（沿用 Terminal 现有标签能力即可，远程会话布局恢复另行立项）。
 - 远程图形界面与远程浏览器（[ADESK-US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 的远程网络场景）。
-- 在终端里直接编辑远程文件（编辑经 Aiao Code 回显与 [ADESK-US-214](ADESK-US-214-working-tree-overlay-sync.md) 的 overlay 同步承接）。
+- 在终端里直接编辑远程文件（由 [ADESK-US-224](ADESK-US-224-remote-folder-in-aiao-code.md) 承接）。
 - 未经授权的远程目标、任意公网代理与隐藏转发。
 
 ## 交付阶段
 
-| 阶段 | 范围                   | 关闭判据                             | 依赖                                       | 状态 |
-| ---- | ---------------------- | ------------------------------------ | ------------------------------------------ | ---- |
-| A    | 本机网关远程 shell     | AC#1～AC#4（AC#1 验本机/回环目标档） | US-213 阶段 A                              | ✅   |
-| B    | 登记目标接入与断线恢复 | AC#5、AC#7（局域网档）               | 阶段 A；ADESK-US-210 阶段 A；US-213 阶段 B | ⚠️   |
+| 阶段 | 范围                   | 关闭判据                             | 依赖                  | 状态 |
+| ---- | ---------------------- | ------------------------------------ | --------------------- | ---- |
+| A    | 本机网关远程 shell     | AC#1～AC#4（AC#1 验本机/回环目标档） | US-213 阶段 A         | ✅   |
+| B    | 登记目标接入与断线恢复 | AC#5、AC#7（局域网档）               | 阶段 A；US-210 阶段 B | ⚠️   |
+
+2026-12-30 注：远程终端不依赖 Claude，不随编码暂停（[D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能)），排在远程文件夹和远程应用之后。阶段 B 原来依赖 US-213 阶段 B 的异机连接，改为 US-210 阶段 B。
 
 ## 验收标准
 
@@ -77,7 +79,7 @@ capabilities: []
 
 ## References
 
-- [ADESK-EPIC-006 远程应用仿真与调度](../../epics/ADESK-EPIC-006.md)
+- [ADESK-EPIC-006 远程文件夹与远程应用](../../epics/ADESK-EPIC-006.md)
 - [ADESK-US-213 远程编码客户端](ADESK-US-213-remote-coding-client.md)
 - [ADESK-US-214 工作区未提交变更回显与提交清理](ADESK-US-214-working-tree-overlay-sync.md)
 - [ADESK-US-210 远程目标登记、能力声明与连接会话](ADESK-US-210-remote-app-simulation-and-scheduling.md)

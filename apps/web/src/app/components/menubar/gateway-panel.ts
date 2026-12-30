@@ -1,12 +1,23 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 
-import { type GatewayApp, GatewayConnections } from '../../services/gateway-connections';
+import { type GatewayApp, GatewayConnections, type GatewayState } from '../../services/gateway-connections';
+import { GatewayPairings, type GatewayPresence } from '../../services/gateway-pairings';
 import { MICA_INSTALLERS } from '../../services/mica-installers';
 import { type RemoteTarget, RemoteTargets } from '../../services/remote-targets';
 import { WindowManager } from '../../services/window-manager';
 import { StatusPanel } from './status-panel';
 
-/** 远程连接的统一入口（ADESK-US-220）：下载 Mica、登记与配对、连接状态，以及打开 Mica 已授权的应用。 */
+/** 已经记住配对码的目标，能让本人做什么；正在连接时什么都不用做。 */
+const RESUME: Partial<Record<GatewayPresence, string>> = {
+  replaced: 'shell.gateway.takeOver',
+  elsewhere: 'shell.gateway.takeOver',
+  unreachable: 'shell.gateway.retry',
+  failed: 'shell.gateway.retry',
+  rejected: 'shell.gateway.retry',
+  disconnected: 'shell.gateway.connect'
+};
+
+/** 远程连接的统一入口（ADESK-US-220、ADESK-US-227）：下载 Mica、登记与配对、连接状态，以及打开 Mica 已授权的应用。 */
 @Component({
   selector: 'app-gateway-panel',
   providers: [RemoteTargets],
@@ -23,7 +34,21 @@ import { StatusPanel } from './status-panel';
     }
     input,
     select {
-      max-width: 100%;
+      width: 100%;
+      height: 28px;
+      padding: 0 8px;
+      color: var(--txt);
+      font: inherit;
+      background: var(--field);
+      border: 0.5px solid var(--field-border);
+      border-radius: 7px;
+    }
+    label {
+      font-size: 12px;
+    }
+    .btn {
+      height: 28px;
+      margin-block: 4px;
     }
     .gateway-app img {
       width: 28px;
@@ -74,7 +99,7 @@ import { StatusPanel } from './status-panel';
             }
           </span>
         </div>
-        @if (item.target.capabilities.includes('screen')) {
+        @if (apps() && item.target.capabilities.includes('screen')) {
           @for (app of item.status.apps; track app.id) {
             <button class="row gateway-app" (click)="openApp(item.target, app)" tabindex="0" type="button">
               @if (app.icon) {
@@ -83,11 +108,30 @@ import { StatusPanel } from './status-panel';
               <span class="nm">{{ app.name }}</span>
             </button>
           } @empty {
-            <p>{{ i18n.t('shell.gateway.shareHint') }}</p>
+            <p class="sub">{{ i18n.t('shell.gateway.shareHint') }}</p>
           }
         }
-        <button class="row" (click)="gateways.disconnectDesktop(item.target.address)" tabindex="0" type="button">
+        <button class="row" (click)="pairings.disconnect(item.target.address)" tabindex="0" type="button">
           {{ i18n.t('shell.gateway.disconnect') }}
+        </button>
+        @if (pairings.remembers(item.target.address)) {
+          <button class="row" (click)="forget(item.target)" tabindex="0" type="button">
+            {{ i18n.t('shell.gateway.forget') }}
+          </button>
+        }
+      </section>
+    }
+    @for (item of remembered(); track item.target.id) {
+      <section class="gateway-target" [attr.aria-label]="item.target.name">
+        <strong>{{ item.target.name }}</strong>
+        <p class="sub" role="status">{{ i18n.t('shell.gateway.state.' + item.presence) }}</p>
+        @if (item.resume; as label) {
+          <button class="row" (click)="pairings.connect(item.target.address)" tabindex="0" type="button">
+            {{ i18n.t(label) }}
+          </button>
+        }
+        <button class="row" (click)="forget(item.target)" tabindex="0" type="button">
+          {{ i18n.t('shell.gateway.forget') }}
         </button>
       </section>
     }
@@ -97,19 +141,28 @@ import { StatusPanel } from './status-panel';
         <select id="gateway-target" #target (change)="selected.set(target.value)" required tabindex="0">
           <option value="">{{ i18n.t('shell.gateway.select') }}</option>
           @for (item of available(); track item.id) {
-            <option [value]="item.id">{{ item.name }} · {{ item.address }}</option>
+            <option [selected]="item.id === choice()" [value]="item.id">{{ item.name }} · {{ item.address }}</option>
           }
         </select>
         <label for="gateway-code">{{ i18n.t('shell.gateway.code') }}</label>
-        <input id="gateway-code" #code autocomplete="off" required tabindex="0" type="password" />
+        <input
+          id="gateway-code"
+          #code
+          aria-describedby="gateway-code-hint"
+          autocomplete="off"
+          required
+          tabindex="0"
+          type="password"
+        />
+        <p class="sub" id="gateway-code-hint">{{ i18n.t('shell.gateway.codeHint') }}</p>
         @if (state(); as current) {
           <p role="status">{{ i18n.t('shell.gateway.state.' + current) }}</p>
         }
-        <button class="row" [disabled]="state() === 'connecting'" tabindex="0" type="submit">
+        <button class="btn pri" [disabled]="state() === 'connecting'" tabindex="0" type="submit">
           {{ i18n.t('shell.gateway.connect') }}
         </button>
       </form>
-    } @else if (!connected().length) {
+    } @else if (!connected().length && !remembered().length) {
       <p class="sub">{{ i18n.t('shell.gateway.empty') }}</p>
     }
     <div class="sep"></div>
@@ -138,13 +191,19 @@ import { StatusPanel } from './status-panel';
 export class GatewayPanel extends StatusPanel {
   private readonly targets = inject(RemoteTargets);
   private readonly windows = inject(WindowManager);
+  private readonly waiting = computed(() =>
+    this.targetStatus()
+      .filter(item => item.status?.state !== 'connected')
+      .map(item => item.target)
+  );
   private readonly targetStatus = computed(() => {
     const status = this.gateways.status();
     return this.targets
       .entries()
       .map(target => ({ target, status: status.find(item => item.address === target.address) }));
   });
-  protected readonly gateways = inject(GatewayConnections);
+  private readonly gateways = inject(GatewayConnections);
+  protected readonly pairings = inject(GatewayPairings);
   protected readonly installers = [
     { arch: 'arm64', href: MICA_INSTALLERS.arm64, label: 'shell.gateway.apple' },
     { arch: 'x64', href: MICA_INSTALLERS.x64, label: 'shell.gateway.intel' }
@@ -153,24 +212,48 @@ export class GatewayPanel extends StatusPanel {
   protected readonly connected = computed(() =>
     this.targetStatus().flatMap(({ target, status }) => (status?.state === 'connected' ? [{ target, status }] : []))
   );
+  /** 不用再输配对码：等它自动连上，或由本人决定怎么办。 */
+  protected readonly remembered = computed(() =>
+    this.waiting()
+      .filter(target => this.pairings.remembers(target.address))
+      .map(target => {
+        const presence = this.pairings.presence(target.address);
+        return { target, presence, resume: RESUME[presence] };
+      })
+  );
   protected readonly available = computed(() =>
-    this.targetStatus()
-      .filter(item => item.status?.state !== 'connected')
-      .map(item => item.target)
+    this.waiting().filter(target => !this.pairings.remembers(target.address))
   );
-  protected readonly state = computed(
-    () =>
-      this.targetStatus().find(item => item.target.id === this.selected() && item.status?.state !== 'connected')?.status
-        ?.state
-  );
+  /** 只有一个可选，或刚连过其中一个时，不用再选。 */
+  protected readonly choice = computed(() => {
+    const available = this.available();
+    const tried = available.find(target => this.stateOf(target));
+    return this.selected() || (tried ?? (available.length === 1 ? available[0] : undefined))?.id || '';
+  });
+  protected readonly state = computed(() => {
+    const target = this.available().find(({ id }) => id === this.choice());
+    return target && this.stateOf(target);
+  });
+
+  /** 在「远程窗口」里打开时，应用已经在窗口里列着，这里不再重复。 */
+  readonly apps = input(true);
 
   protected connect(id: string, code: HTMLInputElement): void {
     const target = this.available().find(item => item.id === id);
-    if (target && this.gateways.connectDesktop(target.address, code.value.trim())) code.value = '';
+    if (target && this.pairings.connect(target.address, code.value.trim())) code.value = '';
+  }
+
+  protected forget(target: RemoteTarget): void {
+    this.pairings.forget(target.address);
+    this.gateways.disconnectDesktop(target.address);
   }
 
   protected openApp(target: RemoteTarget, app: GatewayApp): void {
     this.popover.close(false, 'command');
     this.windows.open('remote-window', { remoteWindow: { targetId: target.id, bundleId: app.id, name: app.name } });
+  }
+
+  private stateOf(target: RemoteTarget): GatewayState | undefined {
+    return this.gateways.status().find(({ address }) => address === target.address)?.state;
   }
 }

@@ -151,6 +151,7 @@ const KEYS = [
   'a11y.codingModels.keyboardControls',
   'a11y.codingModels.noViolations',
   'a11y.remoteTargets.deleteByKeyboard',
+  'a11y.remoteWindow.keyboardControls',
   'a11y.remoteWechat.keyboardControls',
   'a11y.remoteGateway.keyboardControls',
   'a11y.clock.keyboardControls',
@@ -2085,24 +2086,43 @@ export const a11y = {
       remoteGateway.keyboardControls = [];
     });
 
-    const remoteWechat = {};
-    await guarded('remoteWechat', remoteWechat, async () => {
+    /* 远程窗口与远程微信：没连接时内容里只有说明，配对都在工具栏的网关按钮里。 */
+    const openRemote = async (name, howTo) => {
       await session.helpers.closeAll();
       expect((await tabTo(isDockIcon('Launchpad'))).found).toBe(true);
       await press('Enter');
       await expect(page.locator('#lpad [data-lq]')).toBeFocused();
-      await page.keyboard.type('Remote WeChat');
-      const tile = page.locator('#lpad').getByRole('button', { name: 'Remote WeChat', exact: true });
+      await page.keyboard.type(name);
+      const tile = page.locator('#lpad').getByRole('button', { name, exact: true });
       await expect(tile).toBeVisible();
       await press('Tab');
       await expect(tile).toBeFocused();
       await press('Space');
-      const window = page.getByRole('dialog', { name: 'Remote WeChat', exact: true });
-      const connection = window.getByRole('region', { name: 'Gateway connection' });
-      await expect(connection.getByText('Open WeChat on that Mac', { exact: false })).toBeVisible();
-      const network = 'Open Network Settings…';
-      expect((await tabTo(info => info.app === 'remote-wechat' && info.name === network)).found).toBe(true);
-      await expect(connection.getByRole('button', { name: network })).toBeFocused();
+      const window = page.getByRole('dialog', { name, exact: true });
+      await expect(window.getByRole('status')).toContainText(howTo);
+      const gateway = window.locator('.tb').getByRole('button', { name: 'Remote Gateway', exact: true });
+      const app = await window.getAttribute('data-app');
+      expect((await tabTo(info => info.app === app && info.name === 'Remote Gateway')).found).toBe(true);
+      await expect(gateway).toBeFocused();
+      await press('Enter');
+      const panel = page.getByRole('dialog', { name: 'Remote Gateway', exact: true });
+      await expect(panel.getByRole('button', { name: 'Remote Target Settings…', exact: true })).toBeVisible();
+      return { gateway, panel };
+    };
+    const remoteWindow = {};
+    await guarded('remoteWindow', remoteWindow, async () => {
+      const { gateway, panel } = await openRemote('Remote Window', 'Press the Gateway button');
+      await expect.poll(() => panel.evaluate(element => element.contains(document.activeElement))).toBe(true);
+      await press('Escape');
+      await expect(panel).toHaveCount(0);
+      await expect(gateway).toBeFocused();
+      remoteWindow.keyboardControls = [];
+    });
+
+    const remoteWechat = {};
+    await guarded('remoteWechat', remoteWechat, async () => {
+      await openRemote('Remote WeChat', 'the Mac where you use WeChat');
+      expect((await tabTo(info => info.name === 'Remote Target Settings…')).found).toBe(true);
       await press('Enter');
       await expect(win('settings').getByRole('region', { name: 'Remote targets' })).toBeVisible();
       remoteWechat.keyboardControls = [];
@@ -2511,6 +2531,7 @@ export const a11y = {
         codingModels,
         remoteTargets,
         remoteGateway,
+        remoteWindow,
         remoteWechat,
         clock,
         tv,

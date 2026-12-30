@@ -50,16 +50,23 @@ const { MODE, GRANTED, STARTED } = process.env;
 const permitted = MODE === 'later' ? existsSync(GRANTED) : MODE !== 'denied';
 const controllable = permitted && MODE !== 'view';
 
+const running = [
+  { id: 'com.apple.TextEdit', name: 'TextEdit' },
+  { id: 'com.apple.Terminal', name: 'Terminal' }
+];
+/* 装着但没有运行。 */
+const installed = [...running, { id: 'com.tencent.xinWeChat', name: 'WeChat' }];
+
 const handlers = {
-  icons: ({ id }) => json({ id, icons: {} }),
-  apps: ({ id }) =>
+  icons: ({ id, apps, size }) => json({ id, icons: Object.fromEntries(apps.map(app => [app, `${app}@${size}`])) }),
+  apps: ({ id }) => json({ id, apps: running }),
+  installed: ({ id }) => json({ id, apps: installed }),
+  describe: ({ id, apps, paths }) =>
     json({
       id,
-      apps: [
-        { id: 'com.apple.TextEdit', name: 'TextEdit' },
-        { id: 'com.apple.Terminal', name: 'Terminal' }
-      ]
+      apps: installed.filter(app => apps.includes(app.id) || paths.includes(`/Applications/${app.name}.app`))
     }),
+  open: ({ id, app }) => json(installed.some(entry => entry.id === app) ? { id } : { id, error: true }),
   windows: ({ id, apps }) =>
     json(
       permitted ?

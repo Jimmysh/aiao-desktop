@@ -12,17 +12,21 @@ export type ScreenState =
 export type ScreenRefusal = 'invalid' | 'permission' | 'accessibility' | 'stopped' | 'unavailable';
 export interface ScreenShare {
   state(): ScreenState;
-  shared(): string[];
   /** `app` 是正在看的应用，几个应用用顿号隔开。 */
   viewer(): { origin: string; app: string } | null;
   apps(): Promise<ScreenApp[]>;
+  installed(): Promise<ScreenApp[]>;
+  describe(wanted: { apps?: string[]; paths?: string[] }): Promise<ScreenApp[]>;
+  icons(ids: string[], size: number): Promise<Record<string, string>>;
   check(): Promise<boolean>;
   checkInput(): Promise<boolean>;
   request(): Promise<void>;
   requestInput(): Promise<void>;
   enable(request: { hours?: unknown; apps?: unknown; control?: unknown }): Promise<{ error?: ScreenRefusal }>;
+  adjust(request: { hours?: unknown; apps?: unknown }): Promise<{ error?: ScreenRefusal }>;
   disable(): void;
   close(): Promise<void>;
 }
 
+export const SCREEN_HOURS: readonly number[];
 export function createScreenShare(host: ScreenHost, now?: () => number, uptime?: () => number): ScreenShare;

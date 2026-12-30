@@ -60,6 +60,7 @@ struct Component {
     executable: String,
 }
 
+#[derive(Clone)]
 pub struct Runtime {
     pub node: PathBuf,
     pub claude: Option<PathBuf>,

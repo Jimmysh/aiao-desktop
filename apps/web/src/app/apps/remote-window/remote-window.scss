@@ -47,17 +47,28 @@ ul {
   border-radius: 6px;
 }
 
-.rw-connection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  padding: 8px 16px;
-  border-bottom: 0.5px solid var(--line);
+/* 画面还没出来时的说明居中，上面是应用图标；窗口列表照常从左上角排起。 */
+.rw-state {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-height: 0;
+  overflow: auto;
+  text-align: center;
+
+  img {
+    width: 72px;
+    height: 72px;
+  }
 }
 
-.rw-identity {
-  font-weight: 600;
+.rw-listing {
+  display: block;
+
+  > img {
+    display: none;
+  }
 }
 
 .rw-note {
@@ -69,69 +80,22 @@ ul {
   color: var(--red);
 }
 
-.rw-pair {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 8px;
-}
-
-label {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 3px;
-  color: var(--rw-muted);
-}
-
-select,
-input {
-  min-width: 0;
-  height: 24px;
-  padding: 0 6px;
-  color: var(--txt);
-  font: inherit;
-  background: var(--field);
-  border: 0.5px solid var(--field-border);
-  border-radius: 6px;
-}
-
-:where(select, input, button):focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 1px;
-}
-
 .rw-message {
   display: grid;
-  gap: 6px;
+  justify-items: inherit;
+  gap: 8px;
   max-width: 60ch;
   padding: 24px 16px;
 }
 
-.rw-windows {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
-.rw-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-
-  h2 {
-    font-size: 13px;
-  }
-
-  .btn {
-    margin-inline-start: auto;
-  }
+h2 {
+  font-size: 15px;
 }
 
 ul {
   display: grid;
   gap: 2px;
-  padding: 0 8px 12px;
+  padding: 8px;
   list-style: none;
 }
 

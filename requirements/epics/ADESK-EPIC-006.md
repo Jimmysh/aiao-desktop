@@ -6,11 +6,13 @@ targetDate: TBD
 owner: jimmy
 ---
 
-# 远程应用仿真与调度
+# 远程文件夹与远程应用
 
 ## 愿景
 
-Aiao Desktop 作为本地控制面和仿真显示面，让用户在当前桌面里操作授权的远程机器。远程机器执行真实应用、文件和网络操作，再把结构化状态、过程和结果返回本地窗口，使用户可以在本地使用远程环境中的 Claude 工具、Finder 和网络能力。
+在一台电脑的网页桌面里，直接使用另一台电脑上的文件夹和应用。文件夹出现在 Finder 的「网络」里，能打开、保存、用 Aiao Code 开发；应用以单个窗口显示和操作。开放什么、能不能写，都由那台电脑前的本人决定。
+
+2026-12-29 负责人确定以远程文件夹和远程应用为核心，原有的 Claude 编码暂停（[D-37](../decisions.md#d-37远程文件夹与远程应用是核心功能)）。
 
 ## 为什么单列一个 Epic
 
@@ -18,14 +20,28 @@ Aiao Desktop 作为本地控制面和仿真显示面，让用户在当前桌面�
 
 ## 目标
 
-- [ ] 支持登记和删除授权远程目标、声明能力和恢复连接会话（[ADESK-US-210](../stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)）。
-- [ ] 提供可独立安装的本机图形网关和连接远程 Claude Code 的客户端应用：聊天式界面、实时状态（思考/工具调用/token）、权限确认与会话管理（[ADESK-US-213](../stories/application/ADESK-US-213-remote-coding-client.md)）。
-- [ ] 仅向本地回显远程工作区未提交变更，git 提交后清理 overlay 数据（[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md)）。
-- [ ] 在桌面 Terminal 里连接远程目标执行命令，与客户端、编辑器回显共同组成远程控制面（[ADESK-US-215](../stories/application/ADESK-US-215-remote-terminal.md)）。
-- [ ] 在桌面浏览、预览、复制与整理授权远程目录里的文件（[ADESK-US-219](../stories/application/ADESK-US-219-remote-files.md)）。
+远程文件夹：
+
+- [ ] 本人在 Mica 里选择共享的文件夹和权限，网关提供接口，桌面只同步变化的部分（[ADESK-US-223](../stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md)）。
+- [ ] 在 Finder「网络」里像用本地磁盘一样使用远程文件夹（[ADESK-US-219](../stories/application/ADESK-US-219-remote-files.md)）。
+- [ ] 为远程文件夹初始化 Git，查看改动、提交、推送和拉取（[ADESK-US-225](../stories/application/ADESK-US-225-remote-folder-git.md)）。
+- [ ] 用 Aiao Code 打开远程文件夹开发（[ADESK-US-224](../stories/application/ADESK-US-224-remote-folder-in-aiao-code.md)）。
+
+远程应用：
+
 - [ ] 经被控端本人限时开启后，在桌面查看并操作局域网内另一台 Mac 上的单个应用窗口（[ADESK-US-220](../stories/application/ADESK-US-220-remote-window.md)），画面异常时能查看并复制诊断信息（[ADESK-US-222](../stories/application/ADESK-US-222-remote-window-diagnostics.md)）。
+- [ ] 配对一次以后自动连接，打开「远程窗口」就看到能用的应用；在 Mica 里能添加和拖入应用（[ADESK-US-227](../stories/application/ADESK-US-227-pair-once-app-launcher.md)）。
+
+共同基础：
+
+- [ ] 登记和删除授权远程目标、声明能力，图形版 Mica 能在局域网里提供服务并恢复连接（[ADESK-US-210](../stories/application/ADESK-US-210-remote-app-simulation-and-scheduling.md)）。
 - [ ] 两台电脑之间能手动输入短配对码完成配对，桌面来源默认受限（[ADESK-US-221](../stories/application/ADESK-US-221-gateway-pairing-code.md)）。
+- [ ] 在桌面 Terminal 里连接远程目标执行命令（[ADESK-US-215](../stories/application/ADESK-US-215-remote-terminal.md)）。
 - [ ] 正式产品 1.0 起，提供给用户的 Mica 安装包都经过正式签名与公证，不合格的包发不出来（[ADESK-US-014](../stories/platform/ADESK-US-014-mica-signed-release.md)）。
+
+暂停：
+
+- [ ] Mica 与桌面隐藏 Claude 编码的入口，代码和数据保留（[ADESK-US-226](../stories/application/ADESK-US-226-park-claude-coding.md)）。涉及 [ADESK-US-213](../stories/application/ADESK-US-213-remote-coding-client.md)、[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md)，以及已交付的 US-217、US-218。
 
 ## 故事
 
@@ -37,10 +53,15 @@ Aiao Desktop 作为本地控制面和仿真显示面，让用户在当前桌面�
 - [ADESK-US-215 远程终端](../stories/application/ADESK-US-215-remote-terminal.md) (High)
 - [ADESK-US-217 cladue 设置与退出](../stories/application/ADESK-US-217-cladue-settings-and-quit.md) (High)
 - [ADESK-US-218 cladue 记住配对](../stories/application/ADESK-US-218-cladue-remember-pairing.md) (Medium)
-- [ADESK-US-219 远程文件管理：浏览、操作与复制](../stories/application/ADESK-US-219-remote-files.md) (High)
+- [ADESK-US-219 远程文件夹：在 Finder「网络」里使用另一台电脑的文件夹](../stories/application/ADESK-US-219-remote-files.md) (High)
 - [ADESK-US-220 远程窗口：查看与操作远程 Mac 上的应用窗口](../stories/application/ADESK-US-220-remote-window.md) (High)
 - [ADESK-US-221 跨机配对：可手抄的配对码与桌面来源限制](../stories/application/ADESK-US-221-gateway-pairing-code.md) (High)
 - [ADESK-US-222 远程窗口的画面信息与诊断复制](../stories/application/ADESK-US-222-remote-window-diagnostics.md) (Low)
+- [ADESK-US-223 远程文件夹的共享、接口与增量同步](../stories/application/ADESK-US-223-remote-folder-sharing-and-sync.md) (High)
+- [ADESK-US-224 用 Aiao Code 打开远程文件夹开发](../stories/application/ADESK-US-224-remote-folder-in-aiao-code.md) (High)
+- [ADESK-US-225 远程文件夹的 Git：初始化、提交、推送与拉取](../stories/application/ADESK-US-225-remote-folder-git.md) (High)
+- [ADESK-US-226 暂停 Claude 编码，Mica 与桌面改以远程文件夹和远程应用为主](../stories/application/ADESK-US-226-park-claude-coding.md) (High)
+- [ADESK-US-227 一次配对、远程应用列表与 Mica 新界面](../stories/application/ADESK-US-227-pair-once-app-launcher.md) (High)
 - [ADESK-US-014 Mica 安装包的正式签名与发布检查](../stories/platform/ADESK-US-014-mica-signed-release.md) (Low)
 
 ## 非目标
@@ -49,5 +70,6 @@ Aiao Desktop 作为本地控制面和仿真显示面，让用户在当前桌面�
 - 把任意公网地址或未知机器变成无需授权的远程代理。
 - 复制整台远程操作系统桌面，以及音频、摄像头、USB 和操作系统级设备转发。单个应用窗口的画面与操作由 [ADESK-US-220](../stories/application/ADESK-US-220-remote-window.md) 承接，边界见 [D-36](../decisions.md#d-36远程窗口的范围与授权边界)。
 - 长期无人值守的远程控制，以及经公网中继的远程窗口。
-- 把远程应用数据自动写入本地虚拟磁盘、桌面备份或本地应用数据库（[ADESK-US-214](../stories/application/ADESK-US-214-working-tree-overlay-sync.md) 的未提交变更 overlay 同步除外：overlay 集合只同步元数据 + 外置载荷，不进入 Finder 虚拟磁盘投影与桌面备份，提交后清理；经 US-413 通道注入工作台会话的未提交改动按该会话的存储与备份语义处理；[ADESK-US-219](../stories/application/ADESK-US-219-remote-files.md) 的远程文件索引、去重与任务集合存本地 RxDB 但不进 Finder 投影与备份，只有用户显式复制到本地的文件才是普通 Finder 文件）。
+- 把远程文件夹整个复制到本地磁盘，或收进桌面备份。远程文件夹在 Finder 里以 `/Volumes` 下的磁盘出现，本地只有可清除的缓存和待上传的内容；只有用户拖到本地的才是普通本地文件。
+- 首版不让 macOS 自带的 Finder 挂载远程文件夹；WebDAV 入口是否立项待定（[D-37](../decisions.md#d-37远程文件夹与远程应用是核心功能)）。
 - 为远程机器提供 root、管理员或超出应用授权范围的隐式权限。

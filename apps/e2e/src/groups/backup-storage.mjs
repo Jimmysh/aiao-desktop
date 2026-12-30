@@ -12,6 +12,15 @@ import { createSession } from '../harness/session.mjs';
 
 const expect = playwrightExpect.configure({ timeout: 20_000 });
 
+/** 记住的配对码，与 app 相同的存储形状；不进备份，也不随备份恢复。 */
+const PAIRINGS = [
+  ['cladue.pairing.v1', { activeKey: '8787', records: [{ port: '8787', code: 'cladue-model-fixture' }] }],
+  [
+    'gateway.pairings.v1',
+    [{ targetId: 'backup-target', origin: 'http://127.0.0.1:4414', code: 'gateway-pairing-fixture' }]
+  ]
+];
+
 function changedManifest(archive, edit) {
   const magic = Buffer.from('AIAO-DESKTOP-BACKUP/1\n');
   const length = archive.readUInt32LE(magic.length);
@@ -80,8 +89,8 @@ export const backupStorage = {
     'backupStorage.exportSerializesOtherTabWrites',
     'backupStorage.restoreKeyboardCancellation',
     'backupStorage.invalidArchiveVariantsKeepData',
-    'backupStorage.excludesCladuePairing',
-    'backupStorage.restoreOmitsCladuePairing'
+    'backupStorage.excludesPairingCodes',
+    'backupStorage.restoreOmitsPairingCodes'
   ],
   async run(session) {
     const { page, helpers } = session;
@@ -135,16 +144,15 @@ export const backupStorage = {
         )
         .toContain('dark');
     });
-    /* US-218 AC#8：备份前写入记住的本机配对码（与 app 相同的存储形状），导出归档不得包含它。 */
+    /* US-218 AC#8、US-227 AC#4：备份前写入记住的配对码（与 app 相同的存储形状），导出归档不得包含它们。 */
     await surgery(session, async db => {
-      await db.shell.execute(`DELETE FROM "${PREFERENCES}" WHERE "key" = ?`, ['cladue.pairing.v1']);
-      await db.shell.execute(
-        `INSERT INTO "${PREFERENCES}" ("key", "value", "createdAt", "updatedAt") VALUES (?, ?, datetime('now'), datetime('now'))`,
-        [
-          'cladue.pairing.v1',
-          JSON.stringify({ activeKey: '8787', records: [{ port: '8787', code: 'cladue-model-fixture' }] })
-        ]
-      );
+      for (const [key, value] of PAIRINGS) {
+        await db.shell.execute(`DELETE FROM "${PREFERENCES}" WHERE "key" = ?`, [key]);
+        await db.shell.execute(
+          `INSERT INTO "${PREFERENCES}" ("key", "value", "createdAt", "updatedAt") VALUES (?, ?, datetime('now'), datetime('now'))`,
+          [key, JSON.stringify(value)]
+        );
+      }
     });
     await helpers.launch('Disk Utility');
     const disk = () => page.getByRole('dialog', { name: 'Disk Utility', exact: true });
@@ -197,26 +205,27 @@ export const backupStorage = {
     result.exportSerializesOtherTabWrites = true;
     const archive = await readFile(await download.path());
     result.exportsCompleteArchive = archive.subarray(0, 22).toString().startsWith('AIAO-DESKTOP-BACKUP/1\n');
-    /* US-218 AC#8：归档清单与各条目体不得出现配对键文本；已知明文对照（库转储里的种子笔记正文）
+    /* US-218 AC#8、US-227 AC#4：归档清单与各条目体不得出现配对键文本；已知明文对照（库转储里的种子笔记正文）
        必须能被同一扫描命中，否则判定扫描失效而不是放行。 */
     const magic = Buffer.from('AIAO-DESKTOP-BACKUP/1\n');
     const manifestLength = archive.readUInt32LE(magic.length);
     const manifestStart = magic.length + 4;
     const manifestBytes = archive.subarray(manifestStart, manifestStart + manifestLength);
     const archiveManifest = JSON.parse(manifestBytes.toString());
-    const needle = Buffer.from('cladue.pairing.v1');
+    const needles = PAIRINGS.map(([key]) => Buffer.from(key));
+    const leaks = bytes => needles.some(needle => bytes.includes(needle));
     const control = Buffer.from('backup-note-body');
     const hitEntries = [];
-    if (manifestBytes.includes(needle)) hitEntries.push('manifest');
+    if (leaks(manifestBytes)) hitEntries.push('manifest');
     let controlHitEntries = 0;
     let entryOffset = manifestStart + manifestLength;
     for (const entry of archiveManifest.entries) {
       const bytes = archive.subarray(entryOffset, entryOffset + entry.size);
-      if (bytes.includes(needle)) hitEntries.push(entry.path.join('/'));
+      if (leaks(bytes)) hitEntries.push(entry.path.join('/'));
       if (bytes.includes(control)) controlHitEntries += 1;
       entryOffset += entry.size;
     }
-    result.excludesCladuePairing = hitEntries.length === 0 && controlHitEntries > 0;
+    result.excludesPairingCodes = hitEntries.length === 0 && controlHitEntries > 0;
     const choose = buffer => selectBackup(page, () => importButton.click(), buffer);
     await expect(disk().locator('app-backup-panel input[type="file"]')).toBeHidden();
     await expect(exportButton).toBeEnabled();
@@ -344,11 +353,14 @@ export const backupStorage = {
     await expect(old.page.locator('[data-data-replaced]')).toHaveCount(0);
     await old.page.close({ runBeforeUnload: false });
     result.restoresFilesIntoNewGeneration = (await diskText(session, 'backup-test.txt')) === '备份保留 🌏\nsecond line';
-    /* US-218 AC#8：恢复后的库不还原配对码记录。 */
+    /* US-218 AC#8、US-227 AC#4：恢复后的库不还原配对码记录。 */
     const pairingRows = await surgery(session, db =>
-      db.shell.rows(`SELECT COUNT(*) FROM "${PREFERENCES}" WHERE "key" = ?`, ['cladue.pairing.v1'])
+      db.shell.rows(
+        `SELECT COUNT(*) FROM "${PREFERENCES}" WHERE "key" IN (?, ?)`,
+        PAIRINGS.map(([key]) => key)
+      )
     );
-    result.restoreOmitsCladuePairing = pairingRows[0][0] === 0;
+    result.restoreOmitsPairingCodes = pairingRows[0][0] === 0;
     await helpers.closeAll();
     await helpers.launch('Disk Utility');
     await disk().getByRole('button', { name: 'First Aid', exact: true }).click();

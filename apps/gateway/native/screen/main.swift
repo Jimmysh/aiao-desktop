@@ -7,6 +7,9 @@ import AppKit
 
 setbuf(stdout, nil)
 signal(SIGPIPE, SIG_IGN)
+// 它和 Mica 在同一个应用包里。打开窗口要用到 NSScreen、NSEvent，系统会因此把它登记成又一个前台应用，
+// 程序坞里就多出一个 Mica 图标。一开始就声明它只在后台运行。
+NSApplication.shared.setActivationPolicy(.prohibited)
 // 命令行程序直接用 ScreenCaptureKit 会因为没有连上窗口服务而中止，先取一次主屏即可建立连接。
 _ = CGMainDisplayID()
 
@@ -26,8 +29,16 @@ func handle(_ request: [String: Any]) {
   let session = UInt32(truncatingIfNeeded: number(request, "session") ?? 0)
   let current = captures[session]
   switch request["cmd"] as? String {
-  case "apps": output.json(["id": id, "apps": Windows.apps()])
-  case "icons": output.json(["id": id, "icons": Windows.icons(Set(request["apps"] as? [String] ?? []))])
+  case "apps": output.json(["id": id, "apps": Apps.running()])
+  case "installed": Apps.queue.async { output.json(["id": id, "apps": Apps.installed()]) }
+  case "describe":
+    let apps = request["apps"] as? [String] ?? [], paths = request["paths"] as? [String] ?? []
+    Apps.queue.async { output.json(["id": id, "apps": Apps.describe(ids: apps) + Apps.describe(paths: paths)]) }
+  case "icons":
+    let apps = request["apps"] as? [String] ?? [], size = min(256, max(16, number(request, "size") ?? 48))
+    Apps.queue.async { output.json(["id": id, "icons": Apps.icons(apps, size: size)]) }
+  case "open":
+    Apps.open(request["app"] as? String ?? "") { output.json($0 ? ["id": id] : ["id": id, "error": true]) }
   case "windows":
     let apps = Set(request["apps"] as? [String] ?? [])
     Windows.content { content in

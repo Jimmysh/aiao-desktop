@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPairing } from './pairing.mjs';
+import { createPairing, leaseLoss, randomFixedCode, strongFixedCode } from './pairing.mjs';
 
 const origin = 'http://127.0.0.1:4411';
 
@@ -125,4 +125,79 @@ test('fixed codes guessable within the LAN pacing budget are refused at startup'
   for (const code of ['fixture-code-16x', 'Zx9_-Qw3Er5Ty7Ui', 'a'.repeat(57) + 'bcdefgh']) {
     assert.equal(createPairing(origin, Date.now, code).issue(), code);
   }
+});
+
+test('随机的固定码够强、好抄写，每次都不同', () => {
+  const codes = new Set(Array.from({ length: 50 }, randomFixedCode));
+  assert.equal(codes.size, 50);
+  for (const code of codes) {
+    assert.match(code, /^(?:[2-9A-HJKMNP-Z]{4}-){3}[2-9A-HJKMNP-Z]{4}$/u);
+    assert.ok(strongFixedCode(code), code);
+  }
+});
+
+test('不限来源时也能用固定码：同一个码一直有效，只有本人换掉它才失效', () => {
+  let time = 0;
+  const code = randomFixedCode();
+  const gateway = createPairing(null, () => time, code);
+  assert.equal(gateway.reusable(), true);
+  assert.equal(gateway.exchange(origin, code), null, '还没有签发时不接受');
+  gateway.issue();
+  assert.equal(gateway.status().expiresAt, null);
+  assert.ok(gateway.exchange(origin, code));
+  time += 90 * 24 * 3_600_000;
+  const token = gateway.exchange(origin, code);
+  assert.ok(token);
+  const lease = gateway.lease(origin, token);
+  const next = randomFixedCode();
+  assert.throws(() => gateway.replace('too-short'));
+  assert.equal(lease.aborted, false, '不合格的新码不影响现在的');
+  assert.equal(gateway.replace(next), next);
+  assert.equal(leaseLoss(lease), 'revoked');
+  assert.equal(gateway.accepts(origin, token), false);
+  assert.equal(gateway.exchange(origin, code), null);
+  assert.ok(gateway.exchange(origin, next));
+});
+
+test('固定码配对的会话由探测续期，一小时没有探测才到期；一次性码的会话不续', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const fixed = createPairing(origin, Date.now, randomFixedCode());
+  const token = fixed.exchange(origin, fixed.issue());
+  const lease = fixed.lease(origin, token);
+  for (let count = 0; count < 5; count++) {
+    t.mock.timers.tick(3_000_000);
+    assert.equal(fixed.renew(origin, token), true);
+  }
+  assert.equal(fixed.renew('https://other.test', token), false);
+  assert.equal(lease.aborted, false);
+  t.mock.timers.tick(3_600_000);
+  assert.equal(leaseLoss(lease), 'expired');
+  assert.equal(fixed.renew(origin, token), false);
+
+  const once = createPairing(origin);
+  assert.equal(once.reusable(), false);
+  const short = once.exchange(origin, once.issue());
+  const brief = once.lease(origin, short);
+  t.mock.timers.tick(3_000_000);
+  assert.equal(once.renew(origin, short), true);
+  t.mock.timers.tick(600_000);
+  assert.equal(leaseLoss(brief), 'expired');
+});
+
+test('配对结束的原因分得清：被另一次配对顶替，或被操作者撤销', () => {
+  const gateway = createPairing(null, Date.now, randomFixedCode());
+  const first = gateway.lease(origin, gateway.exchange(origin, gateway.issue()));
+  const second = gateway.lease('https://other.test', gateway.exchange('https://other.test', gateway.issue()));
+  assert.equal(leaseLoss(first), 'replaced');
+  gateway.revoke();
+  assert.equal(leaseLoss(second), 'revoked');
+});
+
+test('一个来源乱试固定码，不占用别的来源的次数', () => {
+  const code = randomFixedCode();
+  const gateway = createPairing(null, () => 0, code);
+  gateway.issue();
+  for (let count = 0; count < 9; count++) assert.equal(gateway.exchange('https://evil.test', 'invalid-code'), null);
+  assert.equal(gateway.exchange('https://evil.test', code), null);
+  assert.ok(gateway.exchange(origin, code));
 });

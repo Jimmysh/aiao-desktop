@@ -10,7 +10,14 @@ import { createHelpers } from '../../apps/e2e/src/harness/helpers.mjs';
 import { startLoopback } from '../../apps/gateway/src/core/loopback.mjs';
 import { screenHost } from '../../apps/gateway/src/core/screen-host.mjs';
 import { createScreenShare } from '../../apps/gateway/src/core/screen-share.mjs';
-import { TEST_APP, buildHelper, buildTestWindow, helperSources, testWindow } from './remote-window-support.mjs';
+import {
+  TEST_APP,
+  buildHelper,
+  buildTestWindow,
+  connectDesktop,
+  helperSources,
+  testWindow
+} from './remote-window-support.mjs';
 
 /**
  * 远程窗口「可操作」的真机验收（ADESK-US-220 阶段 B，本机档）：真实采集程序、真实测试窗口、Chrome 与正式桌面构建，
@@ -73,27 +80,11 @@ async function main() {
     deviceScaleFactor: 2
   });
   const page = await context.newPage();
-  const { win, launch } = createHelpers(page);
+  const helpers = createHelpers(page);
   await page.goto(`${desktop.origin}/?boot=0`);
-  await win('finder').waitFor({ timeout: 30_000 });
-  await launch('系统设置');
-  await win('settings').locator('[data-sec="remote-targets"]').click();
-  const pane = win('settings').getByRole('region', { name: '远程目标' });
-  await pane.getByRole('button', { name: '添加目标', exact: true }).click();
-  await pane.getByLabel('目标名称').fill('Studio Mac');
-  await pane.getByLabel('操作系统').fill('macOS');
-  await pane.getByLabel('网关地址').fill(gateway.url);
-  await pane.getByRole('checkbox', { name: '远程窗口', exact: true }).check();
-  await pane.getByLabel('我授权此目标和所选能力').check();
-  await pane.getByRole('button', { name: '登记目标' }).click();
-  await win('settings').locator('.tl .c').click();
-  await launch('远程窗口');
-  const window = win('remote-window');
-  await window
-    .getByRole('combobox', { name: '目标', exact: true })
-    .selectOption({ label: `Studio Mac · ${gateway.url}` });
-  await window.getByLabel('配对码').fill(gateway.issue());
-  await window.getByRole('button', { name: '连接', exact: true }).click();
+  await helpers.win('finder').waitFor({ timeout: 30_000 });
+  const { tile, window: windows } = await connectDesktop(page, helpers, gateway);
+  const window = windows.first();
 
   const popup = page.locator('[data-remote-window-popup]:popover-open');
   const picture = window.locator('[data-remote-window-picture]');
@@ -127,9 +118,8 @@ async function main() {
   const open = async control => {
     const { error } = await share.enable({ hours: 1, apps: [TEST_APP], control });
     if (error) throw new Error(`开启失败：${error}`);
-    const back = window.getByRole('button', { name: '返回窗口列表' });
-    if (await back.isVisible()) await back.click();
-    await window.locator('[data-remote-window-row]').first().click();
+    /* 第一次从应用图标打开；之后窗口还在，重新开启就自己接上。 */
+    if (!(await windows.count())) await tile.press('Enter');
     await expect(phase).toHaveText('实时');
     await expect.poll(size).toEqual([shape.width, shape.height]);
   };
@@ -395,7 +385,6 @@ async function main() {
     const [left, top] = await box(window);
     await page.mouse.dblclick(...(await place(200, 100)));
     const started = performance.now();
-    const windows = page.locator('.win[data-app="remote-window"]:not(.closing)');
     await expect(windows).toHaveCount(2);
     const child = windows.last();
     const shown = child.locator('[data-remote-window-picture]');

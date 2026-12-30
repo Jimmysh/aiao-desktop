@@ -7,6 +7,7 @@ export interface Gateway {
   pairedOrigin(): string | null;
   pairingStatus(): { paired: boolean; expiresAt: number | null };
   issue(): string;
+  replaceCode(code: string): string;
   revoke(): void;
   close(): Promise<void>;
 }

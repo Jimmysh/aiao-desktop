@@ -1,0 +1,160 @@
+{
+  "chrome": "159.0.8154.113",
+  "scale": 2,
+  "dpr": 2,
+  "open": {
+    "receivedMs": 780,
+    "drawnMs": 890,
+    "received": 7,
+    "drawn": 6
+  },
+  "latency": {
+    "openingP95": 134,
+    "drawn": {
+      "count": 360,
+      "median": 53,
+      "max": 68
+    },
+    "drawnP95": [
+      58,
+      62,
+      60,
+      40,
+      11,
+      54,
+      57,
+      65,
+      58,
+      61,
+      57,
+      60
+    ],
+    "painted": {
+      "count": 360,
+      "median": 54,
+      "max": 72
+    },
+    "paintedP95": [
+      62,
+      64,
+      63,
+      47,
+      12,
+      57,
+      63,
+      72,
+      62,
+      68,
+      64,
+      64
+    ],
+    "fps": 94
+  },
+  "resizeMs": [
+    279,
+    69,
+    308,
+    204,
+    218
+  ],
+  "still": {
+    "canvas": [
+      1402,
+      1066
+    ],
+    "native": [
+      1402,
+      1066
+    ],
+    "meanDifference": 0.64,
+    "over32": 0.02,
+    "psnr": 40
+  },
+  "motion": [
+    {
+      "pages": 20,
+      "every": 100,
+      "arrived": 20,
+      "canvas": [
+        2880,
+        1800
+      ],
+      "native": [
+        2880,
+        1800
+      ],
+      "meanDifference": 0.53,
+      "over32": 0,
+      "psnr": 48.9
+    },
+    {
+      "pages": 30,
+      "every": 33,
+      "arrived": 27,
+      "canvas": [
+        2880,
+        1800
+      ],
+      "native": [
+        2880,
+        1800
+      ],
+      "meanDifference": 0.36,
+      "over32": 0,
+      "psnr": 51.4
+    },
+    {
+      "pages": 20,
+      "every": 100,
+      "arrived": 20,
+      "canvas": [
+        2880,
+        1800
+      ],
+      "native": [
+        2880,
+        1800
+      ],
+      "meanDifference": 0.59,
+      "over32": 0,
+      "psnr": 48.5
+    },
+    {
+      "pages": 30,
+      "every": 33,
+      "arrived": 30,
+      "canvas": [
+        2880,
+        1800
+      ],
+      "native": [
+        2880,
+        1800
+      ],
+      "meanDifference": 0.6,
+      "over32": 0,
+      "psnr": 48.4
+    }
+  ],
+  "slow": {
+    "drawn": 251,
+    "staleness": {
+      "count": 251,
+      "median": 998,
+      "max": 1014
+    },
+    "caughtUpMs": 155,
+    "connections": [
+      1,
+      0
+    ],
+    "filesAlive": true
+  },
+  "minimizedMs": 625,
+  "restoredMs": 256,
+  "closedMs": 494,
+  "stoppedMs": 26,
+  "framesAfterStop": 0,
+  "quitMs": 71,
+  "passed": true
+}

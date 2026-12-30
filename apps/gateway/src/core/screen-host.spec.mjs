@@ -108,6 +108,18 @@ test('应用与窗口按请求对回；同时发出的请求互不串', async t 
   );
 });
 
+test('装着的应用、拖进来的文件和图标都由采集程序认；打不开的应用报不可用', async t => {
+  const host = await start(t);
+  assert.equal((await host.apps()).length, 2);
+  assert.equal((await host.installed()).length, 3);
+  const wechat = { id: 'com.tencent.xinWeChat', name: 'WeChat' };
+  assert.deepEqual(await host.describe({ apps: ['com.tencent.xinWeChat', 'none'] }), [wechat]);
+  assert.deepEqual(await host.describe({ paths: ['/Applications/WeChat.app', '/etc/hosts'] }), [wechat]);
+  assert.deepEqual(await host.icons(['a'], 128), { a: 'a@128' });
+  await host.open('com.tencent.xinWeChat');
+  await assert.rejects(host.open('none'));
+});
+
 test('画面拆包后仍完整；确认、刷新与停止传给采集程序，停止后的画面不再上交', async t => {
   const host = await start(t);
   const first = recorder();

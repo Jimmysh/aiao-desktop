@@ -36,6 +36,7 @@ import { FileOpener } from '../services/file-opener';
 import { FilePanels } from '../services/file-panels';
 import { FileSystem, HOME_PATH, describeDiskError } from '../services/file-system';
 import { FinderPreferences } from '../services/finder-preferences';
+import { GatewayPairings } from '../services/gateway-pairings';
 import { ImageThumbnailCache } from '../services/image-thumbnail-cache';
 import { InstalledApplications } from '../services/installed-applications';
 import { isMenuCommand } from '../services/menu';
@@ -46,6 +47,7 @@ import { nativeExitApproval } from '../services/native-exit-approval';
 import { Overlays } from '../services/overlays';
 import { PageReload } from '../services/page-reload';
 import { PopoverService } from '../services/popover';
+import { RemoteTargets } from '../services/remote-targets';
 import { RuntimeActivity } from '../services/runtime-activity';
 import { Session } from '../services/session';
 import {
@@ -120,7 +122,9 @@ const NATIVE_MENU = 'input,textarea,[contenteditable="true"],.tm-body';
     WeatherStore,
     DesktopMenus,
     SafariBrowsers,
-    MailComposer
+    MailComposer,
+    RemoteTargets,
+    GatewayPairings
   ],
   host: {
     '[style.display]': '"block"',
@@ -192,6 +196,8 @@ export class DesktopPage {
           this.toast.show(`Restore cleanup failed: ${error instanceof Error ? error.message : String(error)}`)
         );
     });
+    /* 配对过的网关：桌面一打开就连上，不等用户先打开哪个应用。 */
+    inject(GatewayPairings);
     /* 闹钟按桌面响铃：页面一加载就开始检查，不等时钟窗口打开（窗口关掉也照响）。 */
     inject(DesktopAppServices).get(ClockAlarms);
     /* 电量缓慢下降，桌面永远不会完全静止。 */

@@ -1226,7 +1226,7 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
     'Repair stopped because file references are damaged. Restore a known-good backup first.',
   'error.backup.tooLarge': 'Desktop backups are limited to 256 MiB. Reduce the backup size and try again.',
   'error.backup.pairingRestore':
-    'The cladue pairing code could not be restored after the backup snapshot. Pair cladue again next time you open it.',
+    'The pairing codes could not be restored after the backup snapshot. Enter the pairing code again to connect.',
   'error.calendar.calendar': 'This calendar is no longer available. Choose another calendar before saving.',
   'error.calendar.chooseCalendar': 'Choose a calendar.',
   'error.calendar.conflict':
@@ -1796,11 +1796,16 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'shell.gateway.connected': 'Remote Gateway, connected',
   'shell.gateway.noLatency': 'Latency unavailable',
   'shell.gateway.latency': 'Latency {ms} ms',
-  'shell.gateway.shareHint': 'Choose apps to share in Mica → Remote Window.',
+  'shell.gateway.shareHint': 'Add apps in Mica → Remote Window and turn it on.',
   'shell.gateway.disconnect': 'Disconnect gateway',
+  'shell.gateway.forget': 'Forget Pairing Code',
+  'shell.gateway.retry': 'Try Again Now',
+  'shell.gateway.takeOver': 'Continue Here',
   'shell.gateway.target': 'Remote target',
   'shell.gateway.select': 'Choose a target',
   'shell.gateway.code': 'Pairing code',
+  'shell.gateway.codeHint':
+    'Find it in Mica → Pairing. Mica on this Mac pairs once, then connects on its own until you change the code.',
   'shell.gateway.connect': 'Connect',
   'shell.gateway.settings': 'Remote Target Settings…',
   'shell.gateway.empty':
@@ -1812,7 +1817,10 @@ export const DESKTOP_MESSAGES_EN: Readonly<Record<string, string>> = {
   'shell.gateway.state.connecting': 'Connecting…',
   'shell.gateway.state.unreachable':
     'Gateway unavailable. Check that Mica is running and accepts this desktop address.',
-  'shell.gateway.state.rejected': 'The pairing code was rejected or expired.',
+  'shell.gateway.state.rejected': 'The pairing code is wrong, or it was changed in Mica.',
+  'shell.gateway.state.replaced': 'Another window or browser took over this gateway.',
+  'shell.gateway.state.elsewhere': 'Another tab of this desktop is connected to this gateway.',
+  'shell.gateway.state.unpaired': 'Not paired yet. Enter its pairing code under Gateway.',
   'shell.gateway.state.disconnected': 'Disconnected.',
   'shell.gateway.state.failed': 'The gateway sent an invalid response.',
   'shell.status.batteryCharging': 'Battery, {percent}%, charging',

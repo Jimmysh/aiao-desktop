@@ -1,17 +1,19 @@
 ---
 id: ADESK-US-214
 title: 工作区未提交变更回显与提交清理
-status: In Progress
+status: Blocked
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-01
-updated: 2026-12-03
+updated: 2026-12-30
 tags: [application, remote, sync, rxdb, git, overlay, working-tree]
 dependsOn: [ADESK-US-213]
 capabilities: []
 ---
 
 # 用户故事：工作区未提交变更回显与提交清理
+
+> 2026-12-30 起随 Claude 编码一起暂停（[D-37](../../decisions.md#d-37远程文件夹与远程应用是核心功能)）。直接在 Aiao Code 里打开远程文件夹（[ADESK-US-224](ADESK-US-224-remote-folder-in-aiao-code.md)）就能看到未提交的改动，不再需要把它们回显到本地。代码保留，由负责人决定恢复还是取消。
 
 ## 作为/我想要/以便
 
@@ -99,8 +101,8 @@ capabilities: []
 
 ## References
 
-- [ADESK-EPIC-006 远程应用仿真与调度](../../epics/ADESK-EPIC-006.md)
-- [ADESK-US-210 远程应用仿真与调度](ADESK-US-210-remote-app-simulation-and-scheduling.md)
+- [ADESK-EPIC-006 远程文件夹与远程应用](../../epics/ADESK-EPIC-006.md)
+- [ADESK-US-210 远程目标登记、能力声明与连接会话](ADESK-US-210-remote-app-simulation-and-scheduling.md)
 - [ADESK-US-213 远程编码客户端](ADESK-US-213-remote-coding-client.md)
 - [US-413 远程代码变更回显](https://github.com/aiao-io/rxdb/blob/3e75ddd35af44a056dc4794555642fde17c15e35/apps/aiao-vscode/requirements/stories/US-413-remote-code-echo.md)
 - [远程编码客户端可行性研究](../../plans/remote-coding-client-feasibility.md)

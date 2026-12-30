@@ -6,6 +6,7 @@ import type {
   GatewayFrame,
   GatewayLoss
 } from '../../services/gateway-connections';
+import { type ScreenShareState, readShare } from '../../services/gateway-screen';
 import type { RemoteTarget } from '../../services/remote-targets';
 import type { ScreenInput } from './remote-window-input';
 import type { Box, ScreenArrangement, ScreenShape } from './remote-window-shape';
@@ -13,11 +14,6 @@ import { type ScreenPhase, ScreenViewer, type ScreenViewerEvents } from './remot
 
 export type RemoteWindowStatus =
   GatewayLoss | 'idle' | 'connecting' | 'connected' | 'unsupported' | 'targetDenied' | 'busy' | 'shutdown';
-
-/** 被控端公布的状态：是否已由本人开启；没开启时带关闭的原因。 */
-export type ScreenShareState =
-  | { readonly enabled: true; readonly control: boolean; readonly expiresAt: number }
-  | { readonly enabled: false; readonly reason: string };
 
 export interface RemoteWindowRow {
   readonly id: number;
@@ -41,8 +37,6 @@ export type RemoteWindowEvents = Pick<ScreenViewerEvents, 'draw' | 'opened'>;
 type OpenViewer = (address: string, token: string, events: ScreenViewerEvents) => Viewer;
 
 const REQUEST_TIMEOUT_MS = 10_000;
-/** 没开启时的原因，与界面文案 `apps.remoteWindow.share.*` 一一对应。 */
-const CLOSED_REASONS = ['off', 'stopped', 'expired', 'permission', 'shutdown'];
 /** 列表、打开与画面结束的原因，与界面文案 `apps.remoteWindow.reason.*` 一一对应。 */
 const REASONS = [
   'closed',
@@ -65,13 +59,6 @@ const REASONS = [
 const BLOCKED = ['accessibility', 'hidden'];
 /** 不认识的原因算协议错误，界面不显示原始代码。 */
 const reasonOf = (value: unknown): string => (typeof value === 'string' && REASONS.includes(value) ? value : 'failed');
-
-function readShare(frame: GatewayFrame): ScreenShareState | null {
-  const { enabled, expiresAt, reason, mode } = frame;
-  if (enabled === true && typeof expiresAt === 'number') return { enabled, control: mode === 'control', expiresAt };
-  if (enabled === false && typeof reason === 'string' && CLOSED_REASONS.includes(reason)) return { enabled, reason };
-  return null;
-}
 
 function isRow(value: unknown): value is RemoteWindowRow {
   if (!value || typeof value !== 'object') return false;
@@ -160,6 +147,16 @@ export class RemoteWindowSession {
     const listed = answer.kind === 'screen_windows' && Array.isArray(rows);
     this.listError.set(listed ? null : reasonOf(answer['error']));
     this.windows.set(listed ? rows.filter(isRow) : []);
+  }
+
+  /** 请被控端启动这个应用，或让它重新露出窗口；成功返回 null，不行就返回原因。只有「可操作」时才行。 */
+  async launch(bundleId: string): Promise<string | null> {
+    const answer = await this.request('screen_launch', { bundleId });
+    if (answer.kind === 'screen_launched') return null;
+    const error = answer['error'];
+    // 旧版 Mica 不认识这个请求。
+    if (error === 'invalid') return 'outdated';
+    return error === 'refused' ? 'notShared' : reasonOf(error);
   }
 
   /** 打开一个窗口的画面：先换一次性票据，被控端核对通过才接画面。一个会话同一时间只看一个。 */
@@ -255,6 +252,8 @@ export class RemoteWindowSession {
     if (!share) return this.stop('failed');
     // 同一条连接上开了另一个远程窗口，状态会原样再来一遍。
     if (JSON.stringify(share) === JSON.stringify(this.share())) return;
+    // 断线或关闭之后又可以看了：之前因此结束的画面不再留着说明，让界面重新打开。
+    if (share.enabled && !this.share()?.enabled && this.view()?.phase === 'ended') this.view.set(null);
     this.share.set(share);
     this.windows.set([]);
     this.listing.set(false);

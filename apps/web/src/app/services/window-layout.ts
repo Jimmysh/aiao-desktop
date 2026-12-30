@@ -259,8 +259,8 @@ export class WindowLayoutStore {
   /** 此刻的窗口快照；在 effect 里调用时，窗口列表与每个窗口的相关信号都被跟踪。 */
   private collect(): Collected {
     const live = this.wm.windows().filter(win => !win.closing());
-    /* 远程应用自己开出来的窗口，刷新后不一定还在，也不知道该对应哪一个。 */
-    const kept = live.filter(win => win.options.remoteWindow?.window === undefined);
+    /* 远程应用的窗口不记：刷新后不一定还在，那边开着什么也不该留在本地库里。 */
+    const kept = live.filter(win => !win.options.remoteWindow);
     const windows = buildWindows(
       kept.map(win => ({
         appId: win.appId,

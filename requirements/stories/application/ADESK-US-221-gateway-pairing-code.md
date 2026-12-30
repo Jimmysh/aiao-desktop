@@ -5,7 +5,7 @@ status: Backlog
 priority: High
 epic: ADESK-EPIC-006
 created: 2026-12-28
-updated: 2026-12-29
+updated: 2026-12-30
 tags: [application, remote, gateway, pairing, security]
 dependsOn: [ADESK-US-210]
 capabilities: []
@@ -18,6 +18,8 @@ capabilities: []
 **作为** 要从一台电脑连接另一台电脑的 Aiao Desktop 用户
 **我想要** 看着对方屏幕，把一段短配对码手动输入到桌面里
 **以便** 不借助共享剪贴板或聊天软件传码，也能在有效期内完成配对
+
+2026-12-30 注：图形版 Mica 已改用长期有效的配对码（[D-38](../../decisions.md#d-38mica-的配对码长期有效桌面记住本机配对)），下面的一次性码只有命令行版还在用。本故事的范围没有变化，开工时要先定：Mica 开放局域网后，用短的一次性码，还是用同一个长期码。
 
 现状：一次性配对码有 43 个字符，60 秒过期（[pairing.mjs](../../../apps/gateway/src/core/pairing.mjs)）。同一台电脑可以复制粘贴，换成两台电脑就只能手抄，来不及输完。
 
@@ -33,7 +35,7 @@ capabilities: []
 
 - 扫码、局域网自动发现，以及配对成功后长期免密。
 - 固定配对码的规则（16～64 位），保持不变。
-- 图形版 Mica 的局域网监听，由 [ADESK-US-220](ADESK-US-220-remote-window.md) 阶段 C 承接。
+- 图形版 Mica 的局域网监听，由 [ADESK-US-210](ADESK-US-210-remote-app-simulation-and-scheduling.md) 阶段 B 承接。
 
 ## 验收标准
 

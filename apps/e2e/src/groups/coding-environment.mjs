@@ -212,7 +212,7 @@ export async function checkCodingModelsAccessibility({ page, helpers, origin }) 
     await expect(app.getByLabel('Gateway port')).toHaveValue('4414');
     const downloads = app.locator('app-coding-gateway-download');
     await app.getByRole('button', { name: 'Connect', exact: true }).press('Tab');
-    const desktopOrigin = downloads.getByRole('textbox', { name: 'Mica → Advanced settings → Allowed desktop origin' });
+    const desktopOrigin = downloads.getByRole('textbox', { name: 'Mica → Allowed desktop origin' });
     await expect(desktopOrigin).toBeFocused();
     await expect(desktopOrigin).not.toBeEditable();
     await expect(desktopOrigin).toHaveValue(origin);
@@ -233,7 +233,7 @@ export async function checkCodingModelsAccessibility({ page, helpers, origin }) 
     await expect(help).toBeFocused();
     await page.keyboard.press('Space');
     await expect(help).toHaveAttribute('aria-expanded', 'true');
-    await expect(downloads).toContainText('one-time code');
+    await expect(downloads).toContainText('pairing code that Mica shows');
     await expect(downloads).toContainText('Node.js');
     await expect(downloads).toContainText('Claude Code');
     await expect(downloads).toContainText('Console');
